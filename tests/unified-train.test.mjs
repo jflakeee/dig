@@ -101,8 +101,8 @@ test('driving slows with a fuller hold and more wagons, never below 60%', async 
   assert.equal(speedFactor({rocks: baseCapacity, minerals: {}, wagons: []}), 0.75);
   assert.ok(Math.abs(speedFactor({rocks: 0, minerals: {}, wagons: wagons(2)}) - 0.94) < 1e-9);
   assert.equal(speedFactor({rocks: 10000, minerals: {}, wagons: wagons(8)}), 0.6);
-  assert.deepEqual(carFill({rocks: baseCapacity + 40, minerals: {}, wagons: wagons(2)}), [1, 0.5, 0]);
-  assert.deepEqual(carFill({rocks: 60, minerals: {}, wagons: []}), [0.5]);
+  assert.deepEqual(carFill({rocks: baseCapacity + wagonCapacity / 2, minerals: {}, wagons: wagons(2)}), [1, 0.5, 0]);
+  assert.deepEqual(carFill({rocks: baseCapacity / 2, minerals: {}, wagons: []}), [0.5]);
 });
 
 test('cars pass a chunk boundary in turn and cars past 16 m are left behind', async () => {
