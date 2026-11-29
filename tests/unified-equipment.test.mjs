@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { slots, drillInterval, sensorRange, anchorMass, captureBonus } from '../next/equipment.js';
+import { slots, drillInterval, sensorRange, anchorMass, captureBonus, mountSeconds, mounting, working } from '../next/equipment.js';
 import { hitHull } from '../next/debris.js';
 import { finds } from '../next/finds.js';
 import { blockDiscovery } from '../next/specimens.js';
@@ -46,10 +46,13 @@ test('fitting, swapping and removing equipment keep every piece in one place', a
   const a = piece('a', 'focus_lamp', 40), b = piece('b', 'focus_lamp', 90);
   data.set(saveKey, JSON.stringify(drilling({finds: [a, b, piece('h', 'drill_head'), {id: 's', kind: 'spoon', variant: 'chromium'}],
     findLog: ['focus_lamp', 'drill_head', 'spoon']})));
+  // A fitted piece carries when it finishes mounting (game time); it is
+  // dropped again when the piece goes back to storage.
   let s = await commit(0, {type: 'equip', id: 'a'});
-  assert.deepEqual(s.equipment, {lamp: a});
+  assert.deepEqual(s.equipment, {lamp: {...a, readyAt: s.marketTime + mountSeconds.focus_lamp}});
   s = await commit(s.revision, {type: 'equip', id: 'b'});
-  assert.deepEqual(s.equipment, {lamp: b});
+  assert.deepEqual(s.equipment, {lamp: {...b, readyAt: s.marketTime + mountSeconds.focus_lamp}});
+  assert.equal(s.finds.find(p => p.id === 'a').readyAt, undefined);
   assert.deepEqual(s.finds.map(p => p.id).sort(), ['a', 'h', 's']);
   for (const id of ['h', 's', 'missing']) await assert.rejects(commit(s.revision, {type: 'equip', id}), /장착할 장비/);
   s = await commit(s.revision, {type: 'unequip', slot: 'lamp'});
@@ -86,4 +89,16 @@ test('a version-9 save opens with no fitted equipment and mismatched slots are r
     data.set(saveKey, JSON.stringify({...clean, ...bad}));
     assert.throws(readSave, /원본을 보존/, JSON.stringify(bad));
   }
+});
+
+test('a fitted piece works only once mounted', () => {
+  const lamp = {id: 'l', kind: 'focus_lamp', variant: 'standard', durability: 50, readyAt: 13};
+  const s = {marketTime: 10, equipment: {lamp}};
+  assert.equal(mounting(s, 'lamp'), 3);
+  assert.equal(working(s, 'lamp'), null);
+  assert.equal(working({...s, marketTime: 13}, 'lamp'), lamp);
+  assert.equal(mounting({...s, marketTime: 20}, 'lamp'), 0);
+  // Saves from before mounting existed have no readyAt and work at once.
+  assert.equal(working({marketTime: 0, equipment: {lamp: {...lamp, readyAt: undefined}}}, 'lamp').id, 'l');
+  for (const kind of Object.keys(mountSeconds)) assert.ok(mountSeconds[kind] >= 3 && mountSeconds[kind] <= 8);
 });

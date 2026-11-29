@@ -11,10 +11,18 @@ export const slots = {
   seal_cartridge: {slot: 'cartridge', label: '드론 수집부', effect: '기체·수은·열 민감 시료 포집 +2초'},
 };
 export const slotOf = kind => slots[kind]?.slot ?? null;
-// The fitted piece of a slot when it still works.
+// Seconds of game time a fitted piece takes to mount before it works
+// (docs/dig-survivor-loop.md §6). Trial values.
+export const mountSeconds = {aux_drill: 6, focus_lamp: 3, chain_winder: 5, gravity_array: 4, cargo_coupler: 8, buffer_gripper: 4, seal_cartridge: 5};
+// Seconds left before a slot's piece works, 0 when ready or empty.
+export function mounting(s, slot) {
+  const p = s?.equipment?.[slot];
+  return p?.readyAt > (s.marketTime ?? 0) ? p.readyAt - (s.marketTime ?? 0) : 0;
+}
+// The fitted piece of a slot when it is mounted and still works.
 export function working(s, slot) {
   const p = s?.equipment?.[slot];
-  return p && p.durability > 0 ? p : null;
+  return p && p.durability > 0 && !mounting(s, slot) ? p : null;
 }
 export const drillInterval = s => working(s, 'aux') ? 0.12 : 0.16;
 export const sensorRange = s => working(s, 'sensor') ? 64 : 32;

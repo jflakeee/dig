@@ -6,7 +6,7 @@ import { blockDiscovery, capsuleElement, specimenById, specimenUnits, specimenPi
 import { findById, findPiece } from './finds.js';
 import { decompose, decompositionFee } from './composition.js';
 import { marketCycle, sellQuote, marketStock, auctionEstimate, auctionOutcome, auctionSeconds, lotById, lotsFor, minimumBid, cycleSeconds as cycleSecondsOf } from './trade.js';
-import { slotOf, captureBonus } from './equipment.js';
+import { slotOf, captureBonus, mountSeconds } from './equipment.js';
 import { studies, fragments } from './research.js';
 import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById } from './endings.js';
@@ -509,6 +509,7 @@ function validFind(p) {
   return !!f && typeof p.id === 'string' && p.id.length <= 80 && f.variants.some(v => v.variant === p.variant) &&
     (f.category !== 'equipment' || (Number.isInteger(p.durability) && p.durability >= 0 && p.durability <= 100)) &&
     (p.maxDurability === undefined || (Number.isInteger(p.maxDurability) && p.maxDurability >= 0 && p.maxDurability <= 100)) &&
+    (p.readyAt === undefined || (Number.isFinite(p.readyAt) && p.readyAt >= 0)) &&
     (p.kind !== 'desk_clock' || (Number.isInteger(p.stoppedAt) && p.stoppedAt >= 0 && p.stoppedAt < 720));
 }
 function validPiece(p) {
@@ -765,8 +766,12 @@ function step(s, operation, session) {
         const slot = at >= 0 && slotOf(s.finds[at].kind);
         if (!s.front || !slot) throw Error('장착할 장비가 없습니다.');
         const [piece] = s.finds.splice(at, 1);
-        if (s.equipment[slot]) s.finds.push(s.equipment[slot]);
-        s.equipment[slot] = piece;
+        if (s.equipment[slot]) {
+          delete s.equipment[slot].readyAt;
+          s.finds.push(s.equipment[slot]);
+        }
+        // It works once mounted, a few seconds of game time later.
+        s.equipment[slot] = {...piece, readyAt: s.marketTime + (mountSeconds[piece.kind] ?? 0)};
         break;
       }
       case 'unequip': {
@@ -774,6 +779,7 @@ function step(s, operation, session) {
         if (!piece) throw Error('장착된 장비가 없습니다.');
         if (operation.slot === 'coupler' && s.wagons.length) throw Error('화물칸을 먼저 분리해 주세요.');
         delete s.equipment[operation.slot];
+        delete piece.readyAt;
         s.finds.push(piece);
         break;
       }

@@ -1224,3 +1224,17 @@ section .item-detail button {
 .micro-arrow.behind {
   border-style: dashed;
 }
+
+/* A piece mounting: its name and seconds left over a filling bar. */
+#mounting {
+  display: block;
+  width: fit-content;
+  margin: 6px auto 0;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: var(--text-s);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(90deg, #8fded744 calc(var(--done, 0) * 100%), #0b1113cc calc(var(--done, 0) * 100%));
+  border: 1px solid #8fded766;
+}

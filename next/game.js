@@ -6,7 +6,7 @@ import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, b
 import { readSave, commit, saveKey, decomposeQueue, maxWear, fabricationMs, ceramicPerRepair, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
-import { slots, slotOf, working as fittedAndWorking, drillInterval, sensorRange, anchorMass } from './equipment.js';
+import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, drillInterval, sensorRange, anchorMass } from './equipment.js';
 import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain } from './research.js';
 import { automations, automationIds, isOn } from './automation.js';
 import { arrivalReading } from './arrival.js';
@@ -659,6 +659,19 @@ function showPortal() {
 }
 // The gravity sensor reads the field of the chunk the machine is in: whether
 // there is one, how strong, and which way relative to the machine's heading.
+// Pieces still mounting: which slot and how many seconds until it works,
+// with a bar. Game time, so it waits while the menu pauses the game.
+function showMounting() {
+  const out = el('mounting');
+  const busy = save?.front ? Object.entries(save.equipment ?? {}).map(([slot, p]) => [slot, p, mounting(save, slot)]).filter(([, , left]) => left > 0) : [];
+  out.hidden = !busy.length;
+  if (!busy.length) return;
+  const [slot, p, left] = busy.sort((a, b) => b[2] - a[2])[0];
+  const total = mountSeconds[p.kind] || left;
+  const text = '장착 중 · ' + (slots[p.kind]?.label ?? slot) + ' ' + Math.ceil(left) + '초' + (busy.length > 1 ? ' 외 ' + (busy.length - 1) : '');
+  if (out.textContent !== text) out.textContent = text;
+  out.style.setProperty('--done', (1 - left / total).toFixed(3));
+}
 function showMicro() {
   // A portal forming here reads first: as microgravity that keeps growing.
   const f = save?.front ? world.forming(pos) ?? world.microgravity(pos) : null;
@@ -1128,7 +1141,10 @@ function showStored() {
     if (!row.slot) return actionRow();
     const on = document.createElement('button');
     const li = actionRow(on);
-    on.onclick = () => write({type: 'equip', id: li.row.key}, () => message(li.row.text.split(' · ')[0] + ' 장착'));
+    on.onclick = () => write({type: 'equip', id: li.row.key}, () => {
+      const kind = Object.values(save.equipment).find(p => p.id === li.row.key)?.kind;
+      message(li.row.text.split(' · ')[0] + ' 장착 시작 · ' + (mountSeconds[kind] ?? 0) + '초 뒤 작동');
+    });
     return li;
   }, (li, r) => {
     setText(li.firstChild, r.text);
@@ -1673,7 +1689,8 @@ const behindMenu = () => [el('scene'), document.querySelector('header'), el('qui
   el('train-strip'), el('story-line'), el('sensor'), document.querySelector('.scene-overlay')].filter(Boolean);
 // What happened while the menu was open, said once when it closes.
 let openedWith = null;
-const tally = () => ({rocks: save.rocks, load: load(save), credits: save.credits, finds: save.finds.length + save.specimens.length});
+// Fitting a piece moves it from storage to a slot; it is still a find.
+const tally = () => ({rocks: save.rocks, load: load(save), credits: save.credits, finds: save.finds.length + save.specimens.length + Object.keys(save.equipment ?? {}).length});
 function closingSummary() {
   if (!openedWith || !save?.front) return '';
   const now = tally(), parts = [];
@@ -2203,6 +2220,7 @@ function frame(time) {
     lastDraw = time;
     if (crossing) showTrainStrip();
     showMicro();
+    showMounting();
     showStory(drawDt);
     if (panel && save?.front && valueCollapse(save) >= 2) showCredits();
     fade(el('discovery-notice'), age < discoveryNoticeUntil);
