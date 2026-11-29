@@ -2,7 +2,7 @@ import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance } from './world.js';
-import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize } from './upgrades.js';
+import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange } from './upgrades.js';
 import { readSave, commit, saveKey, decomposeQueue, maxWear, fabricationMs, ceramicPerRepair, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
@@ -2179,9 +2179,10 @@ function tick(dt) {
     if (type !== null) recoverCargo(type, cargoNames[type] + ' 회수');
     // With room again, flung pieces are gathered back on passing close by.
     else if (save.front && load(save) < capacity(save)) {
-      const piece = world.takeEjected(pos, velocity.map((v,i) => v+drift[i]));
+      // The collector draws in any drop within its range.
+      const piece = world.takeEjected(pos, velocity.map((v,i) => v+drift[i]), collectorRange(save));
       if (piece) write({type: 'collect-ejected', id: piece.id}, () =>
-        message('튕겨낸 조각 재수집 · ' + (piece.piece ? pieceName(piece.piece) : variantName(piece.mineral, piece.variant))));
+        message('흡입 · ' + (piece.piece ? pieceName(piece.piece) : variantName(piece.mineral, piece.variant))));
     }
   }
   if (moved && !sensor) {

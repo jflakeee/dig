@@ -12,7 +12,7 @@ import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById } from './endings.js';
 import { trainLength, capacity, load, canCouple, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance } from './train.js';
 import { craftRecipes, affords, hullRepairFor } from './craft.js';
-import { upgrades, upgradeCost, validUpgrades } from './upgrades.js';
+import { upgrades, upgradeCost, validUpgrades, collectorRange } from './upgrades.js';
 import { automations, fresh as freshAutomation, validAutomation } from './automation.js';
 import { winChance, maxPieces, baseValue, validMultiple, validGambleLog } from './gamble.js';
 import { valueOf } from './trade.js';
@@ -26,7 +26,7 @@ export const rocksPerCeramic = 3;
 export const ceramicPerRepair = 1;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 23;
+export const saveVersion = 24;
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
 export const migrations = {
@@ -74,6 +74,7 @@ export const migrations = {
   20: s => ({...s, parts: {}}),
   21: s => ({...s, keep: []}),
   22: s => ({...s, drillMax: 100, repairCount: 0}),
+  23: s => ({...s, upgrades: {...s.upgrades, collector: 0}}),
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
 // A lot closes once the market clock passes the end of its cycle: a bid at or
@@ -93,16 +94,20 @@ function settleBids(s) {
 // Flings a piece out of the machine into the chunk where it was mined, away
 // from the hull and upward, at a speed fixed by the block. It stays in that
 // chunk's saved state until collected or until the chunk collapses.
-function eject(session, where, id, what) {
+// Operations that break blocks from a distance (docs/dig-survivor-loop.md §2).
+export const remoteTypes = new Set(['strike']);
+// A piece left where it was mined: flung from a full machine, or simply
+// dropped beyond the collector's reach (it settles in place).
+function eject(session, where, id, what, fling = true) {
   const state = where && session?.world?.chunks?.find(c => c.x === where.chunk[0] && c.y === where.chunk[1] &&
     c.z === where.chunk[2] && (c.epoch ?? 0) === where.epoch);
   if (!state) return;
   const point = where.cell.map(v => v + 0.5);
   const away = point.map((v, i) => v - session.pos[i]);
   const length = Math.hypot(...away) || 1;
-  const speed = away.map((v, i) => v / length * 1.6 + (roll(where.seed, id + ':eject' + i) - 0.5) * 0.8 + (i === 1 ? 0.8 : 0));
+  const speed = fling ? away.map((v, i) => v / length * 1.6 + (roll(where.seed, id + ':eject' + i) - 0.5) * 0.8 + (i === 1 ? 0.8 : 0)) : [0, 0, 0];
   state.ejected ??= [];
-  state.ejected.push({id, point, speed, cooldown: 0.8, ...what});
+  state.ejected.push({id, point, speed, cooldown: fling ? 0.8 : 0, ...what});
 }
 function validEjected(e) {
   return e && typeof e.id === 'string' && e.id.length <= 120 && vector(e.point) && vector(e.speed) &&
@@ -389,7 +394,7 @@ const fresh = () => ({
   leftBehind: 0,
   bids: [],
   endingsSeen: [],
-  upgrades: {body: 0, wagon: 0, drills: 0, bore: 0},
+  upgrades: {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0},
   automation: freshAutomation(),
   gambleCount: 0,
   gambleLog: [],
@@ -1095,8 +1100,16 @@ function step(s, operation, session) {
     if (found) s.blocksMined++;
     // Breaking the block recovers energy from its dust; past the cap it is lost.
     if (found && s.front && energyGain[type]) addEnergy(s, energyGain[type]);
+    // Broken from afar (remote devices) beyond the collector's reach, the yield
+    // drops where the block was. Drills cut what they touch, so they always collect.
+    const far = remoteTypes.has(type) && !!(found?.where && session?.pos &&
+      Math.hypot(...found.where.cell.map((v, i) => v + 0.5 - session.pos[i])) > collectorRange(s));
     for (const [id, variant] of found ? [[found.base, found.baseVariant], [found.companion, found.companionVariant]] : []) {
       if (!id) continue;
+      if (far) {
+        eject(session, found.where, found.id + ':' + id, {mineral: id, variant: variant ?? defaultVariant(id)}, false);
+        continue;
+      }
       // With the machine and wagons full, the piece stays where it was mined.
       // A full sealed train takes nothing more: the piece is flung out of the machine.
       if (load(s) >= capacity(s)) {
@@ -1123,12 +1136,14 @@ function step(s, operation, session) {
       // An unstable capsule waits in the capture queue; once secured it keeps its form.
       const piece = d.form ? {id: found.id, kind: 'capsule', element, form: d.form} : {id: found.id, kind: 'capsule', element};
       if (d.form) s.captures.push({...piece, seconds: capsuleForms[d.form].seconds + captureBonus(s, piece), expiresAt: null});
+      else if (far) eject(session, found.where, piece.id, {piece}, false);
       else if (load(s) >= capacity(s)) eject(session, found.where, piece.id, {piece});
       else addSpecimen(s, piece);
     } else if (d) {
       const piece = d.find ? {id: found.id, ...d.find} : {id: found.id, kind: d.kind, variant: d.variant};
       const rule = captureRule(piece);
       if (rule) s.captures.push({...piece, seconds: rule.seconds + captureBonus(s, piece), expiresAt: null});
+      else if (far) eject(session, found.where, piece.id, {piece}, false);
       else if (load(s) >= capacity(s)) eject(session, found.where, piece.id, {piece});
       else addSpecimen(s, piece);
     }

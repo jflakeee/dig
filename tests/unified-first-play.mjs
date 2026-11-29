@@ -85,7 +85,7 @@ try {
   // write the page makes in between; its revision no longer matches.
   await page.evaluate(k => {
     const s = JSON.parse(localStorage.getItem(k));
-    localStorage.setItem(k, JSON.stringify({...s, upgrades: {body: 0, wagon: 0, drills: 2, bore: 1}}));
+    localStorage.setItem(k, JSON.stringify({...s, upgrades: {...s.upgrades, drills: 2, bore: 1}}));
   }, key);
   await page.reload();
   await page.locator('#sensor').waitFor();
