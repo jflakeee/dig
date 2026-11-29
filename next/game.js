@@ -49,6 +49,19 @@ function makeRenderer(canvas) {
   }
   return createView(canvas);
 }
+// The game while the menu is open: keeps running (default), runs at half
+// speed, or pauses. Kept on this device.
+const paceKey = 'dig-menu-pace';
+const paces = {run: {rate: 1, label: '계속 진행'}, slow: {rate: 0.5, label: '느리게 (50%)'}, pause: {rate: 0, label: '일시정지'}};
+let pace = 'run';
+try { pace = paces[localStorage.getItem(paceKey)] ? localStorage.getItem(paceKey) : 'run'; } catch { /* storage may be blocked */ }
+const showPace = () => { el('pace-setting').textContent = '메뉴를 열면 · ' + paces[pace].label; };
+el('pace-setting').onclick = () => {
+  pace = {run: 'slow', slow: 'pause', pause: 'run'}[pace];
+  try { localStorage.setItem(paceKey, pace); } catch { /* storage may be blocked */ }
+  showPace();
+};
+showPace();
 // Reduced motion: follows the device unless the settings menu overrides it
 // (auto / on / off, kept on this device). Every motion effect reads this flag.
 const motionKey = 'dig-reduced-motion', motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
@@ -203,9 +216,14 @@ function announce(text, urgent = false) {
   // A fresh node, so repeating the same words is still announced.
   requestAnimationFrame(() => { box.textContent = text; });
 }
-function message(text) {
+// A held message (the menu summary) is not replaced by routine ones until
+// it has been up for a few seconds.
+let messageHeld = -Infinity;
+function message(text, {hold = false} = {}) {
+  if (!hold && age < messageHeld && text) return;
   el('message').textContent = text;
   messageUntil = age + 4 + text.length * 0.04;
+  messageHeld = hold ? age + 3.5 : -Infinity;
 }
 const fade = (node, visible) => node.classList.toggle('shown', visible);
 function showDiscoveries() {
@@ -1450,9 +1468,28 @@ el('emergency').onclick = () => {
 // Back and Escape use CloseWatcher where the browser has it; elsewhere one
 // history entry stands for the open menu and Escape is heard directly.
 let closer = null;
+// While the menu is open the scene behind it is out of reach for keys and
+// assistive tech too, except the alerts and the action bar.
+const behindMenu = () => [el('scene'), document.querySelector('header'), el('quick'), document.querySelector('aside'),
+  el('train-strip'), el('story-line'), el('sensor'), document.querySelector('.scene-overlay')].filter(Boolean);
+// What happened while the menu was open, said once when it closes.
+let openedWith = null;
+const tally = () => ({rocks: save.rocks, load: load(save), credits: save.credits, finds: save.finds.length + save.specimens.length});
+function closingSummary() {
+  if (!openedWith || !save?.front) return '';
+  const now = tally(), parts = [];
+  const add = (label, d, f = num) => { if (d) parts.push(label + ' ' + (d > 0 ? '+' : '−') + f(Math.abs(d))); };
+  add('암석', now.rocks - openedWith.rocks);
+  add('화물', now.load - openedWith.load);
+  add('크레딧', now.credits - openedWith.credits);
+  add('발견', now.finds - openedWith.finds);
+  return parts.length ? '메뉴를 연 동안 · ' + parts.join(' · ') : '';
+}
 function openMenu() {
   if (panel) return;
   panel = true;
+  openedWith = save?.front ? tally() : null;
+  for (const n of behindMenu()) n.inert = true;
   if (window.CloseWatcher) {
     try {
       closer = new CloseWatcher();
@@ -1475,8 +1512,12 @@ function closeMenu({render = true} = {}) {
   closer = null;
   if (watcher === 'history') { if (history.state?.digMenu) history.back(); }
   else watcher?.destroy?.();
+  for (const n of behindMenu()) n.inert = false;
   if (el('panel').contains(document.activeElement)) el('menu').focus({preventScroll: true});
+  const summary = render ? closingSummary() : '';
+  openedWith = null;
   if (render) hud(true);
+  if (summary) { message(summary, {hold: true}); announce(summary); }
 }
 // Back (or forward past it) while open closes the menu; the entry is already gone.
 window.addEventListener('popstate', () => {
@@ -1492,8 +1533,8 @@ window.addEventListener('keydown', e => {
 el('menu').onclick = () => panel ? closeMenu() : openMenu();
 // Each tab keeps its own scroll position for the session.
 const tabScroll = {};
-function rememberScroll() { tabScroll[el('panel').dataset.tab] = el('panel').scrollTop; }
-function restoreScroll() { el('panel').scrollTop = tabScroll[el('panel').dataset.tab] ?? 0; }
+function rememberScroll() { tabScroll[el('panel').dataset.tab] = el('tab-panel').scrollTop; }
+function restoreScroll() { el('tab-panel').scrollTop = tabScroll[el('panel').dataset.tab] ?? 0; }
 // Menu tabs: the panel shows only the sections of the chosen tab. The choice
 // is remembered on this device.
 // Tabs follow the ARIA tabs pattern: only the chosen tab is in the Tab
@@ -1528,7 +1569,7 @@ try { chooseTab(localStorage.getItem('dig-menu-tab') || 'work'); } catch { choos
 // A click anywhere outside the menu closes it; the menu button toggles it itself.
 // Checked while capturing, before any handler can rebuild the clicked element.
 document.addEventListener('click', e => {
-  if (!panel || el('panel').contains(e.target) || el('menu').contains(e.target)) return;
+  if (!panel || el('panel').contains(e.target) || el('menu').contains(e.target) || el('alerts').contains(e.target)) return;
   closeMenu();
 }, {capture: true});
 el('reset').onclick = () => {
@@ -1900,7 +1941,7 @@ function tick(dt) {
 function frame(time) {
   const dt = previous ? Math.min(0.075, (time - previous) / 1000) : 0;
   previous = time;
-  tick(dt);
+  tick(dt * (panel ? paces[pace].rate : 1));
   // Draw every frame the browser offers; a fixed 33 ms gate skipped to every
   // third frame at 60 Hz and flickered between 30 and 20 fps.
   {
