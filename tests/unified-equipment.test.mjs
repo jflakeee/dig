@@ -20,10 +20,12 @@ function mockStorage(t) {
 const piece = (id, kind, durability = 50) => ({id, kind, variant: 'standard', durability});
 const drilling = extra => ({...readSave(), front: 'drill-1', drills: ['drill-1'], ...extra});
 
-test('the seven non-head equipment kinds each have their own slot', () => {
+test('every non-head equipment kind has a slot; the remote devices share two', () => {
   const equipment = finds.filter(f => f.category === 'equipment' && f.id !== 'drill_head').map(f => f.id).sort();
   assert.deepEqual(Object.keys(slots).sort(), equipment);
-  assert.equal(new Set(Object.values(slots).map(s => s.slot)).size, 7);
+  // Seven found kinds each own a slot; the laser and missile share the weapon slot, the bomb drops.
+  assert.equal(new Set(Object.values(slots).map(s => s.slot)).size, 9);
+  assert.equal(slots.mining_laser.slot, slots.micro_missile.slot);
 });
 
 test('a fitted piece changes its effect only while it still works', () => {

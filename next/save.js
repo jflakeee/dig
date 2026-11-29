@@ -6,7 +6,8 @@ import { blockDiscovery, capsuleElement, specimenById, specimenUnits, specimenPi
 import { findById, findPiece } from './finds.js';
 import { decompose, decompositionFee } from './composition.js';
 import { marketCycle, sellQuote, marketStock, auctionEstimate, auctionOutcome, auctionSeconds, lotById, lotsFor, minimumBid, cycleSeconds as cycleSecondsOf } from './trade.js';
-import { slotOf, captureBonus, mountSeconds } from './equipment.js';
+import { slotOf, captureBonus, mountSeconds, working } from './equipment.js';
+import { devices } from './devices.js';
 import { studies, fragments } from './research.js';
 import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById } from './endings.js';
@@ -611,10 +612,13 @@ export async function commit(revision, operation, session) {
     if (s.revision !== revision)
       throw Error('다른 탭에서 진행이 바뀌었습니다. 다시 열어 주세요.');
     // Several drills cut several cells in one stroke; each cell is still paid once.
-    const cells = operation?.type === 'drill' && operation.cells;
+    // A remote device's shot fires once (energy, wear) and then breaks its cells.
+    const cells = ['drill', 'strike'].includes(operation?.type) && operation.cells;
     if (cells !== undefined && cells !== false && (!Array.isArray(cells) || !cells.length || cells.length > 64))
       throw Error('채굴 기록이 바뀌었습니다.');
-    const ops = cells ? cells.map(cell => ({type: 'drill', cell})) : [operation];
+    const ops = !cells ? [operation] : operation.type === 'strike'
+      ? [{type: 'fire-device', device: operation.device}, ...cells.map(cell => ({type: 'strike', cell}))]
+      : cells.map(cell => ({type: 'drill', cell}));
     let changed = false;
     for (const op of ops) {
       if (op.type === 'drill' && s.drillCondition === 0) break;
@@ -637,7 +641,7 @@ function step(s, operation, session) {
       if (s.energy < cost) throw Error('에너지 부족 · 필요 ' + cost + ' (보유 ' + s.energy + ')');
       s.energy -= cost;
     }
-    if (['collect', 'drill', 'laser'].includes(type)) {
+    if (['collect', 'drill', 'laser', 'strike'].includes(type)) {
       // The work key is the cell's chunk, generation and index. A cell already
       // excavated in the committed world returns the committed result unpaid.
       if (!vector(operation?.cell, Number.isSafeInteger) || !session) throw Error('채굴 기록이 바뀌었습니다.');
@@ -721,6 +725,19 @@ function step(s, operation, session) {
         if (Math.random() < 0.05) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
         // A working auxiliary drill shares the strokes and wears by the same rule.
         if (s.equipment.aux?.durability > 0 && Math.random() < 0.05) s.equipment.aux.durability = Math.max(0, s.equipment.aux.durability - 2);
+        break;
+      case 'fire-device': {
+        // The fitted, mounted device spends its energy and one point of durability.
+        const spec = devices[operation?.device];
+        const piece = spec && working(s, spec.slot);
+        if (!s.front || !piece || piece.kind !== operation.device) throw Error('원격 장치가 준비되지 않았습니다.');
+        if (s.energy < spec.energy) throw Error('에너지 부족 · 필요 ' + spec.energy + ' (보유 ' + s.energy + ')');
+        s.energy -= spec.energy;
+        piece.durability = Math.max(0, piece.durability - 1);
+        break;
+      }
+      case 'strike':
+        if (!s.front) throw Error('채굴 기록이 바뀌었습니다.');
         break;
       case 'laser':
         if (!s.front || s.drillCondition !== 0 || (s.ceramic ?? 0) >= ceramicPerRepair || s.rocks >= ceramicRocks(s)) throw Error('긴급 채굴 조건이 바뀌었습니다.');

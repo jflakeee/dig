@@ -30,9 +30,12 @@ function dugWorld(seed) {
 }
 
 test('the 24 finds split into eight equipment, unknown and household items', () => {
-  assert.equal(finds.filter(f => !['artifact', 'alien'].includes(f.category)).length, 24);
+  // Craft-only devices carry no weight and are never found.
+  const found = finds.filter(f => f.weight > 0);
+  assert.equal(found.filter(f => !['artifact', 'alien'].includes(f.category)).length, 24);
   for (const category of ['equipment', 'unknown', 'household'])
-    assert.equal(finds.filter(f => f.category === category).length, 8, category);
+    assert.equal(found.filter(f => f.category === category).length, 8, category);
+  assert.deepEqual(finds.filter(f => !f.weight).map(f => f.id), ['mining_laser', 'micro_missile', 'time_bomb']);
   for (const f of finds.filter(f => f.category === 'household'))
     for (const v of f.variants)
       for (const [e, n] of Object.entries(v.units)) assert.ok(elementSymbols.includes(e) && Number.isInteger(n) && n > 0, f.id + e);

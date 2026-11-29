@@ -14,7 +14,7 @@ const mineralValue = {rock: 2, coal: 4, iron: 6, gold: 40, quartz: 5, kaolinite:
   pyrite: 6, nickel_ore: 14, chromite: 16, silver_ore: 25, ilmenite: 30, wolframite: 45, platinum: 120, diamond: 200};
 const tierValue = {common: 15, uncommon: 30, rare: 70, scarce: 150};
 const equipmentValue = {drill_head: 120, aux_drill: 150, focus_lamp: 80, chain_winder: 90, gravity_array: 110,
-  cargo_coupler: 70, buffer_gripper: 100, seal_cartridge: 100};
+  cargo_coupler: 70, buffer_gripper: 100, seal_cartridge: 100, mining_laser: 140, micro_missile: 160, time_bomb: 90};
 const householdValue = {desk_fan: 18, spoon: 6, lunch_box: 8, teacup: 5, brown_bottle: 4, desk_clock: 25,
   handkerchief: 3, earphones: 9};
 const alienValue = {alien_limb: 60, alien_eye: 45, alien_nerve: 50, alien_shell: 55, alien_heart: 80, alien_bone: 40};
