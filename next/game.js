@@ -19,6 +19,7 @@ import { portalCost, researchProgress } from './portal.js';
 import { createDirector, settings as storySettings } from './story.js';
 import { energyCap, energyCost } from './energy.js';
 import { turn, upright, edgeRate, edge, turnKeys } from './look.js';
+import { periodicCell } from './periodic.js';
 import { setText, syncRows, syncLines, actionRow, syncOptions, syncChips, costRow, setAction, blocked } from './rows.js';
 import { parts, partIds, partsOf, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, partCount } from './parts.js';
 // Whether the buffer covers an operation's energy, and a short reason when not.
@@ -299,8 +300,31 @@ function showDecomposer() {
   const log = save.elementLog ?? [];
   book.hidden = !log.length;
   el('element-count').textContent = log.length + ' / ' + elementSymbols.length + '종';
+  showElementGrid(log);
   el('element-list').textContent = elementSymbols.filter(symbol => log.includes(symbol))
     .map(symbol => symbol + ' ' + massText(save.elements[symbol] ?? 0, symbol)).join(' · ');
+}
+// The element codex as a periodic table: found elements filled (brighter
+// while some is held), the rest empty cells with their atomic number. The
+// list below stays as the readable record; the grid is one image to a reader.
+function showElementGrid(log) {
+  const grid = el('element-grid');
+  if (!grid.children.length) {
+    for (const [i, symbol] of elementSymbols.entries()) {
+      const [row, column] = periodicCell(i + 1);
+      const cell = document.createElement('span');
+      cell.style.gridArea = row + ' / ' + column;
+      cell.dataset.symbol = symbol;
+      cell.dataset.z = String(i + 1);
+      grid.append(cell);
+    }
+  }
+  for (const cell of grid.children) {
+    const found = log.includes(cell.dataset.symbol), held = (save.elements[cell.dataset.symbol] ?? 0) > 0;
+    cell.className = found ? (held ? 'found held' : 'found') : '';
+    setText(cell, found ? cell.dataset.symbol : cell.dataset.z);
+  }
+  grid.setAttribute('aria-label', '주기율표 · 발견 ' + log.length + ' / ' + elementSymbols.length + '종');
 }
 // Drone trade with machines of other times. Prices hold for one market cycle.
 // Every count the player compares is grouped the Korean way (1,234).
@@ -1083,6 +1107,7 @@ function showHub() {
   if (!shown.some(d => d.id === open)) open = '';
   const single = shown.length === 1;
   if (single) open = shown[0].id;
+  if (single && panel) markSeen(open);
   panelEl.dataset.section = open;
   for (const d of [...el('tab-panel').children].filter(n => n.tagName === 'DETAILS')) {
     const current = d.id === open;
@@ -1110,9 +1135,36 @@ function showHub() {
     setText(card.firstChild, r.title);
     setText(card.lastChild, r.status);
     card.lastChild.hidden = !r.status;
+    card.classList.toggle('new', fresh.has(r.key));
   });
 }
+// New sections: a dot on the card, its tab and the menu button until the
+// section is first opened. Sections already open the first time this runs
+// count as seen, so only what unlocks later is marked. Kept on this device.
+const seenKey = 'dig-menu-seen';
+let seen = null, fresh = new Set();
+function markSeen(id) {
+  if (!seen || seen.has(id)) return;
+  seen.add(id);
+  try { localStorage.setItem(seenKey, JSON.stringify([...seen])); } catch { /* session only */ }
+  updateBadges();
+}
+function updateBadges() {
+  const visible = [...el('tab-panel').children].filter(n => n.tagName === 'DETAILS' && !n.hidden);
+  if (!seen) {
+    let raw = null;
+    try { raw = localStorage.getItem(seenKey); } catch { /* storage may be blocked */ }
+    seen = new Set(raw ? JSON.parse(raw) : visible.map(d => d.id));
+    if (!raw) try { localStorage.setItem(seenKey, JSON.stringify([...seen])); } catch { /* session only */ }
+  }
+  fresh = new Set(visible.filter(d => !seen.has(d.id)).map(d => d.id));
+  const freshTabs = new Set(visible.filter(d => fresh.has(d.id)).map(d => d.dataset.tab));
+  for (const b of el('tabs').children) b.classList.toggle('new', freshTabs.has(b.dataset.tab));
+  el('menu').classList.toggle('new', fresh.size > 0);
+  for (const card of el('hub').children) card.classList.toggle('new', fresh.has(card.row?.key));
+}
 function openSection(id) {
+  markSeen(id);
   rememberScroll();
   el('panel').dataset.section = id;
   showHub();
@@ -1139,6 +1191,7 @@ function hud(now = false) {
   else if (!menuTimer) menuTimer = setTimeout(showMenu, wait);
   showQuick();
   showTrainStrip();
+  if (save?.front) updateBadges();
   if (!panel) {
     el('reset-prompt').hidden = true;
     el('reset').hidden = false;
