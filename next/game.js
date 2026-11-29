@@ -194,6 +194,15 @@ function loadWorld() {
 }
 // A notice stays up a few seconds, longer for longer text, then fades.
 let messageUntil = 0;
+// Screen reader announcements for events only, each said once: readouts
+// that change every frame (counts, countdowns, sensor strength) are not
+// live regions. Urgent ones interrupt; the rest wait their turn.
+function announce(text, urgent = false) {
+  const box = el(urgent ? 'announce-urgent' : 'announce');
+  box.textContent = '';
+  // A fresh node, so repeating the same words is still announced.
+  requestAnimationFrame(() => { box.textContent = text; });
+}
 function message(text) {
   el('message').textContent = text;
   messageUntil = age + 4 + text.length * 0.04;
@@ -620,6 +629,7 @@ function showMicro() {
     text = '미세중력 감지 · 세기 ' + f.strength.toFixed(2) + ' · 방향 ' + (parts.join('·') || '불분명') + (f.forming ? ' · 점점 강해짐' : f.varied ? ' · 위치마다 변함' : '');
   }
   const out = el('micro');
+  if (!out.textContent && text) announce('미세중력 감지');
   if (out.textContent !== text) out.textContent = text;
   out.hidden = !text;
 }
@@ -1042,6 +1052,7 @@ function showMenu() {
   showTrain();
   showCraft();
 }
+const announced = {capture: null, hazard: ''};
 function hud(now = false) {
   setText(el('rock').firstElementChild, save ? num(save.rocks) : '—');
   el('menu').hidden = !save?.front;
@@ -1084,6 +1095,11 @@ function hud(now = false) {
   el('capture-alert').hidden = el('capture').hidden = !pending || left <= 0;
   if (pending && left > 0) {
     const rule = captureRule(pending);
+    const captureKey = pending.id ?? pending.expiresAt;
+    if (announced.capture !== captureKey) {
+      announced.capture = captureKey;
+      announce(rule.alert + ' · ' + rule.button, true);
+    }
     const verb = rule.button.split(' ')[0];
     el('capture-alert').textContent = rule.alert + ' · ' + (verb === '기체' ? '포집' : verb === '냉각' ? '밀봉' : verb) + '까지 ' + Math.ceil(left) + '초' +
       (save.captures.length > 1 ? ' · 대기 ' + (save.captures.length - 1) : '');
@@ -1092,6 +1108,11 @@ function hud(now = false) {
   el('capture').disabled = false;
   const hazard = world.hazard;
   const alerted = hazardVisible && hazard && !hazard.spent;
+  const hazardKey = alerted ? hazard.kind + (hazard.fuse === null ? '' : ':lit') : '';
+  if (hazardKey !== announced.hazard) {
+    announced.hazard = hazardKey;
+    if (alerted) announce(hazard.kind === 'lava' ? '고열 감지 · 방향 전환' : hazard.fuse === null ? '불안정 광물 감지' : '충격 경고', true);
+  }
   el('hazard-alert').hidden = !alerted;
   el('hazard-alert').textContent = alerted ? (hazard.kind === 'lava' ? '고열 감지 · 방향 전환' :
     hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : '';
@@ -1475,11 +1496,29 @@ function rememberScroll() { tabScroll[el('panel').dataset.tab] = el('panel').scr
 function restoreScroll() { el('panel').scrollTop = tabScroll[el('panel').dataset.tab] ?? 0; }
 // Menu tabs: the panel shows only the sections of the chosen tab. The choice
 // is remembered on this device.
+// Tabs follow the ARIA tabs pattern: only the chosen tab is in the Tab
+// order, arrow keys (and Home/End) move between tabs and choose at once,
+// and the one panel is labelled by the chosen tab.
 function chooseTab(tab) {
   el('panel').dataset.tab = tab;
-  for (const b of el('tabs').children) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+  for (const b of el('tabs').children) {
+    const on = b.dataset.tab === tab;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+  }
+  el('tab-panel').setAttribute('aria-labelledby', 'tab-' + tab);
   try { localStorage.setItem('dig-menu-tab', tab); } catch { /* session only */ }
 }
+el('tabs').addEventListener('keydown', e => {
+  const tabs = [...el('tabs').children], i = tabs.indexOf(document.activeElement);
+  if (i < 0) return;
+  const next = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1}[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  const b = tabs[(next + tabs.length) % tabs.length];
+  b.focus();
+  b.click();
+});
 for (const b of el('tabs').children) b.onclick = () => {
   rememberScroll();
   chooseTab(b.dataset.tab);

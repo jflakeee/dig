@@ -755,13 +755,13 @@ footer {
   background: var(--surface-2);
   box-shadow: inset 0 -2px 0 var(--accent);
 }
-#panel > [data-tab] { display: none; }
-#panel[data-tab="work"] > [data-tab="work"],
-#panel[data-tab="record"] > [data-tab="record"],
-#panel[data-tab="trade"] > [data-tab="trade"],
-#panel[data-tab="settings"] > [data-tab="settings"] { display: block; }
-#panel > [data-tab][hidden] { display: none !important; }
-#panel > details {
+#tab-panel > [data-tab] { display: none; }
+#panel[data-tab="work"] #tab-panel > [data-tab="work"],
+#panel[data-tab="record"] #tab-panel > [data-tab="record"],
+#panel[data-tab="trade"] #tab-panel > [data-tab="trade"],
+#panel[data-tab="settings"] #tab-panel > [data-tab="settings"] { display: block; }
+#tab-panel > [data-tab][hidden] { display: none !important; }
+#tab-panel > details {
   border-bottom: 1px solid #ffffff10;
 }
 #panel summary {
