@@ -1,13 +1,14 @@
 // Upgrades bought with minerals (docs/dig-upgrades-camera-automation-trade-gamble.md 2).
-// The next level costs the base cost times that level. All numbers are trial values.
+// The next level costs the base cost times that level; no upgrade has a top
+// (docs/dig-genre-mechanics.md §1). All numbers are trial values.
 export const upgrades = {
-  body: {label: '기체 확장', max: 5, cost: {iron: 4, copper_ore: 2, rock: 10}, effect: '기체 반지름 +20% · 기체 적재 +600'},
-  wagon: {label: '화물칸 확장', max: 5, cost: {iron: 3, rock: 8}, effect: '화물칸 한 량 적재 +400'},
-  drills: {label: '드릴 추가', max: 3, cost: {iron: 5, wolframite: 1, rock: 10}, effect: '드릴 +1개'},
-  bore: {label: '드릴 확대', max: 3, cost: {iron: 3, graphite: 2, rock: 6}, effect: '드릴 크기 +35% · 드릴당 블록 +1'},
-  collector: {label: '흡입기 강화', max: 5, cost: {copper_ore: 3, nickel_ore: 1, rock: 8}, effect: '드롭 흡입 거리 +1 m'},
-  lamps: {label: '조명 추가', max: 3, cost: {quartz: 2, copper_ore: 2, rock: 6}, effect: '보조 조명 +1 (좌→우→후) · 시야 +3칸'},
-  reach: {label: '채굴 사거리', max: 3, cost: {iron: 4, graphite: 1, rock: 8}, effect: '드릴이 닿는 거리 +0.5 m · 전진 중에도 앞 블록 채굴'},
+  body: {label: '기체 확장', max: Infinity, cost: {iron: 4, copper_ore: 2, rock: 10}, effect: '기체 반지름 +20% · 기체 적재 +600'},
+  wagon: {label: '화물칸 확장', max: Infinity, cost: {iron: 3, rock: 8}, effect: '화물칸 한 량 적재 +400'},
+  drills: {label: '드릴 추가', max: Infinity, cost: {iron: 5, wolframite: 1, rock: 10}, effect: '드릴 +1개'},
+  bore: {label: '드릴 확대', max: Infinity, cost: {iron: 3, graphite: 2, rock: 6}, effect: '드릴 크기 +35% · 드릴당 블록 +1'},
+  collector: {label: '흡입기 강화', max: Infinity, cost: {copper_ore: 3, nickel_ore: 1, rock: 8}, effect: '드롭 흡입 거리 +1 m'},
+  lamps: {label: '조명 추가', max: Infinity, cost: {quartz: 2, copper_ore: 2, rock: 6}, effect: '보조 조명 +1 (좌→우→후, 3개까지) · 시야 +3칸 (최대 30칸)'},
+  reach: {label: '채굴 사거리', max: Infinity, cost: {iron: 4, graphite: 1, rock: 8}, effect: '드릴이 닿는 거리 +0.5 m · 전진 중에도 앞 블록 채굴'},
 };
 export const upgradeIds = Object.keys(upgrades);
 export const level = (s, id) => s?.upgrades?.[id] ?? 0;
@@ -27,8 +28,8 @@ export const drillSize = s => 1 + 0.35 * level(s, 'bore');
 // Blocks cut in one stroke: every drill takes one, plus one more per bore level.
 export const cellsPerStroke = s => drillCount(s) * (1 + level(s, 'bore'));
 // Cells drawn around the machine: 15, +3 for each lamp (the fitted work lamp
-// and each added one), at most 24 (docs/dig-survivor-loop.md §4).
-export const viewReach = (s, lampFitted) => Math.min(24, 15 + 3 * (level(s, 'lamps') + (lampFitted ? 1 : 0)));
+// and each added one), at most 30 for the cost of drawing (docs/dig-genre-mechanics.md §1).
+export const viewReach = (s, lampFitted) => Math.min(30, 15 + 3 * (level(s, 'lamps') + (lampFitted ? 1 : 0)));
 // Extra forward reach of the drills, in metres (docs/dig-survivor-loop.md §3).
 export const drillReach = s => 0.5 * level(s, 'reach');
 export const validUpgrades = u => u && typeof u === 'object' && Object.keys(u).length === upgradeIds.length &&

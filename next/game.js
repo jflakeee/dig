@@ -1078,7 +1078,7 @@ function showUpgrades() {
     const cost = upgradeCost(save, id), chips = cost ? mineralChips(cost) : [];
     const ok = !!cost && affords(save, cost);
     li.className = ok ? 'ready' : '';
-    setText(li.firstChild, upgrades[id].label + ' ' + level(save, id) + '/' + upgrades[id].max + ' · ' + upgrades[id].effect);
+    setText(li.firstChild, upgrades[id].label + ' ' + level(save, id) + '단계' + (Number.isFinite(upgrades[id].max) ? ' / ' + upgrades[id].max : '') + ' · ' + upgrades[id].effect);
     syncChips(li.children[1], chips);
     setAction(li.lastChild, !cost ? 'done' : ok ? 'ready' : 'short', !cost ? '최대 단계' : ok ? '강화' : missing(chips).join(', ') + ' 부족',
       '부족 · ' + missing(chips).join(', '));
@@ -2013,7 +2013,8 @@ function move(dt, speed = velocity) {
     if (before >= 0 || after < 0) continue;
     const t = -before / (after - before);
     const lateral = point.map((v, i) => i === axis ? 0 : pos[i] + (next[i] - pos[i]) * t - v);
-    if (Math.max(...lateral.map(Math.abs)) + bodyRadius(save) <= portal.radius) entered = portal;
+    // The portal's working radius grows with the machine.
+    if (Math.max(...lateral.map(Math.abs)) + bodyRadius(save) <= world.portalRadius(portal)) entered = portal;
   }
   if (crossing) crossing.traveled += Math.hypot(...next.map((v, i) => v - pos[i])) * 0.5;
   pos = next;
@@ -2036,7 +2037,8 @@ function move(dt, speed = velocity) {
       // Never left dark if the save fails.
       setTimeout(() => el('transit-fade').classList.remove('on'), 3000);
     }
-    write({type: 'transit', radius: entered.radius, strength: entered.strength}, () => {
+    // The arrival keeps the portal's own radius; wagons pass by its working (grown) opening.
+    write({type: 'transit', radius: entered.radius, opening: world.portalRadius(entered), strength: entered.strength}, () => {
       loadWorld();
       setTimeout(() => el('transit-fade').classList.remove('on'), reducedMotion ? 0 : 200);
       message('포탈 통과 완료');
@@ -2099,6 +2101,15 @@ function fireDevices(dt) {
     strike(piece.kind, cells, pos.slice(), target.map(v => v + 0.5));
   }
 }
+// Snake: a nearly full hold adds a wagon by itself, at most one every three
+// seconds, when the materials are there.
+let lastGrowth = -Infinity;
+function growTrain() {
+  if (busy || age - lastGrowth < 3 || load(save) < capacity(save) * 0.9) return;
+  if ((save.minerals.iron ?? 0) < wagonCost.iron || save.rocks < wagonCost.rock) return;
+  lastGrowth = age;
+  write({type: 'add-wagon', snake: true}, () => message('화물칸이 자라남 · ' + save.wagons.length + '량'));
+}
 function strike(kind, cells, from, to) {
   const cut = cells.filter(cell => world.dig(...cell));
   if (!cut.length) return;
@@ -2111,6 +2122,7 @@ function tick(dt) {
   age += dt;
   world.advance(dt);
   if (save?.front) fireDevices(dt);
+  if (save?.front) growTrain();
   const d = forward(yaw, pitch);
   if (!save.front) {
     if (busy) return;
@@ -2344,7 +2356,7 @@ function frame(time) {
         viewReach: save?.front ? viewReach(save, !!fittedAndWorking(save, 'lamp')) : 15,
         sideLamps: save?.front ? level(save, 'lamps') : 0,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age})),
-        portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered) : 0,
+        portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered, bodyRadius(save) / baseRadius) : 0,
         // Once a drill is mounted the camera stands back far enough for all drills.
         body: save?.front ? {radius: bodyRadius(save), drills: drillCount(save), size: drillSize(save),
           distance: (bodyRadius(save) * 2.4 + drillSize(save) * 1.2) * zoom} : null,

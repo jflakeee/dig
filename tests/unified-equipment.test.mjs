@@ -30,7 +30,7 @@ test('every non-head equipment kind has a slot; the remote devices share two', (
 
 test('a fitted piece changes its effect only while it still works', () => {
   const fit = (slot, kind, durability = 50) => ({equipment: {[slot]: piece('p', kind, durability)}});
-  assert.deepEqual([drillInterval({}), drillInterval(fit('aux', 'aux_drill')), drillInterval(fit('aux', 'aux_drill', 0))], [0.16, 0.12, 0.16]);
+  assert.deepEqual([drillInterval({}), drillInterval(fit('aux', 'aux_drill')), drillInterval(fit('aux', 'aux_drill', 0))], [1, 0.75, 1]);
   assert.deepEqual([sensorRange({}), sensorRange(fit('sensor', 'gravity_array'))], [32, 64]);
   assert.deepEqual([anchorMass({}), anchorMass(fit('chain', 'chain_winder'))], [48, 72]);
   assert.equal(captureBonus(fit('gripper', 'buffer_gripper'), 'pressure_capsule'), 2);

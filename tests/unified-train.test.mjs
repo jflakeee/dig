@@ -113,3 +113,24 @@ test('cars pass a chunk boundary in turn and cars past 16 m are left behind', as
   assert.deepEqual(crossingCars(s, 14), ['passed', 'passed', 'passed', 'passed', 'passed', 'lost']);
   assert.deepEqual(crossingCars({wagons: []}, 2), ['passed']);
 });
+
+test('a nearly full hold grows a wagon by itself, for its materials, without a coupler', async t => {
+  const { commit, readSave, saveKey } = await import('../next/save.js');
+  const { capacity } = await import('../next/train.js');
+  const data = new Map();
+  const original = ['navigator','localStorage'].map(k => Object.getOwnPropertyDescriptor(globalThis,k));
+  t.after(() => ['navigator','localStorage'].forEach((k,i) => {
+    if (original[i]) Object.defineProperty(globalThis,k,original[i]); else delete globalThis[k];
+  }));
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)}});
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{locks:{request:async(k,f)=>f()}}});
+  const fresh = readSave();
+  const full = Math.ceil(capacity({...fresh, wagons: []}) * 0.9);
+  data.set(saveKey, JSON.stringify({...fresh, front: 'drill-1', drills: ['drill-1'], rocks: full, minerals: {...fresh.minerals, iron: 3}}));
+  const s = await commit(readSave().revision, {type: 'add-wagon', snake: true});
+  assert.equal(s.wagons.length, 1);
+  assert.equal(s.minerals.iron ?? 0, 0);
+  // Not yet nearly full: no growth.
+  data.set(saveKey, JSON.stringify({...fresh, front: 'drill-1', drills: ['drill-1'], rocks: 20, minerals: {...fresh.minerals, iron: 3}}));
+  await assert.rejects(commit(readSave().revision, {type: 'add-wagon', snake: true}), /아직 차지/);
+});

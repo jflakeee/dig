@@ -28,7 +28,8 @@ export function working(s, slot) {
   const p = s?.equipment?.[slot];
   return p && p.durability > 0 && !mounting(s, slot) ? p : null;
 }
-export const drillInterval = s => working(s, 'aux') ? 0.12 : 0.16;
+// Seconds per cut: 1, or 0.75 with an auxiliary drill (docs/dig-genre-mechanics.md §7).
+export const drillInterval = s => working(s, 'aux') ? 0.75 : 1;
 export const sensorRange = s => working(s, 'sensor') ? 64 : 32;
 export const anchorMass = s => working(s, 'chain') ? 72 : 48;
 // Extra capture seconds for a sensitive piece (a kind, or a capsule with its form).

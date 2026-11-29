@@ -346,6 +346,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   let body = radius;
   const reach = () => 1.3 * body / radius;
   function setBody(r) { body = r; }
+  // A portal's working radius grows with the machine (docs/dig-genre-mechanics.md §6).
+  const portalRadius = p => p.radius * Math.max(1, body / radius);
   let cargoTime = saved?.cargoTime ?? 0;
   function hullContacts(dt,pos,speed,anchored) {
     let damage = 0, impactPoint = null, largest = 0;
@@ -476,7 +478,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     sense(pos,dt,shock) { return senseHazard(this.hazard,pos,dt,trace,shock); },
     advance(dt) { elapsed += dt; },
     hullContacts, debrisStep, fragments, snapshot, portals, gravity, warehouseItems, takeNearby,
-    ejected, syncEjected, takeEjected, setBody, microgravity, forming,
+    ejected, syncEjected, takeEjected, setBody, portalRadius, microgravity, forming,
     hasChunk(x, y, z) { return chunks.has([x, y, z].join(',')); },
     get version() { return version; },
     tutorial,
