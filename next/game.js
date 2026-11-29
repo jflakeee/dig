@@ -33,7 +33,8 @@ import { elementSymbols } from './elements.js';
 import { specimenById, specimenLabel } from './specimens.js';
 import { findById, findLabel, findPiece, clockText, alienNotes } from './finds.js';
 import { createView, portalMarker } from './view.js';
-import { createView3d, portalPull } from './view3d.js';
+import { createView3d, portalPull, exposedCells } from './view3d.js';
+import { devices, pickTarget, laserCells, blastCells } from './devices.js';
 const el = (id) => document.getElementById(id);
 // The three.js renderer by default; the Canvas 2D ray tracer with ?renderer=2d
 // or when WebGL is unavailable.
@@ -1387,7 +1388,7 @@ loadWorld();
 hud();
 // A press that arrives while a save is running waits for it instead of being
 // lost; the world's own saves (mining, checkpoints) simply retry next frame.
-const worldOps = ['collect', 'drill', 'laser', 'checkpoint', 'blast', 'pickup', 'collect-ejected', 'repair-hull', 'cross-chunk', 'transit', 'reboot'];
+const worldOps = ['collect', 'drill', 'laser', 'strike', 'checkpoint', 'blast', 'pickup', 'collect-ejected', 'repair-hull', 'cross-chunk', 'transit', 'reboot'];
 let queued = null;
 async function write(op, after) {
   if (fatal) return;
@@ -1399,7 +1400,7 @@ async function write(op, after) {
   hud();
   const type = op?.type ?? op;
   try {
-    let session = ['collect','drill','laser','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','repair-hull','patch-hull'].includes(type)
+    let session = ['collect','drill','laser','strike','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','repair-hull','patch-hull'].includes(type)
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
@@ -2036,10 +2037,53 @@ function heatStone(hit, direction, elapsed, operation) {
   });
   return true;
 }
+// Remote devices fire on their own (docs/dig-survivor-loop.md §2): a weapon
+// at the best block in range every period, a bomb dropped behind that goes
+// off after its fuse. Shots are drawn for a moment; blasts shake the view.
+const deviceClock = {weapon: 0, dropper: 0};
+const bombs = [];
+let strikes = [];
+function fireDevices(dt) {
+  strikes = strikes.filter(s => s.until > age);
+  for (const b of bombs.filter(b => age >= b.at)) {
+    bombs.splice(bombs.indexOf(b), 1);
+    const piece = fittedAndWorking(save, 'dropper');
+    if (piece?.kind === 'time_bomb' && !busy && save.energy >= devices.time_bomb.energy)
+      strike('time_bomb', blastCells(world.solid, b.point, devices.time_bomb.radius), b.point, b.point);
+  }
+  for (const slot of ['weapon', 'dropper']) {
+    const piece = fittedAndWorking(save, slot), spec = piece && devices[piece.kind];
+    if (!spec) { deviceClock[slot] = 0; continue; }
+    deviceClock[slot] += dt;
+    if (deviceClock[slot] < spec.period || busy || save.energy < spec.energy) continue;
+    deviceClock[slot] = 0;
+    if (piece.kind === 'time_bomb') {
+      // Left behind the machine; it goes off after its fuse.
+      const back = forward(yaw, pitch).map((v, i) => pos[i] - v * (bodyRadius(save) + 0.6));
+      bombs.push({point: back, at: age + spec.fuse, placed: age});
+      continue;
+    }
+    const near = bodyRadius(save) + 1.2;
+    const isMineral = (x, y, z) => { const m = world.mineralAt(x, y, z); return !!m && (m.base !== 'rock' || !!m.companion); };
+    const target = pickTarget(exposedCells(world, pos, Math.ceil(spec.range)), pos, spec.range, near, isMineral);
+    if (!target) continue;
+    const cells = piece.kind === 'mining_laser' ? laserCells(world.solid, pos, target, spec.pierce, spec.range)
+      : blastCells(world.solid, target.map(v => v + 0.5), spec.radius);
+    strike(piece.kind, cells, pos.slice(), target.map(v => v + 0.5));
+  }
+}
+function strike(kind, cells, from, to) {
+  const cut = cells.filter(cell => world.dig(...cell));
+  if (!cut.length) return;
+  strikes.push({kind, from, to, until: age + (kind === 'mining_laser' ? 0.25 : 0.45)});
+  if (kind !== 'mining_laser' && !reducedMotion) trauma = Math.min(1, trauma + 0.3);
+  write({type: 'strike', device: kind, cells: cut.slice(0, 64)});
+}
 function tick(dt) {
   if (fatal || document.hidden) return;
   age += dt;
   world.advance(dt);
+  if (save?.front) fireDevices(dt);
   const d = forward(yaw, pitch);
   if (!save.front) {
     if (busy) return;
@@ -2247,6 +2291,7 @@ function frame(time) {
         focus: !!fittedAndWorking(save, 'lamp'),
         working,
         dt: drawDt,
+        strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age})),
         portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered) : 0,
         // Once a drill is mounted the camera stands back far enough for all drills.
         body: save?.front ? {radius: bodyRadius(save), drills: drillCount(save), size: drillSize(save),

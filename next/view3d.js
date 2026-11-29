@@ -763,6 +763,32 @@ export function createView3d(canvas) {
       ctx.fillRect(0, 0, w, h);
     }
     const f = Math.min(w, h) * 0.82;
+    // Remote devices: a laser beam, a missile's trail and flash, a bomb's
+    // blast; pending bombs pulse where they were left.
+    const scale = Math.min(w, h) / 400;
+    for (const st of s.strikes ?? []) {
+      const to = project(st.to);
+      if (!to) continue;
+      const from = project(st.from) ?? [w / 2, h * 0.82];
+      if (st.kind === 'mining_laser') line(from[0], from[1], to[0], to[1], '#ffe08a', 3 * scale);
+      else {
+        if (st.kind === 'micro_missile') line(from[0], from[1], to[0], to[1], 'rgba(255,190,120,0.55)', 1.5 * scale);
+        ctx.beginPath();
+        ctx.arc(to[0], to[1], (st.kind === 'time_bomb' ? 46 : 30) * scale, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,170,90,0.35)';
+        ctx.fill();
+      }
+    }
+    for (const b of s.bombs ?? []) {
+      const at = project(b.point);
+      if (!at) continue;
+      const pulse = s.reduced ? 0.5 : 0.5 + 0.5 * Math.sin(now * (6 + 10 / Math.max(0.3, b.left)));
+      ctx.beginPath();
+      ctx.arc(at[0], at[1], 7 * scale, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,120,80,' + (0.4 + 0.5 * pulse).toFixed(2) + ')';
+      ctx.lineWidth = 2 * scale;
+      ctx.stroke();
+    }
     if (contact && light[0] > 0) {
       const at = project(contact.point);
       if (at) {
