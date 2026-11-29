@@ -1103,3 +1103,47 @@ section #section-back {
   background: var(--warn);
   vertical-align: middle;
 }
+/* Cargo rows open an item detail beneath them. */
+#cargo-list li {
+  flex-wrap: wrap;
+}
+section #cargo-list button.row-open {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+#cargo-list button.row-open::after {
+  content: " ▾";
+  color: var(--ink-faint);
+}
+#cargo-list button.row-open[aria-expanded="true"]::after {
+  content: " ▴";
+}
+.item-detail {
+  flex-basis: 100%;
+  margin: 0 0 8px;
+  padding: 4px 0 0 12px;
+  list-style: none;
+  border-left: 2px solid var(--line);
+}
+.item-detail li {
+  display: block !important;
+  border: 0 !important;
+  padding: 6px 0 !important;
+}
+.item-detail .chip {
+  white-space: normal;
+}
+section .item-detail button {
+  display: inline-block;
+  width: auto;
+  min-width: 96px;
+  margin: 4px 6px 0 0;
+}

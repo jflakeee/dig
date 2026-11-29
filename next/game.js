@@ -900,10 +900,22 @@ function showTrain() {
     .map(([keep, text]) => ({key: keep ?? text.replace(/ × \d+.*$/, ''), keep, text}));
   syncRows(el('cargo-list'), shown, row => {
     if (!row.keep) return actionRow();
-    // Kept kinds are left out of "decompose everything".
+    // The name opens the item's detail under the row; kept kinds are left
+    // out of "decompose everything".
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'row-open';
     const keep = document.createElement('button');
     keep.className = 'keep';
-    const li = actionRow(keep);
+    const detail = document.createElement('ul');
+    detail.className = 'item-detail';
+    const li = document.createElement('li');
+    li.append(name, keep, detail);
+    name.onclick = () => {
+      const key = li.row.keep;
+      openItems.has(key) ? openItems.delete(key) : openItems.add(key);
+      hud(true);
+    };
     keep.onclick = () => write({type: 'keep', key: li.row.keep, on: !save.keep.includes(li.row.keep)});
     return li;
   }, (li, r) => {
@@ -913,6 +925,59 @@ function showTrain() {
     const on = save.keep.includes(r.keep);
     setText(keep, on ? '보관 중' : '보관');
     keep.setAttribute('aria-pressed', String(on));
+    const open = openItems.has(r.keep), detail = li.lastChild;
+    li.firstChild.setAttribute('aria-expanded', String(open));
+    detail.hidden = !open;
+    if (open) showItemDetail(detail, r.keep);
+  });
+}
+// Item detail: every sub-kind of one cargo row with its count, sale price
+// and what decomposing one would return, each with its own sell and
+// decompose. Decompose choices use "x:kind:variant", sell choices
+// "x|kind|variant[|id]"; both are matched to the row's storage key.
+const openItems = new Set();
+function itemChoices(keepKey) {
+  const [src, kind] = keepKey.split(':');
+  const rows = new Map();
+  for (const [value, label] of decomposeChoices())
+    if (value === keepKey || value.startsWith(keepKey + ':')) rows.set(value, {key: value, label, decompose: value});
+  for (const [value, label, price] of sellChoices()) {
+    const [s2, k2, v2] = value.split('|');
+    if (s2 !== src || k2 !== kind) continue;
+    const key = v2 ? src + ':' + kind + ':' + v2 : src + ':' + kind;
+    const row = rows.get(key) ?? {key, label};
+    rows.set(key, {...row, sell: value, price});
+  }
+  return [...rows.values()];
+}
+function showItemDetail(list, keepKey) {
+  syncRows(list, itemChoices(keepKey), () => {
+    const sell = document.createElement('button'), split = document.createElement('button');
+    const li = costRow(sell, split);
+    sell.onclick = () => {
+      if (blocked(sell, message)) return;
+      const r = li.row, price = r.sell && sellPrice(save, tradeOperation(r.sell));
+      if (price) write({type: 'sell', ...tradeOperation(r.sell), price}, () => message(r.label.replace(/ · \d+개$/, '') + ' 판매 · ' + credit(price)));
+    };
+    split.onclick = () => {
+      if (blocked(split, message)) return;
+      const r = li.row, op = r.decompose && decomposeOperation(r.decompose);
+      const result = op && decompositionPreview(save, op);
+      if (result) write(op, () => message(r.label.replace(/ · \d+개$/, '') + ' 분해 · 회수 ' + massText(result.kept) + ' · 손실 ' + massText(result.grams - result.kept)));
+    };
+    return li;
+  }, (li, r) => {
+    const result = r.decompose && decompositionPreview(save, decomposeOperation(r.decompose));
+    setText(li.firstChild, r.label);
+    syncChips(li.children[1], [
+      ...(r.price ? [{label: '판매 ' + credit(r.price)}] : []),
+      ...(result ? [{label: '분해 → ' + yieldText(result.out)}] : []),
+    ]);
+    const [sell, split] = [li.children[2], li.children[3]];
+    sell.hidden = !r.sell;
+    setAction(sell, 'ready', '1개 판매');
+    split.hidden = !result;
+    setAction(split, powered('decompose') ? 'ready' : 'short', '1개 분해', lowPower('decompose'));
   });
 }
 // Crafting: equipment from collected minerals, craftable recipes first.
