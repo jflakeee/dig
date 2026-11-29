@@ -8,6 +8,7 @@ import { decompose, decompositionFee } from './composition.js';
 import { marketCycle, sellQuote, marketStock, auctionEstimate, auctionOutcome, auctionSeconds, lotById, lotsFor, minimumBid, cycleSeconds as cycleSecondsOf } from './trade.js';
 import { slotOf, captureBonus, mountSeconds, working } from './equipment.js';
 import { devices } from './devices.js';
+import { freshLayout, validLayout } from './layout.js';
 import { studies, fragments } from './research.js';
 import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById } from './endings.js';
@@ -27,7 +28,7 @@ export const rocksPerCeramic = 3;
 export const ceramicPerRepair = 1;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 26;
+export const saveVersion = 27;
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
 export const migrations = {
@@ -78,6 +79,7 @@ export const migrations = {
   23: s => ({...s, upgrades: {...s.upgrades, collector: 0}}),
   24: s => ({...s, upgrades: {...s.upgrades, reach: 0}}),
   25: s => ({...s, upgrades: {...s.upgrades, lamps: 0}}),
+  26: s => ({...s, drillLayout: freshLayout()}),
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
 // A lot closes once the market clock passes the end of its cycle: a bid at or
@@ -398,6 +400,7 @@ const fresh = () => ({
   bids: [],
   endingsSeen: [],
   upgrades: {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, lamps: 0, reach: 0},
+  drillLayout: freshLayout(),
   automation: freshAutomation(),
   gambleCount: 0,
   gambleLog: [],
@@ -461,7 +464,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validAutomation(s.automation) &&
+    validUpgrades(s.upgrades) && validLayout(s.drillLayout) && validAutomation(s.automation) &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -741,6 +744,15 @@ function step(s, operation, session) {
       case 'strike':
         if (!s.front) throw Error('채굴 기록이 바뀌었습니다.');
         break;
+      case 'set-layout': {
+        // A direction other than front needs its study; so does a shape other than line.
+        const layout = {dir: operation?.dir, shape: operation?.shape};
+        if (!s.front || !validLayout(layout)) throw Error('드릴 배치를 바꿀 수 없습니다.');
+        if (layout.dir !== 'front' && !studied(s, 'drill_direction')) throw Error('드릴 배치 방향 연구가 필요합니다.');
+        if (layout.shape !== 'line' && !studied(s, 'drill_shape')) throw Error('드릴 배치 구조 연구가 필요합니다.');
+        s.drillLayout = layout;
+        break;
+      }
       case 'laser':
         if (!s.front || s.drillCondition !== 0 || (s.ceramic ?? 0) >= ceramicPerRepair || s.rocks >= ceramicRocks(s)) throw Error('긴급 채굴 조건이 바뀌었습니다.');
         break;
