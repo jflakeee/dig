@@ -1124,7 +1124,7 @@ function syncSave(force = false) {
   save = latest;
   loadWorld();
   if (mounted) installedUntil = Date.now()+1600;
-  if (!save.front) panel = false;
+  if (!save.front) closeMenu({render: false});
 }
 try {
   save = readSave();
@@ -1416,10 +1416,56 @@ el('emergency').onclick = () => {
     hud();
   }
 };
-el('menu').onclick = () => {
-  panel = !panel;
+// Opening and closing the menu go through one place, so every way out
+// (menu button, outside tap, Escape, Android back) leaves the same state:
+// focus back on the menu button and no stray history entry.
+// Back and Escape use CloseWatcher where the browser has it; elsewhere one
+// history entry stands for the open menu and Escape is heard directly.
+let closer = null;
+function openMenu() {
+  if (panel) return;
+  panel = true;
+  if (window.CloseWatcher) {
+    try {
+      closer = new CloseWatcher();
+      closer.onclose = () => { closer = null; closeMenu(); };
+    } catch { closer = null; }
+  }
+  if (!closer) {
+    try { history.pushState({digMenu: true}, ''); closer = 'history'; } catch { closer = null; }
+  }
   hud(true);
-};
+  restoreScroll();
+  // Focus lands on the chosen tab, without scrolling the page.
+  el('tabs').querySelector('[aria-selected="true"]')?.focus({preventScroll: true});
+}
+function closeMenu({render = true} = {}) {
+  if (!panel) return;
+  rememberScroll();
+  panel = false;
+  const watcher = closer;
+  closer = null;
+  if (watcher === 'history') { if (history.state?.digMenu) history.back(); }
+  else watcher?.destroy?.();
+  if (el('panel').contains(document.activeElement)) el('menu').focus({preventScroll: true});
+  if (render) hud(true);
+}
+// Back (or forward past it) while open closes the menu; the entry is already gone.
+window.addEventListener('popstate', () => {
+  if (closer !== 'history' || !panel) return;
+  closer = null;
+  closeMenu();
+});
+window.addEventListener('keydown', e => {
+  // A CloseWatcher hears Escape itself.
+  const watched = closer && closer !== 'history';
+  if (e.key === 'Escape' && panel && !watched) { e.preventDefault(); closeMenu(); }
+});
+el('menu').onclick = () => panel ? closeMenu() : openMenu();
+// Each tab keeps its own scroll position for the session.
+const tabScroll = {};
+function rememberScroll() { tabScroll[el('panel').dataset.tab] = el('panel').scrollTop; }
+function restoreScroll() { el('panel').scrollTop = tabScroll[el('panel').dataset.tab] ?? 0; }
 // Menu tabs: the panel shows only the sections of the chosen tab. The choice
 // is remembered on this device.
 function chooseTab(tab) {
@@ -1427,14 +1473,17 @@ function chooseTab(tab) {
   for (const b of el('tabs').children) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
   try { localStorage.setItem('dig-menu-tab', tab); } catch { /* session only */ }
 }
-for (const b of el('tabs').children) b.onclick = () => { chooseTab(b.dataset.tab); el('panel').scrollTop = 0; };
+for (const b of el('tabs').children) b.onclick = () => {
+  rememberScroll();
+  chooseTab(b.dataset.tab);
+  restoreScroll();
+};
 try { chooseTab(localStorage.getItem('dig-menu-tab') || 'work'); } catch { chooseTab('work'); }
 // A click anywhere outside the menu closes it; the menu button toggles it itself.
 // Checked while capturing, before any handler can rebuild the clicked element.
 document.addEventListener('click', e => {
   if (!panel || el('panel').contains(e.target) || el('menu').contains(e.target)) return;
-  panel = false;
-  hud();
+  closeMenu();
 }, {capture: true});
 el('reset').onclick = () => {
   el('reset').hidden = true;
@@ -1445,7 +1494,7 @@ el('confirm-reset').onclick = () => {
     story.reset();
     loadWorld();
     releaseLook();
-    panel = false;
+    closeMenu({render: false});
     age = 0;
     message('');
   });
