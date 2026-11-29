@@ -18,9 +18,15 @@
   --bottom: max(12px, env(safe-area-inset-bottom));
   --bar: 56px;
   color-scheme: dark;
+  /* Korean faces named after system-ui, so every platform lands on a
+     Hangul font it has; Pretendard is used when installed. Hangul reads
+     best with generous leading. Sizes are in rem so they follow the
+     reader's text-size setting; 0.8125rem (13px) is the smallest text. */
   font:
-    16px system-ui,
-    sans-serif;
+    16px/1.5 system-ui, -apple-system, "Apple SD Gothic Neo", Pretendard, "Noto Sans KR", "Noto Sans CJK KR",
+    "Malgun Gothic", sans-serif;
+  --text-s: 0.8125rem;
+  --text-m: 0.875rem;
   color: #e4e9e5;
   background: #030405;
 }
@@ -76,7 +82,8 @@ header button {
   text-shadow: 0 1px 4px black;
 }
 #rock b {
-  font: 600 1.25rem monospace;
+  font-size: 1.25rem;
+  font-weight: 600;
   color: #eef2df;
   margin-left: 0.5em;
 }
@@ -179,7 +186,7 @@ output {
 #train-strip .caption {
   margin-right: 6px;
   color: #b8d8cb;
-  font-size: 12px;
+  font-size: var(--text-s);
 }
 footer {
   bottom: max(24px, env(safe-area-inset-bottom));
@@ -347,7 +354,7 @@ section {
   display: block;
   margin-top: 6px;
   color: #9fd0e0;
-  font-size: 13px;
+  font-size: var(--text-s);
   text-shadow: 0 1px 3px #000;
 }
 /* Story clues: low on the screen, clear of the aim and buttons, never taking taps. */
@@ -358,7 +365,7 @@ section {
   bottom: max(150px, calc(env(safe-area-inset-bottom) + 130px));
   text-align: center;
   color: #b9c7d9;
-  font-size: 14px;
+  font-size: var(--text-m);
   text-shadow: 0 1px 3px #000;
   pointer-events: none;
 }
@@ -372,7 +379,7 @@ section {
   align-items: center;
   gap: 6px;
   max-width: 62%;
-  font-size: 12px;
+  font-size: var(--text-s);
   color: #c4ceca;
   text-shadow: 0 1px 3px #000;
 }
@@ -382,15 +389,17 @@ section {
 #quick button {
   min-height: 36px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--text-s);
 }
 #cargo-list button.keep {
   display: inline-block;
   width: auto;
-  margin: 0 0 0 6px;
-  min-height: 28px;
-  padding: 2px 8px;
-  font-size: 12px;
+  margin: 4px 0 4px 6px;
+  /* A full touch target (WCAG 2.5.8 asks 24px; 44px is the platform norm). */
+  min-height: 44px;
+  min-width: 64px;
+  padding: 6px 12px;
+  font-size: var(--text-s);
 }
 #cargo-list button.keep[aria-pressed="true"] {
   border-color: #7fd3b0;
@@ -599,7 +608,7 @@ header {
   grid-template-columns: 3.2em 1fr auto;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-s);
   color: var(--ink-dim);
 }
 .gauge .bar {
@@ -658,7 +667,7 @@ aside {
   pointer-events: auto;
   min-height: 48px;
   padding: 8px 14px;
-  font-size: 14px;
+  font-size: var(--text-m);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -735,7 +744,7 @@ footer {
   margin: 0;
   min-height: 40px;
   padding: 6px 4px;
-  font-size: 13px;
+  font-size: var(--text-s);
   border: 0;
   background: transparent;
   color: var(--ink-faint);
@@ -765,7 +774,7 @@ footer {
 }
 #cargo, #materials {
   margin: 6px 0;
-  font-size: 13px;
+  font-size: var(--text-s);
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -798,7 +807,7 @@ footer {
   padding: 2px 8px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  font-size: 13px;
+  font-size: var(--text-s);
   line-height: 20px;
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
@@ -825,4 +834,24 @@ button[data-state="locked"] {
 }
 button[data-state="done"] {
   opacity: 0.6;
+}
+/* Cargo rows: the name on the left, the keep switch on the right edge. */
+#cargo-list {
+  padding-left: 0;
+  list-style: none;
+}
+#cargo-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  border-bottom: 1px solid #ffffff0d;
+}
+#cargo-list li > span {
+  flex: 1;
+  min-width: 0;
+}
+#cargo-list button.keep {
+  flex: none;
+  margin: 2px 0;
 }
