@@ -818,11 +818,12 @@ function showQuick() {
   box.hidden = !save?.front || panel;
   el('quick-repair').closest('nav').classList.toggle('open', panel);
   if (box.hidden) return;
-  const text = '화물 ' + load(save) + ' / ' + capacity(save) + ' · 에너지 ' + save.energy + ' · 드릴 ' + (save.drillCondition ?? 100) + '%' +
+  const text = '화물 ' + load(save) + ' / ' + capacity(save) + ' · 기체 ' + Math.ceil(hull) + '% · 에너지 ' + save.energy + ' · 드릴 ' + (save.drillCondition ?? 100) + '%' +
     (save.drillMax <= 0 ? ' · 수명 다함, 드릴 헤드 교체 필요' : save.drillMax < 100 ? ' / 최대 ' + save.drillMax + '%' : '');
   if (el('quick-cargo').textContent !== text) el('quick-cargo').textContent = text;
   const condition = save.drillCondition ?? 100, ceramic = save.ceramic ?? 0;
   gauge('cargo', load(save) / Math.max(1, capacity(save)), num(load(save)) + '/' + num(capacity(save)), load(save) >= capacity(save));
+  gauge('hull', hull / 100, Math.ceil(hull) + '%', hull < 35);
   gauge('drill', condition / 100, save.drillMax <= 0 ? '수명 다함' : condition + '%', condition < 30 || save.drillMax <= 0, save.drillMax / 100);
   gauge('energy', save.energy / energyCap, num(save.energy), save.energy < energyCost.decompose);
   const canFire = save.rocks >= ceramicRocks(save) && powered('fire-ceramic');
@@ -1265,7 +1266,8 @@ function hud(now = false) {
   if (panel) el('cargo').textContent = (save?.cargo ?? []).map((n,i) => n ? cargoNames[i] + ' × ' + n : '').filter(Boolean).join(' · ');
   if (panel && save.front) {
     const cargo = el('cargo');
-    cargo.textContent = [cargo.textContent, '기체 ' + Math.ceil(hull) + '% · 드릴 ' + (save.drillCondition ?? 100) + '%' + (save.drillMax < 100 ? ' (최대 ' + save.drillMax + '%)' : '') + ' · 에너지 ' + save.energy + ' / ' + energyCap].filter(Boolean).join(' | ');
+    // Hull, drill and energy live in the gauges; the menu keeps only what they don't show.
+    if (save.drillMax < 100) cargo.textContent = [cargo.textContent, '드릴 최대 내구도 ' + save.drillMax + '%'].filter(Boolean).join(' | ');
   }
   const condition = save?.drillCondition ?? 100;
   const ceramic = save?.ceramic ?? 0;
