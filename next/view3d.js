@@ -113,6 +113,21 @@ export const veinGlow = {ilmenite: 1, wolframite: 1, gold: 2, silver_ore: 2, pla
 export const veinColor = (red, level) => Math.min(red, 1.999) + 2 * level;
 export const veinLevel = red => Math.floor(red / 2) / 3;
 
+// Degrees the view widens at full portal pull.
+export const pullFov = 8;
+// How strongly an entrance portal pulls at a distance: 1 at its mouth,
+// fading to 0 eight metres out, and only within the portal's own chunk.
+export function portalPull(pos, portals, chunkOf, inside = false) {
+  if (inside) return 1;
+  let pull = 0;
+  for (const p of portals) {
+    if (p.exit || !p.chunk.every((n, i) => chunkOf(Math.floor(pos[i])) === n)) continue;
+    const distance = Math.hypot(...p.point.map((v, i) => v - pos[i]));
+    pull = Math.max(pull, 1 - distance / 8);
+  }
+  return Math.max(0, Math.min(1, pull));
+}
+
 // Quality tiers: internal resolution (a share of the device pixel ratio with a
 // floor), shadows and their map size, and HDR bloom. `auto` starts at medium
 // and moves by measured frame time.
@@ -487,7 +502,10 @@ export function createView3d(canvas) {
     const outside = motion.outside;
     if (outside) pos = center.map((n, i) => n - d[i] * motion.back);
     const f = Math.min(w, h) * 0.82;
-    camera.fov = 2 * Math.atan(h / 2 / f) * 180 / Math.PI;
+    // A portal's pull widens the view (up to 8°), eased so it swells and
+    // settles rather than jumps. Reduced motion keeps the lens fixed.
+    motion.pull = damp(motion.pull ?? 0, s.reduced ? 0 : Math.max(0, Math.min(1, s.portalPull ?? 0)), 3, dt);
+    camera.fov = 2 * Math.atan(h / 2 / f) * 180 / Math.PI + pullFov * motion.pull;
     camera.updateProjectionMatrix();
     camera.position.set(...pos);
     camera.up.set(...up);
@@ -681,6 +699,16 @@ export function createView3d(canvas) {
   function drawOverlay(s, now, pos, outside, d, chains) {
     const {contact, light, working, anchors} = s;
     ctx.clearRect(0, 0, w, h);
+    // The pull also tints the edges of the view in the portal's colour.
+    const pull = s.reduced ? Math.max(0, Math.min(1, s.portalPull ?? 0)) : motion.pull;
+    if (pull > 0.02) {
+      const c = portalGlow[0].color, rgb = [c.r, c.g, c.b].map(v => Math.round(Math.min(1, v) * 255)).join(',');
+      const edge = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.32, w / 2, h / 2, Math.hypot(w, h) * 0.55);
+      edge.addColorStop(0, 'rgba(' + rgb + ',0)');
+      edge.addColorStop(1, 'rgba(' + rgb + ',' + (0.38 * pull).toFixed(3) + ')');
+      ctx.fillStyle = edge;
+      ctx.fillRect(0, 0, w, h);
+    }
     const f = Math.min(w, h) * 0.82;
     if (contact && light[0] > 0) {
       const at = project(contact.point);
