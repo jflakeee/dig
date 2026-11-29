@@ -106,6 +106,13 @@ function instancedTerrain(scene, material, geometries) {
   };
 }
 
+// Rare minerals glow faintly where their veins are exposed: level 0–3.
+export const veinGlow = {ilmenite: 1, wolframite: 1, gold: 2, silver_ore: 2, platinum: 3, diamond: 3};
+// The glow level rides in the red channel: the stone red (always below 2)
+// plus twice the level; the shader splits them again.
+export const veinColor = (red, level) => Math.min(red, 1.999) + 2 * level;
+export const veinLevel = red => Math.floor(red / 2) / 3;
+
 // Quality tiers: internal resolution (a share of the device pixel ratio with a
 // floor), shadows and their map size, and HDR bloom. `auto` starts at medium
 // and moves by measured frame time.
@@ -208,9 +215,21 @@ export function createView3d(canvas) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vStoneWorld;
       float stoneHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
+      // The stone colour carries a glow level for rare veins in its red
+      // channel (veinColor): level × 2 added to a red that never reaches 2.
+      .replace('#include <color_fragment>', `
+      #ifdef USE_COLOR
+        float stoneGlow = floor(vColor.r / 2.0) / 3.0;
+        diffuseColor.rgb *= vec3(mod(vColor.r, 2.0), vColor.g, vColor.b);
+      #else
+        float stoneGlow = 0.0;
+      #endif
       vec3 grain = floor(vStoneWorld * 9.0);
-      diffuseColor.rgb *= 0.86 + 0.28 * stoneHash(grain) + 0.06 * stoneHash(floor(vStoneWorld * 2.5));`);
+      diffuseColor.rgb *= 0.86 + 0.28 * stoneHash(grain) + 0.06 * stoneHash(floor(vStoneWorld * 2.5));`)
+      // Rare veins light themselves a little, in their own colour, with a
+      // fine sparkle from the grain: readable in the dark, never a lamp.
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance += stoneGlow * diffuseColor.rgb * (0.28 + 0.9 * step(0.86, stoneHash(floor(vStoneWorld * 14.0))));`);
   };
   const terrain = createTerrain(renderer, scene, stoneMaterial);
   const matrix = new THREE.Matrix4(), color = new THREE.Color();
@@ -246,6 +265,7 @@ export function createView3d(canvas) {
           const tint = found ? mineralTint(found.base) : [1, 1, 1];
           const g = 0.82 + 0.36 * shade(x, y, z);
           color.setRGB(theme.stone[0] * g * 1.12 * tint[0], theme.stone[1] * g * 1.01 * tint[1], theme.stone[2] * g * 0.86 * tint[2]);
+          if (found) color.r = veinColor(color.r, Math.max(veinGlow[found.base] ?? 0, veinGlow[found.companion] ?? 0));
           terrain.add(stoneVariant(x, y, z), matrix, color);
         }
     terrain.end();
