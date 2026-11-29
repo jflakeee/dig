@@ -8,14 +8,15 @@ import { level } from './upgrades.js';
 export const machineLength = 2;      // metres
 export const wagonLength = 3;
 export const safeLength = 16;        // one chunk side
-export const baseCapacity = 120;     // mineral pieces the machine carries
-export const wagonCapacity = 80;
+// Holds are ten times the first trial values (2026-11-29).
+export const baseCapacity = 1200;    // mineral pieces the machine carries
+export const wagonCapacity = 800;
 export const wagonCost = {iron: 3, rock: 10};
 export const wagonClearance = 1.2;   // smallest portal radius a wagon passes
 export const trainLength = s => machineLength + wagonLength * (s?.wagons?.length ?? 0);
 // Upgrades widen the machine's hold and every wagon's.
-export const machineRoom = s => baseCapacity + 60 * level(s, 'body');
-export const wagonRoom = s => wagonCapacity + 40 * level(s, 'wagon');
+export const machineRoom = s => baseCapacity + 600 * level(s, 'body');
+export const wagonRoom = s => wagonCapacity + 400 * level(s, 'wagon');
 export const capacity = s => machineRoom(s) + wagonRoom(s) * (s?.wagons?.length ?? 0);
 export const load = s => (s?.rocks ?? 0) + Object.values(s?.minerals ?? {}).reduce((n, k) => n + k, 0);
 export const canCouple = s => !!working(s, 'coupler');
