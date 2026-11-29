@@ -6,6 +6,7 @@ export const upgrades = {
   drills: {label: '드릴 추가', max: 3, cost: {iron: 5, wolframite: 1, rock: 10}, effect: '드릴 +1개'},
   bore: {label: '드릴 확대', max: 3, cost: {iron: 3, graphite: 2, rock: 6}, effect: '드릴 크기 +35% · 드릴당 블록 +1'},
   collector: {label: '흡입기 강화', max: 5, cost: {copper_ore: 3, nickel_ore: 1, rock: 8}, effect: '드롭 흡입 거리 +1 m'},
+  lamps: {label: '조명 추가', max: 3, cost: {quartz: 2, copper_ore: 2, rock: 6}, effect: '보조 조명 +1 (좌→우→후) · 시야 +3칸'},
   reach: {label: '채굴 사거리', max: 3, cost: {iron: 4, graphite: 1, rock: 8}, effect: '드릴이 닿는 거리 +0.5 m · 전진 중에도 앞 블록 채굴'},
 };
 export const upgradeIds = Object.keys(upgrades);
@@ -25,6 +26,9 @@ export const drillCount = s => 1 + level(s, 'drills');
 export const drillSize = s => 1 + 0.35 * level(s, 'bore');
 // Blocks cut in one stroke: every drill takes one, plus one more per bore level.
 export const cellsPerStroke = s => drillCount(s) * (1 + level(s, 'bore'));
+// Cells drawn around the machine: 15, +3 for each lamp (the fitted work lamp
+// and each added one), at most 24 (docs/dig-survivor-loop.md §4).
+export const viewReach = (s, lampFitted) => Math.min(24, 15 + 3 * (level(s, 'lamps') + (lampFitted ? 1 : 0)));
 // Extra forward reach of the drills, in metres (docs/dig-survivor-loop.md §3).
 export const drillReach = s => 0.5 * level(s, 'reach');
 export const validUpgrades = u => u && typeof u === 'object' && Object.keys(u).length === upgradeIds.length &&

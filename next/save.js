@@ -27,7 +27,7 @@ export const rocksPerCeramic = 3;
 export const ceramicPerRepair = 1;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 25;
+export const saveVersion = 26;
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
 export const migrations = {
@@ -77,6 +77,7 @@ export const migrations = {
   22: s => ({...s, drillMax: 100, repairCount: 0}),
   23: s => ({...s, upgrades: {...s.upgrades, collector: 0}}),
   24: s => ({...s, upgrades: {...s.upgrades, reach: 0}}),
+  25: s => ({...s, upgrades: {...s.upgrades, lamps: 0}}),
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
 // A lot closes once the market clock passes the end of its cycle: a bid at or
@@ -396,7 +397,7 @@ const fresh = () => ({
   leftBehind: 0,
   bids: [],
   endingsSeen: [],
-  upgrades: {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, reach: 0},
+  upgrades: {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, lamps: 0, reach: 0},
   automation: freshAutomation(),
   gambleCount: 0,
   gambleLog: [],

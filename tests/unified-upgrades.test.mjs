@@ -68,9 +68,9 @@ test('a version-16 save gains level-0 upgrades and malformed levels are rejected
   const clean = readSave();
   const {upgrades, ...old} = clean;
   data.set(saveKey, JSON.stringify({...old, version: 16}));
-  // Version 16 added the four upgrades; 24 adds the collector, 25 the drill reach.
-  assert.deepEqual(readSave().upgrades, {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, reach: 0});
-  data.set(saveKey, JSON.stringify({...clean, upgrades: {body: 9, wagon: 0, drills: 0, bore: 0, collector: 0, reach: 0}}));
+  // Version 16 added the four upgrades; 24 adds the collector, 25 the drill reach, 26 the lamps.
+  assert.deepEqual(readSave().upgrades, {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, reach: 0, lamps: 0});
+  data.set(saveKey, JSON.stringify({...clean, upgrades: {body: 9, wagon: 0, drills: 0, bore: 0, collector: 0, reach: 0, lamps: 0}}));
   assert.throws(() => readSave(), /읽을 수 없습니다/);
 });
 
@@ -87,4 +87,12 @@ test('drill reach adds half a metre per level, up to three', async () => {
   assert.deepEqual([0, 1, 3].map(n => drillReach({upgrades: {reach: n}})), [0, 0.5, 1.5]);
   assert.deepEqual(upgradeCost({upgrades: {reach: 0}}, 'reach'), {iron: 4, graphite: 1, rock: 8});
   assert.equal(upgradeCost({upgrades: {reach: 3}}, 'reach'), null);
+});
+
+test('each lamp widens the view by three cells, up to 24', async () => {
+  const { viewReach } = await import('../next/upgrades.js');
+  assert.equal(viewReach({upgrades: {lamps: 0}}, false), 15);
+  assert.equal(viewReach({upgrades: {lamps: 0}}, true), 18);
+  assert.equal(viewReach({upgrades: {lamps: 2}}, false), 21);
+  assert.equal(viewReach({upgrades: {lamps: 3}}, true), 24);
 });

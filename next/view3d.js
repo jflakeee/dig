@@ -17,7 +17,10 @@ import { mineralTint } from './minerals.js';
 import { forward } from './world.js';
 import { createDust } from './dust.js';
 
-const reach = 15;            // cells drawn around the camera, about 7.5 m
+// Cells drawn around the camera (about 7.5 m); lamps widen it, up to maxReach.
+const baseReach = 15;
+export const maxReach = 24;
+const baseFog = 0.075;
 const rebuildGap = 0.12;     // seconds between terrain rebuilds at most
 const theme = {
   void: 0x020304, stone: [0.36, 0.33, 0.30], debris: 0x89775c, hull: 0x9fb0ab, drill: 0x8d918a,
@@ -210,6 +213,7 @@ function stoneGeometry(variant) {
 }
 
 export function createView3d(canvas) {
+  let reach = baseReach;
   const renderer = new THREE.WebGLRenderer({canvas, antialias: false, powerPreference: 'high-performance'});
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -227,7 +231,7 @@ export function createView3d(canvas) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(theme.void);
   // Exponential fog in a very dark dust colour: distance fades, never a wall.
-  scene.fog = new THREE.FogExp2(0x07090a, 0.075);
+  scene.fog = new THREE.FogExp2(0x07090a, baseFog);
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60);
   scene.add(camera, new THREE.AmbientLight(0xb8c4d0, 0.02));
 
@@ -256,6 +260,14 @@ export function createView3d(canvas) {
   workLamp.shadow.bias = -0.0015;
   workLamp.shadow.camera.near = 0.2;
   scene.add(workLamp, workLamp.target);
+  // Extra lamps (left, right, back), each lighting its side; no shadows, and
+  // always present so turning one on never recompiles a shader.
+  const sideLamps = [0, 1, 2].map(() => {
+    const lamp = new THREE.SpotLight(theme.lamp, 0, baseReach + 6, 0.85, 0.5, 1.4);
+    lamp.map = cookie;
+    scene.add(lamp, lamp.target);
+    return lamp;
+  });
   // A faint additive cone shows the beam in the dust; it stops short of the walls.
   const beam = new THREE.Mesh(new THREE.ConeGeometry(1.1, 3.2, 24, 1, true).translate(0, -1.6, 0).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({color: theme.lamp, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false}));
@@ -574,6 +586,13 @@ export function createView3d(canvas) {
 
     // Terrain, rebuilt when cells open, the camera crosses a cell, or the world changes.
     const cell = pos.map(Math.floor).join();
+    // Lamps widen what is drawn; the fog thins to match.
+    const wantReach = Math.max(baseReach, Math.min(maxReach, s.viewReach ?? baseReach));
+    if (wantReach !== reach) {
+      reach = wantReach;
+      scene.fog.density = baseFog * baseReach / reach;
+      built.cell = '';
+    }
     if ((built.world !== world || built.version !== world.version || built.cell !== cell || built.minerals !== minerals) && now - built.at >= rebuildGap) {
       const t0 = performance.now();
       rebuild(world, pos, minerals);
@@ -587,6 +606,14 @@ export function createView3d(canvas) {
     workLamp.intensity = (light[0] * 0.25 + light[1] * 0.25 + light[2] * 0.5) * (focus ? 70 : 42);
     workLamp.angle = focus ? 0.5 : 0.75;
     workLamp.distance = focus ? reach + 14 : reach + 8;
+    // Side and back lamps, in the order the upgrade adds them.
+    const sides = [right.map(v => -v), right, d.map(v => -v)];
+    sideLamps.forEach((lamp, i) => {
+      lamp.position.copy(workLamp.position);
+      lamp.target.position.set(...center.map((n, k) => n + sides[i][k] * 4));
+      lamp.intensity = i < (s.sideLamps ?? 0) ? (light[0] * 0.5 + light[2] * 0.5) * 30 : 0;
+      lamp.distance = reach + 6;
+    });
     beam.position.copy(workLamp.position);
     beam.lookAt(workLamp.target.position);
     beam.scale.setScalar(focus ? 0.7 : 1);
