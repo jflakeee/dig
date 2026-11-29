@@ -585,7 +585,7 @@ header {
 }
 .edge.top {
   top: 0;
-  height: calc(var(--top) + 110px);
+  height: calc(var(--top) + 140px);
   background: linear-gradient(#000a, #0000);
 }
 .edge.bottom {
@@ -646,7 +646,8 @@ header {
   color: var(--warn);
 }
 aside {
-  top: calc(var(--top) + 120px);
+  /* Below the four gauges. */
+  top: calc(var(--top) + 150px);
   left: var(--gutter-l);
   right: var(--gutter-r);
 }
