@@ -663,16 +663,29 @@ function showMicro() {
   // A portal forming here reads first: as microgravity that keeps growing.
   const f = save?.front ? world.forming(pos) ?? world.microgravity(pos) : null;
   let text = '';
+  // The direction is an arrow only: the field's direction seen from the
+  // camera, turned on screen; pointing mostly ahead or behind it becomes a
+  // ring (solid ahead, dashed behind).
+  let arrow = null;
   if (f) {
-    const ahead = forward(yaw, 0), side = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const d = forward(yaw, pitch), right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const up = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
     const dot = v => v.reduce((n, x, i) => n + x * f.dir[i], 0);
-    const parts = [[dot(ahead), '앞', '뒤'], [dot(side), '오른쪽', '왼쪽'], [f.dir[1], '위', '아래']]
-      .filter(([v]) => Math.abs(v) > 0.35).map(([v, plus, minus]) => v > 0 ? plus : minus);
-    text = '미세중력 감지 · 세기 ' + f.strength.toFixed(2) + ' · 방향 ' + (parts.join('·') || '불분명') + (f.forming ? ' · 점점 강해짐' : f.varied ? ' · 위치마다 변함' : '');
+    const x = dot(right), y = dot(up), z = dot(d), side = Math.hypot(x, y);
+    arrow = {angle: Math.atan2(-y, x), along: side < 0.5 ? (z > 0 ? 'ahead' : 'behind') : ''};
+    text = '미세중력 감지 · 세기 ' + f.strength.toFixed(2) + (f.forming ? ' · 점점 강해짐' : f.varied ? ' · 위치마다 변함' : '');
   }
   const out = el('micro');
   if (!out.textContent && text) announce('미세중력 감지');
-  if (out.textContent !== text) out.textContent = text;
+  if (out.firstChild?.textContent !== text) {
+    out.replaceChildren(document.createElement('span'), Object.assign(document.createElement('i'), {className: 'micro-arrow'}));
+    out.firstChild.textContent = text;
+  }
+  if (arrow) {
+    const mark = out.lastChild;
+    mark.className = 'micro-arrow' + (arrow.along ? ' ' + arrow.along : '');
+    mark.style.transform = arrow.along ? '' : 'rotate(' + arrow.angle.toFixed(3) + 'rad)';
+  }
   out.hidden = !text;
 }
 // The trade screen counts as observed once it has been open and readable for
@@ -1871,7 +1884,8 @@ canvas.onpointermove = (e) => {
     return;
   }
   if (!pointer || pointer.id !== e.pointerId) return;
-  [yaw, pitch] = turn(yaw, pitch, (e.clientX - pointer.x) * 0.008, -(e.clientY - pointer.y) * 0.008);
+  // Sideways drags turn the view the other way (reversed, 2026-11-29).
+  [yaw, pitch] = turn(yaw, pitch, -(e.clientX - pointer.x) * 0.008, -(e.clientY - pointer.y) * 0.008);
   pointer.travel += Math.abs(e.clientX - pointer.x) + Math.abs(e.clientY - pointer.y);
   pointer.x = e.clientX;
   pointer.y = e.clientY;
@@ -1891,6 +1905,8 @@ function keepTurning(dt) {
   if (pointer && pointer.travel > 12) {
     const box = canvas.getBoundingClientRect();
     [rx, ry] = edgeRate(pointer.x - box.left, pointer.y - box.top, box.width, box.height);
+    // Held at an edge, it keeps turning the way a drag toward that edge does.
+    rx = -rx;
     ry = -ry;
   }
   for (const k of heldKeys) { rx += turnKeys[k][0]; ry += turnKeys[k][1]; }

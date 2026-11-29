@@ -25,8 +25,9 @@ test('the next level costs the base times that level and stops at the top', () =
 
 test('upgrades widen the hold, the body and the cut', () => {
   const s = {upgrades: {body: 2, wagon: 1, drills: 2, bore: 1}, wagons: ['w1', 'w2']};
-  assert.equal(capacity(s), 1200 + 1200 + 2 * 1200);
-  assert.deepEqual(carFill({...s, rocks: 3000, minerals: {}}), [1, 600 / 1200, 0]);
+  // Body 1,200 + 2 × 600; each wagon 1,200 + 400.
+  assert.equal(capacity(s), 2400 + 2 * 1600);
+  assert.deepEqual(carFill({...s, rocks: 3200, minerals: {}}), [1, 800 / 1600, 0]);
   assert.ok(Math.abs(bodyRadius(s) - 0.92 * 1.4) < 1e-9);
   assert.equal(drillCount(s), 3);
   assert.equal(cellsPerStroke(s), 6);

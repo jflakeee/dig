@@ -10,7 +10,7 @@ export const wagonLength = 3;
 export const safeLength = 16;        // one chunk side
 // Holds are ten times the first trial values (2026-11-29).
 export const baseCapacity = 1200;    // mineral pieces the machine carries
-export const wagonCapacity = 800;
+export const wagonCapacity = 1200;   // a wagon holds as much as the machine (2026-11-29)
 export const wagonCost = {iron: 3, rock: 10};
 export const wagonClearance = 1.2;   // smallest portal radius a wagon passes
 export const trainLength = s => machineLength + wagonLength * (s?.wagons?.length ?? 0);
