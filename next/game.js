@@ -1715,6 +1715,53 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Escape' && panel && !watched) { e.preventDefault(); closeMenu(); }
 });
 el('menu').onclick = () => panel ? closeMenu() : openMenu();
+// Sheet height: half or full, remembered on this device. The handle drags
+// the height live; on release it snaps to the nearer one, or closes the menu
+// when pulled below a third of half height. A tap or Enter toggles.
+const heightKey = 'dig-sheet-height';
+function setSheetHeight(h) {
+  el('panel').dataset.height = h;
+  try { localStorage.setItem(heightKey, h); } catch { /* session only */ }
+}
+try { setSheetHeight(localStorage.getItem(heightKey) === 'full' ? 'full' : 'half'); } catch { setSheetHeight('half'); }
+{
+  const handle = el('sheet-handle'), sheet = el('panel');
+  let drag = null;
+  const toggle = () => setSheetHeight(sheet.dataset.height === 'full' ? 'half' : 'full');
+  handle.addEventListener('pointerdown', e => {
+    const box = sheet.getBoundingClientRect();
+    // The sheet's bottom edge stays put; full height reaches just under the top.
+    drag = {id: e.pointerId, y: e.clientY, h: box.height, max: box.bottom - 24, moved: 0};
+    handle.setPointerCapture(e.pointerId);
+    sheet.classList.add('dragging');
+  });
+  handle.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y;
+    drag.moved = Math.max(drag.moved, Math.abs(dy));
+    sheet.style.height = Math.max(60, Math.min(drag.max, drag.h - dy)) + 'px';
+  });
+  const end = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const was = drag;
+    drag = null;
+    sheet.classList.remove('dragging');
+    const now = sheet.getBoundingClientRect().height;
+    sheet.style.height = '';
+    if (was.moved < 6) { toggle(); return; }
+    // Snap to the nearer height (half is 48dvh); far below half closes.
+    const halfPx = Math.min(window.innerHeight * 0.48, was.max);
+    if (now < halfPx / 3) { closeMenu(); return; }
+    setSheetHeight(Math.abs(now - halfPx) <= Math.abs(now - was.max) ? 'half' : 'full');
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+  handle.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); setSheetHeight('full'); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setSheetHeight('half'); }
+  });
+}
 // Each tab keeps its own scroll position for the session.
 const tabScroll = {};
 function rememberScroll() { tabScroll[el('panel').dataset.tab] = el('tab-panel').scrollTop; }

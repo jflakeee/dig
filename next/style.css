@@ -1147,3 +1147,54 @@ section .item-detail button {
   min-width: 96px;
   margin: 4px 6px 0 0;
 }
+
+/* Sheet heights (portrait): half shows the scene above, full fills the
+   space over the action bar. The handle drags between them. */
+:root {
+  --sheet-full: calc(100dvh - var(--top) - var(--bottom) - var(--bar) - 24px);
+}
+#panel[data-height="half"] {
+  height: min(48dvh, var(--sheet-full));
+  max-height: none;
+}
+#panel[data-height="full"] {
+  height: var(--sheet-full);
+  max-height: none;
+}
+#panel.dragging {
+  transition: none;
+}
+#panel {
+  transition: height 0.18s ease-out;
+}
+.reduced #panel {
+  transition: none;
+}
+#sheet-handle {
+  flex: none;
+  order: -1;
+  display: grid;
+  place-items: center;
+  height: 28px;
+  margin: 0 calc(-1 * var(--gutter-l));
+  touch-action: none;
+  cursor: grab;
+}
+#sheet-handle span {
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--ink-faint);
+}
+#sheet-handle:focus-visible {
+  outline: 2px solid #ffc783;
+  outline-offset: -2px;
+}
+@media (orientation: landscape) and (min-width: 700px) {
+  #sheet-handle {
+    display: none;
+  }
+  #panel[data-height] {
+    height: auto;
+  }
+}
