@@ -36,6 +36,8 @@ const topicTable = [
   ['ceramic_firing', '세라믹 가공 조건', 'mineral_assay', 15, {Al: 2, O: 4}, 40, '세라믹 가열에 일반 암석 3개 대신 2개'],
   ['part_structure', '장비 부품 구조', 'mineral_assay', 20, {Fe: 5}, 60, '장비 정비 레시피: 철광 2·구리광 1로 장비 내구도 +40'],
   ['portal_emission', '출구 방출물 성분', 'mineral_assay', 20, {Ni: 2}, 60, '방출물·부유물 충돌 피해 30% 감소(궤적 예측)'],
+  ['drill_direction', '드릴 배치 방향', 'part_structure', 20, {Fe: 4, C: 2}, 60, '드릴을 측면이나 후방에도 배치 (전방+측면 / 전방+후방)'],
+  ['drill_shape', '드릴 배치 구조', 'drill_direction', 25, {Fe: 3, Si: 3}, 90, '드릴 구조 선택 (일렬 / 고리 / 십자)'],
 ];
 export const topics = Object.fromEntries(topicTable.map(([id, label, needs, energy, elements, seconds, unlock]) =>
   [id, {id, label, needs, energy, elements, seconds, unlock}]));

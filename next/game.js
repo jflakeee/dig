@@ -35,6 +35,7 @@ import { findById, findLabel, findPiece, clockText, alienNotes } from './finds.j
 import { createView, portalMarker } from './view.js';
 import { createView3d, portalPull, exposedCells } from './view3d.js';
 import { devices, pickTarget, laserCells, blastCells } from './devices.js';
+import { layoutDirs, layoutShapes, layoutProbes, orderCells } from './layout.js';
 const el = (id) => document.getElementById(id);
 // The three.js renderer by default; the Canvas 2D ray tracer with ?renderer=2d
 // or when WebGL is unavailable.
@@ -1035,7 +1036,32 @@ function showCraft() {
     setAction(li.lastChild, ok ? 'ready' : 'short', ok ? '제작' : missing(chips).join(', ') + ' 부족', '부족 · ' + missing(chips).join(', '));
   });
   showUpgrades();
+  showLayout();
   showMaintain();
+}
+// Drill layout choices appear with their studies; a choice saves at once.
+function showLayout() {
+  const dirOk = studied(save, 'drill_direction'), shapeOk = studied(save, 'drill_shape');
+  el('layout').hidden = !dirOk && !shapeOk;
+  if (el('layout').hidden) return;
+  const now = save.drillLayout ?? {dir: 'front', shape: 'line'};
+  const group = (box, names, key, open) => syncRows(el(box), Object.entries(names).map(([k, label]) => ({key: k, label})), () => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.onclick = () => {
+      const next = {...(save.drillLayout ?? {dir: 'front', shape: 'line'}), [key]: b.row.key};
+      write({type: 'set-layout', ...next}, () => message('드릴 배치 · ' + layoutDirs[next.dir] + ' · ' + layoutShapes[next.shape]));
+    };
+    return b;
+  }, (b, r) => {
+    setText(b, r.label);
+    b.setAttribute('aria-checked', String(now[key] === r.key));
+    b.disabled = !open;
+  });
+  group('layout-dir', layoutDirs, 'dir', dirOk);
+  group('layout-shape', layoutShapes, 'shape', shapeOk);
+  el('layout-shape').hidden = el('layout-shape-label').hidden = !shapeOk;
 }
 // Upgrade rows in fixed order, updated in place.
 function showUpgrades() {
@@ -2202,7 +2228,14 @@ function tick(dt) {
   const farther = reachProbe ? world.blockers(reachProbe, bodyRadius(save) * 0.8) : [];
   const byProbe = (a, b) => Math.hypot(...a.map((v, i) => v + 0.5 - probe[i])) - Math.hypot(...b.map((v, i) => v + 0.5 - probe[i]));
   const near = ahead.length || !snagged ? ahead : world.blockers(snagged);
-  const blocks = near.length ? [...near, ...farther.filter(c => !near.some(n => n.join() === c.join()))].sort(byProbe) : [];
+  // The drill layout adds side or rear blocks and sets the cut order; the
+  // block that stops the machine always goes first.
+  const layout = save.drillLayout ?? {dir: 'front', shape: 'line'};
+  const rightAxis = [Math.cos(yaw), 0, -Math.sin(yaw)];
+  const upAxis = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
+  const beside = near.length ? layoutProbes(pos, d, rightAxis, bodyRadius(save), layout.dir).flatMap(p => world.blockers(p, bodyRadius(save) * 0.7)) : [];
+  const pool = near.length ? [...near, ...farther, ...beside].filter((c, i, all) => all.findIndex(o => o.join() === c.join()) === i) : [];
+  const blocks = pool.length ? orderCells(pool, near.slice().sort(byProbe)[0], pos, d, rightAxis, upAxis, layout.shape) : [];
   if (blocks.length) {
     velocity = [0, 0, 0];
     if (save.drillCondition === 0) { releaseChains(); return; }
