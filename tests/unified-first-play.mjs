@@ -17,6 +17,15 @@ const browser = await chromium.launch({
   ],
 });
 const errors = [];
+// The menu opens each tab on a hub of cards; a tab with one section opens it
+// directly. Choose the tab, then the section's card when there is one.
+async function openSection(tab, section) {
+  await page.locator('#tab-' + tab).click();
+  await page.waitForFunction(id => document.getElementById('panel').dataset.section === id ||
+    !!document.getElementById('card-' + id)?.offsetParent, section);
+  if (await page.evaluate(id => document.getElementById('panel').dataset.section !== id, section))
+    await page.locator('#card-' + section).click();
+}
 const context = await browser.newContext({
   viewport: { width: 390, height: 844 },
   hasTouch: true,
@@ -113,8 +122,8 @@ try {
   assert.ok(Math.hypot(...restored.session.pos.map((n,i) => n - checkpoint.session.pos[i])) < 3);
   assert.equal(restored.session.yaw, checkpoint.session.yaw);
   await page.locator('#menu').click();
+  // Settings is the gear tab's only section, so it opens directly.
   await page.locator('#tab-settings').click();
-  await page.locator('#settings > summary').click();
   await page.locator('#reset').click();
   const beforeConfirm = (await read()).blocksMined;
   await page.waitForFunction(
@@ -191,8 +200,7 @@ try {
   await page.locator('#menu').click();
   await page.locator('#tab-work').click();
   await page.locator('#cargo').filter({hasText:'× 1'}).waitFor();
-  await page.locator('#tab-record').click();
-  await page.getByText('발견 도감', {exact:true}).click();
+  await openSection('record', 'discoveries');
   await page.locator('#discovery-list li').filter({hasText:'누적 회수 1개'}).waitFor();
   item.speed = [6,0,0];
   const collision = {...session,yaw:Math.PI/2,hull:0.5,pos:item.point.map((v,i) => v+Number(i===0)),world:warehouse.snapshot()};
@@ -236,8 +244,7 @@ try {
   assert.equal(await page.locator('#emergency').isVisible(),false);
   await page.locator('#menu').click();
   assert.equal(await page.locator('#repair').isVisible(),false);
-  await page.locator('#tab-work').click();
-  await page.locator('#workshop summary').click();
+  await openSection('work', 'workshop');
   await page.locator('#fire-ceramic').click();
   await page.locator('#repair').waitFor();
   const fired = await read();
@@ -245,8 +252,7 @@ try {
   assert.equal(fired.ceramic,1);
   await page.reload();
   await page.locator('#menu').click();
-  await page.locator('#tab-work').click();
-  await page.locator('#workshop summary').click();
+  await openSection('work', 'workshop');
   await page.locator('#repair').click();
   // A repair wears the maximum by up to 3% and mends to that maximum.
   await page.waitForFunction(k => { const s = JSON.parse(localStorage.getItem(k)); return s.drillCondition > 0 && s.drillCondition === s.drillMax; }, key);

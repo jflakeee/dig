@@ -732,7 +732,8 @@ footer {
   top: 0;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  /* Four tabs, then a narrow gear for settings. */
+  grid-template-columns: repeat(4, 1fr) 52px;
   gap: 4px;
   margin: 0 calc(-1 * var(--gutter-l)) 6px;
   padding: 8px var(--gutter-l) 6px;
@@ -758,6 +759,7 @@ footer {
 #tab-panel > [data-tab] { display: none; }
 #panel[data-tab="work"] #tab-panel > [data-tab="work"],
 #panel[data-tab="record"] #tab-panel > [data-tab="record"],
+#panel[data-tab="research"] #tab-panel > [data-tab="research"],
 #panel[data-tab="trade"] #tab-panel > [data-tab="trade"],
 #panel[data-tab="settings"] #tab-panel > [data-tab="settings"] { display: block; }
 #tab-panel > [data-tab][hidden] { display: none !important; }
@@ -997,4 +999,59 @@ section .presets button {
   padding: 4px 6px;
   font-size: var(--text-s);
   font-variant-numeric: tabular-nums;
+}
+
+/* Hub: a tab opens on cards, one per system, each with its status. */
+.hub {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+section .hub button.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  min-height: 76px;
+  margin: 0;
+  padding: 10px 12px;
+  text-align: left;
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+.card b {
+  font-size: 1rem;
+}
+.card span {
+  font-size: var(--text-s);
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+/* One system at a time: the hub hides, only the chosen section shows,
+   open, under a way back; its own summary is the title on the back bar. */
+#tab-panel > details:not(.current) {
+  display: none !important;
+}
+#tab-panel > details.current > summary {
+  display: none;
+}
+#panel:not([data-section=""]) #tab-panel > output {
+  display: none !important;
+}
+section #section-back {
+  width: auto;
+  margin: 8px 0 4px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
+#tabs .gear {
+  font-size: 1.2rem;
+  padding: 0;
 }
