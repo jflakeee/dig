@@ -1055,3 +1055,51 @@ section #section-back {
   font-size: 1.2rem;
   padding: 0;
 }
+
+/* Element codex: a periodic table, 18 columns, f-block below a gap. */
+#element-grid {
+  display: grid;
+  /* All 18 columns fit a 360px phone: cells shrink, never scroll sideways. */
+  grid-template-columns: repeat(18, minmax(0, 1fr));
+  grid-template-rows: repeat(7, auto) 6px repeat(2, auto);
+  gap: 1px;
+  margin: 6px 0 10px;
+}
+#element-grid span {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #ffffff14;
+  border-radius: 2px;
+  font-size: 0.5625rem;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  color: #ffffff38;
+  font-variant-numeric: tabular-nums;
+}
+#element-grid span.found {
+  border-color: #8fded755;
+  background: #8fded722;
+  color: var(--ink-dim);
+  font-weight: 600;
+}
+#element-grid span.held {
+  background: #8fded75a;
+  color: var(--ink);
+}
+/* New: a dot until first opened. */
+.card.new b::after,
+#tabs button.new::after,
+#menu.new::after {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+  vertical-align: middle;
+}
