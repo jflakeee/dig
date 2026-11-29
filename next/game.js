@@ -33,7 +33,7 @@ import { elementSymbols } from './elements.js';
 import { specimenById, specimenLabel } from './specimens.js';
 import { findById, findLabel, findPiece, clockText, alienNotes } from './finds.js';
 import { createView, portalMarker } from './view.js';
-import { createView3d } from './view3d.js';
+import { createView3d, portalPull } from './view3d.js';
 const el = (id) => document.getElementById(id);
 // The three.js renderer by default; the Canvas 2D ray tracer with ?renderer=2d
 // or when WebGL is unavailable.
@@ -2210,6 +2210,7 @@ function frame(time) {
         focus: !!fittedAndWorking(save, 'lamp'),
         working,
         dt: drawDt,
+        portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered) : 0,
         // Once a drill is mounted the camera stands back far enough for all drills.
         body: save?.front ? {radius: bodyRadius(save), drills: drillCount(save), size: drillSize(save),
           distance: (bodyRadius(save) * 2.4 + drillSize(save) * 1.2) * zoom} : null,
