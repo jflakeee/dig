@@ -84,16 +84,18 @@
         </details>
         <details id="decomposer" data-tab="work" hidden>
           <summary>분해기</summary>
-          <label for="decompose-source">원료</label>
-          <select id="decompose-source"></select>
+          <p class="picker-label" id="decompose-source-label">원료</p>
+          <select id="decompose-source" class="picker-store" hidden aria-hidden="true" tabindex="-1"></select>
+          <div class="picker" id="decompose-source-picker" role="radiogroup" aria-labelledby="decompose-source-label"></div>
           <output id="decompose-preview" for="decompose-source" aria-live="off"></output>
           <button id="decompose">원료 1개 분해</button>
           <button id="salvage" hidden>부품으로 회수</button>
         </details>
         <details id="research" data-tab="record" hidden>
           <summary>연구 <span id="research-status"></span></summary>
-          <label for="research-source">분석 대상</label>
-          <select id="research-source"></select>
+          <p class="picker-label" id="research-source-label">분석 대상</p>
+          <select id="research-source" class="picker-store" hidden aria-hidden="true" tabindex="-1"></select>
+          <div class="picker" id="research-source-picker" role="radiogroup" aria-labelledby="research-source-label"></div>
           <output id="research-preview" for="research-source" aria-live="off"></output>
           <button id="research-start">분석 시작</button>
           <button id="read-film" hidden>기억막 판독</button>
@@ -130,12 +132,14 @@
           <summary>거래 <span id="credits"></span></summary>
           <p id="trader"></p>
           <ul id="insight-list"></ul>
-          <label for="sell-source">판매</label>
-          <select id="sell-source"></select>
+          <p class="picker-label" id="sell-source-label">판매</p>
+          <select id="sell-source" class="picker-store" hidden aria-hidden="true" tabindex="-1"></select>
+          <div class="picker" id="sell-source-picker" role="radiogroup" aria-labelledby="sell-source-label"></div>
           <button id="sell">판매</button>
           <div id="buy-list"></div>
-          <label for="auction-source">경매 등록</label>
-          <select id="auction-source"></select>
+          <p class="picker-label" id="auction-source-label">경매 등록</p>
+          <select id="auction-source" class="picker-store" hidden aria-hidden="true" tabindex="-1"></select>
+          <div class="picker" id="auction-source-picker" role="radiogroup" aria-labelledby="auction-source-label"></div>
           <button id="auction">경매 등록</button>
           <ul id="auction-list"></ul>
           <p id="lots-title">다른 기계의 경매</p>
@@ -144,12 +148,21 @@
         </details>
         <details id="gamble" data-tab="trade" hidden>
           <summary>도박</summary>
-          <label for="gamble-category">종류</label>
-          <select id="gamble-category"></select>
-          <label for="gamble-target">대상</label>
-          <select id="gamble-target"></select>
+          <p class="picker-label" id="gamble-category-label">종류</p>
+          <select id="gamble-category" class="picker-store" hidden aria-hidden="true" tabindex="-1"></select>
+          <div class="picker segmented" id="gamble-category-picker" role="radiogroup" aria-labelledby="gamble-category-label"></div>
+          <p class="picker-label" id="gamble-target-label">대상</p>
+          <select id="gamble-target" class="picker-store" hidden aria-hidden="true" tabindex="-1"></select>
+          <div class="picker" id="gamble-target-picker" role="radiogroup" aria-labelledby="gamble-target-label"></div>
           <label for="gamble-multiple">배수 (1–10000)</label>
-          <input id="gamble-multiple" type="number" min="1" max="10000" step="1" value="1" inputmode="numeric" />
+          <div class="stepper">
+            <button type="button" id="gamble-less" aria-label="배수 줄이기">−</button>
+            <input id="gamble-multiple" type="number" min="1" max="10000" step="1" value="1" inputmode="numeric" />
+            <button type="button" id="gamble-more" aria-label="배수 늘리기">+</button>
+          </div>
+          <div class="presets" aria-label="배수 빠른 선택">
+            <button type="button" data-multiple="1">×1</button><button type="button" data-multiple="10">×10</button><button type="button" data-multiple="100">×100</button><button type="button" data-multiple="1000">×1000</button><button type="button" data-multiple="10000">×10000</button>
+          </div>
           <output id="gamble-preview" for="gamble-target gamble-multiple" aria-live="off"></output>
           <button id="gamble-draw">추첨</button>
           <ul id="gamble-log"></ul>
