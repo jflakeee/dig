@@ -19,7 +19,7 @@ import { portalCost, researchProgress } from './portal.js';
 import { createDirector, settings as storySettings } from './story.js';
 import { energyCap, energyCost } from './energy.js';
 import { turn, upright, edgeRate, edge, turnKeys } from './look.js';
-import { setText, syncRows, syncLines, actionRow, syncOptions } from './rows.js';
+import { setText, syncRows, syncLines, actionRow, syncOptions, syncChips, costRow, setAction, blocked } from './rows.js';
 import { parts, partIds, partsOf, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, partCount } from './parts.js';
 // Whether the buffer covers an operation's energy, and a short reason when not.
 const powered = type => (save?.energy ?? energyCap) >= (energyCost[type] ?? 0);
@@ -418,31 +418,36 @@ function showTrade() {
 let memoryUntil = 0;
 // Automation studies and their switches, in fixed order, updated in place.
 // Research topics in fixed order: studied, studying, open, or waiting on a prerequisite.
+// Requirement chips for minerals, elements, energy and credits.
+const mineralChips = cost => Object.entries(cost).map(([id, n]) => ({label: mineralName(id), have: owned(save, id), need: n}));
+const elementChips = cost => Object.entries(cost).map(([e, g]) => ({label: e, have: save.elements[e] ?? 0, need: g, unit: ' g'}));
+const energyChip = need => ({label: '에너지', have: save.energy, need});
+const missing = chips => chips.filter(c => c.need !== undefined && c.have < c.need).map(c => c.label);
 function showTopics() {
   const job = save.topics.job;
   el('topic-status').textContent = job ? '· ' + topics[job.id].label + ' 남은 ' + Math.max(0, Math.ceil(job.endsAt - save.marketTime)) + '초'
     : '· ' + save.topics.done.length + ' / ' + topicIds.length;
-  const list = el('topic-list');
-  if (list.children.length !== topicIds.length) {
-    list.replaceChildren(...topicIds.map(id => {
-      const li = document.createElement('li');
-      const act = document.createElement('button');
-      act.onclick = () => write({type: 'study-topic', id}, () => message('연구 시작 · ' + topics[id].label));
-      li.append(document.createElement('span'), ' ', act);
-      return li;
-    }));
-  }
-  topicIds.forEach((id, i) => {
-    const t = topics[id], li = list.children[i], [label, act] = [li.firstChild, li.lastChild];
+  syncRows(el('topic-list'), topicIds.map(key => ({key})), () => {
+    const act = document.createElement('button');
+    const li = costRow(act);
+    act.onclick = () => {
+      if (blocked(act, message)) return;
+      const id = li.row.key;
+      write({type: 'study-topic', id}, () => message('연구 시작 · ' + topics[id].label));
+    };
+    return li;
+  }, (li, {key: id}) => {
+    const t = topics[id], act = li.lastChild;
     const done = studied(save, id), locked = t.needs && !studied(save, t.needs);
-    const short = Object.entries(t.elements).filter(([e, g]) => (save.elements[e] ?? 0) < g);
-    const text = t.label + ' · ' + t.unlock + (done ? '' : ' · 에너지 ' + t.energy + ' · ' +
-      Object.entries(t.elements).map(([e, g]) => e + ' ' + g + ' g').join(' · ') + ' · ' + t.seconds + '초');
-    li.className = done || (!locked && !short.length) ? 'ready' : '';
-    if (label.textContent !== text) label.textContent = text;
-    act.textContent = done ? '완료' : job?.id === id ? '연구 중' : locked ? topics[t.needs].label + ' 먼저' :
-      short.length ? '원소 부족 · ' + short.map(([e]) => e).join(', ') : save.energy < t.energy ? '에너지 부족 · 필요 ' + t.energy : '연구';
-    act.disabled = done || !!job || !!locked || short.length > 0 || save.energy < t.energy;
+    const chips = done ? [] : [...elementChips(t.elements), energyChip(t.energy), {label: t.seconds + '초'}];
+    const short = missing(chips);
+    const state = done ? 'done' : job ? 'busy' : locked ? 'locked' : short.length ? 'short' : 'ready';
+    li.className = state === 'ready' || done ? 'ready' : '';
+    setText(li.firstChild, t.label + ' · ' + t.unlock);
+    syncChips(li.children[1], chips);
+    setAction(act, state, done ? '완료' : job?.id === id ? '연구 중' : job ? '다른 연구 진행 중' : locked ? topics[t.needs].label + ' 먼저' :
+      short.length ? short.join(', ') + ' 부족' : '연구',
+      locked ? topics[t.needs].label + ' 연구를 먼저 마쳐야 합니다' : '부족 · ' + short.join(', '));
   });
 }
 // Equipment maintenance appears once part structure is studied: every worn piece, fitted or stored.
@@ -462,58 +467,59 @@ function showMaintain() {
   el('maintain-title').hidden = !on;
   const pieces = on ? [...Object.values(save.equipment), ...save.finds].filter(p => p.durability !== undefined && p.durability < (p.maxDurability ?? 100)) : [];
   // Each maintenance also wears the maximum by up to 3%.
-  const rows = pieces.map(p => [p.id, pieceName(p) + ' · 내구도 ' + p.durability + '% / 최대 ' + (p.maxDurability ?? 100) + '% → 최대 ' + maxWear + '% 감소 후 +' + maintainGain + '% · ' +
-    Object.entries(maintainCost).map(([id, n]) => mineralName(id) + ' ' + Math.min(owned(save, id), n) + '/' + n).join(' · ') + ' · 에너지 ' + energyCost.maintain]);
+  const rows = pieces.map(p => [p.id, pieceName(p) + ' · 내구도 ' + p.durability + '% / 최대 ' + (p.maxDurability ?? 100) + '% → 최대 ' + maxWear + '% 감소 후 +' + maintainGain + '%']);
   const ok = affords(save, maintainCost) && powered('maintain');
   syncRows(el('maintain-list'), rows.map(([key, text]) => ({key, text})), () => {
-    const act = Object.assign(document.createElement('button'), {textContent: '정비'});
+    const act = document.createElement('button');
     // Two salvaged mechanical parts can stand in for the minerals.
-    const alt = Object.assign(document.createElement('button'), {textContent: '기계 부품 ' + partsPerMaintain + '개로 정비'});
-    const li = actionRow(act, alt);
-    act.onclick = () => write({type: 'maintain', id: li.row.key}, () => message('장비 정비 완료'));
-    alt.onclick = () => write({type: 'maintain', id: li.row.key, parts: true}, () => message('부품으로 장비 정비 완료'));
+    const alt = document.createElement('button');
+    const li = costRow(act, alt);
+    act.onclick = () => { if (!blocked(act, message)) write({type: 'maintain', id: li.row.key}, () => message('장비 정비 완료')); };
+    alt.onclick = () => { if (!blocked(alt, message)) write({type: 'maintain', id: li.row.key, parts: true}, () => message('부품으로 장비 정비 완료')); };
     return li;
   }, (li, {text}) => {
     setText(li.firstChild, text);
-    const byParts = partCount(save, mechanical) >= partsPerMaintain && powered('maintain');
+    const chips = [...mineralChips(maintainCost), energyChip(energyCost.maintain)];
+    syncChips(li.children[1], chips);
+    const parts = partCount(save, mechanical), byParts = parts >= partsPerMaintain && powered('maintain');
     li.className = ok || byParts ? 'ready' : '';
-    li.children[1].disabled = !ok;
-    li.lastChild.disabled = !byParts;
-    li.lastChild.hidden = !partCount(save, mechanical);
+    setAction(li.children[2], ok ? 'ready' : 'short', ok ? '정비' : missing(chips).join(', ') + ' 부족', '부족 · ' + missing(chips).join(', '));
+    const alt = li.lastChild;
+    alt.hidden = !parts;
+    setAction(alt, byParts ? 'ready' : 'short', '기계 부품 ' + Math.min(parts, partsPerMaintain) + '/' + partsPerMaintain + '개로 정비',
+      parts < partsPerMaintain ? '기계 부품 ' + (partsPerMaintain - parts) + '개 부족' : '에너지 부족');
   });
 }
 function showAutomation() {
   const auto = save.automation, job = auto.job;
   el('automation-status').textContent = job ? '· ' + automations[job.id].label + ' 남은 ' +
     Math.max(0, Math.ceil(job.endsAt - save.marketTime)) + '초' : '· ' + auto.unlocked.length + ' / ' + automationIds.length;
-  const list = el('automation-list');
-  if (list.children.length !== automationIds.length) {
-    list.replaceChildren(...automationIds.map(id => {
-      const li = document.createElement('li');
-      const act = document.createElement('button');
-      act.onclick = () => {
-        if (!save.automation.unlocked.includes(id))
-          write({type: 'automate', id}, () => message('자동화 연구 시작 · ' + automations[id].label));
-        else {
-          const on = !isOn(save, id);
-          write({type: 'automation-switch', id, on}, () => message(automations[id].label + (on ? ' 켬' : ' 끔')));
-        }
-      };
-      li.append(document.createElement('span'), ' ', act);
-      return li;
-    }));
-  }
   const free = save.credits - reservedCredits(save);
-  automationIds.forEach((id, i) => {
-    const a = automations[id], li = list.children[i], [label, act] = [li.firstChild, li.lastChild];
-    const done = auto.unlocked.includes(id);
-    const short = !done && (free < a.credits || Object.entries(a.elements).some(([e, g]) => (save.elements[e] ?? 0) < g));
-    const text = a.label + ' · ' + a.effect + (done ? '' : ' · ' + credit(a.credits) + ' · ' +
-      Object.entries(a.elements).map(([e, g]) => e + ' ' + g + ' g').join(' · ') + ' · ' + a.seconds + '초');
-    li.className = done || !short ? 'ready' : '';
-    if (label.textContent !== text) label.textContent = text;
-    act.textContent = done ? (isOn(save, id) ? '켜짐' : '꺼짐') : job?.id === id ? '연구 중' : short ? '재료 부족' : !powered('automate') ? lowPower('automate') : '연구 · 에너지 ' + energyCost.automate;
-    act.disabled = (!done && (!!job || short || !powered('automate')));
+  syncRows(el('automation-list'), automationIds.map(key => ({key})), () => {
+    const act = document.createElement('button');
+    const li = costRow(act);
+    act.onclick = () => {
+      if (blocked(act, message)) return;
+      const id = li.row.key;
+      if (!save.automation.unlocked.includes(id))
+        write({type: 'automate', id}, () => message('자동화 연구 시작 · ' + automations[id].label));
+      else {
+        const on = !isOn(save, id);
+        write({type: 'automation-switch', id, on}, () => message(automations[id].label + (on ? ' 켬' : ' 끔')));
+      }
+    };
+    return li;
+  }, (li, {key: id}) => {
+    const a = automations[id], done = auto.unlocked.includes(id);
+    const chips = done ? [] : [{label: '크레딧', have: free, need: a.credits}, ...elementChips(a.elements), energyChip(energyCost.automate), {label: a.seconds + '초'}];
+    const short = missing(chips);
+    const state = done ? 'ready' : job ? 'busy' : short.length ? 'short' : 'ready';
+    li.className = done || state === 'ready' ? 'ready' : '';
+    setText(li.firstChild, a.label + ' · ' + a.effect);
+    syncChips(li.children[1], chips);
+    setAction(li.lastChild, state, done ? (isOn(save, id) ? '켜짐 · 끄기' : '꺼짐 · 켜기') : job?.id === id ? '연구 중' : job ? '다른 연구 진행 중' :
+      short.length ? short.join(', ') + ' 부족' : '연구', '부족 · ' + short.join(', '));
+    if (done) li.lastChild.setAttribute('aria-pressed', String(isOn(save, id)));
   });
 }
 // Presses one automated button when its condition holds; true when it wrote.
@@ -860,50 +866,49 @@ function showCraft() {
   const box = el('workshop');
   box.hidden = !save?.front;
   if (!panel || box.hidden) return;
-  const recipes = Object.entries(craftRecipes).map(([kind, cost]) => ({kind, cost, ok: affords(save, cost)}))
-    .sort((a, b) => b.ok - a.ok);
+  // Catalog order, never re-sorted by what is craftable: a row must not move
+  // under a finger when materials arrive. The summary counts what is ready.
+  const recipes = Object.entries(craftRecipes).map(([kind, cost]) => ({kind, cost, ok: affords(save, cost)}));
   const ready = recipes.filter(r => r.ok).length;
   el('craft-summary').textContent = '· 제작 가능 ' + ready + ' / ' + recipes.length;
-  const rows = recipes.map(r => [r.kind, r.ok, (slots[r.kind]?.label ?? '드릴 끝') + ' · ' + findById(r.kind).name + ' · ' +
-    Object.entries(r.cost).map(([id, n]) => mineralName(id) + ' ' + Math.min(owned(save, id), n) + '/' + n).join(' · ')]);
-  // Rows keep their elements; one moves only when craftable recipes reorder.
-  syncRows(el('craft-list'), rows.map(([key, ok, text]) => ({key, ok, text})), () => {
+  syncRows(el('craft-list'), recipes.map(r => ({key: r.kind, ok: r.ok, cost: r.cost})), () => {
     const make = document.createElement('button');
-    const li = actionRow(make);
+    const li = costRow(make);
     make.onclick = () => {
+      if (blocked(make, message)) return;
       const kind = li.row.key;
       write({type: 'craft-equipment', kind}, () => message(findById(kind).name + ' 제작 · 보관 물품에 추가'));
     };
     return li;
-  }, (li, {ok, text}) => {
+  }, (li, {key, ok, cost}) => {
+    const chips = mineralChips(cost);
     li.className = ok ? 'ready' : '';
-    setText(li.firstChild, text);
-    setText(li.lastChild, ok ? '제작' : '재료 부족');
-    li.lastChild.disabled = !ok;
-  });  showUpgrades();
+    setText(li.firstChild, (slots[key]?.label ?? '드릴 끝') + ' · ' + findById(key).name);
+    syncChips(li.children[1], chips);
+    setAction(li.lastChild, ok ? 'ready' : 'short', ok ? '제작' : missing(chips).join(', ') + ' 부족', '부족 · ' + missing(chips).join(', '));
+  });
+  showUpgrades();
   showMaintain();
 }
 // Upgrade rows in fixed order, updated in place.
 function showUpgrades() {
-  const list = el('upgrade-list');
-  if (list.children.length !== upgradeIds.length) {
-    list.replaceChildren(...upgradeIds.map(id => {
-      const li = document.createElement('li');
-      const make = document.createElement('button');
-      make.onclick = () => write({type: 'upgrade', id}, () => message(upgrades[id].label + ' ' + level(save, id) + '단계'));
-      li.append(document.createElement('span'), ' ', make);
-      return li;
-    }));
-  }
-  upgradeIds.forEach((id, i) => {
-    const li = list.children[i], [label, make] = [li.firstChild, li.lastChild];
-    const cost = upgradeCost(save, id), ok = !!cost && affords(save, cost);
-    const text = upgrades[id].label + ' ' + level(save, id) + '/' + upgrades[id].max + ' · ' + upgrades[id].effect +
-      (cost ? ' · ' + Object.entries(cost).map(([k, n]) => mineralName(k) + ' ' + Math.min(owned(save, k), n) + '/' + n).join(' · ') : ' · 최대');
+  syncRows(el('upgrade-list'), upgradeIds.map(key => ({key})), () => {
+    const make = document.createElement('button');
+    const li = costRow(make);
+    make.onclick = () => {
+      if (blocked(make, message)) return;
+      const id = li.row.key;
+      write({type: 'upgrade', id}, () => message(upgrades[id].label + ' ' + level(save, id) + '단계'));
+    };
+    return li;
+  }, (li, {key: id}) => {
+    const cost = upgradeCost(save, id), chips = cost ? mineralChips(cost) : [];
+    const ok = !!cost && affords(save, cost);
     li.className = ok ? 'ready' : '';
-    if (label.textContent !== text) label.textContent = text;
-    make.textContent = !cost ? '최대' : ok ? '강화' : '재료 부족';
-    make.disabled = !ok;
+    setText(li.firstChild, upgrades[id].label + ' ' + level(save, id) + '/' + upgrades[id].max + ' · ' + upgrades[id].effect);
+    syncChips(li.children[1], chips);
+    setAction(li.lastChild, !cost ? 'done' : ok ? 'ready' : 'short', !cost ? '최대 단계' : ok ? '강화' : missing(chips).join(', ') + ' 부족',
+      '부족 · ' + missing(chips).join(', '));
   });
 }
 // A small diagram of the train at the bottom left: the spherical machine, then

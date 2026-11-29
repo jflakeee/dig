@@ -46,3 +46,43 @@ export function syncOptions(select, options) {
   while (select.options.length > options.length) select.remove(select.options.length - 1);
   if (options.some(([value]) => value === chosen)) select.value = chosen;
 }
+// Requirement chips, one per cost: "철광 2/3". A short chip also says how
+// much is missing, so the state never rests on colour alone. Info chips
+// (time) carry no have/need.
+export function syncChips(box, chips) {
+  syncRows(box, chips.map(c => ({key: c.label, ...c})), () => document.createElement('span'), (s, c) => {
+    const info = c.need === undefined, short = !info && c.have < c.need;
+    s.className = 'chip' + (info ? ' info' : short ? ' short' : '');
+    const unit = c.unit ?? '';
+    const n = v => Math.floor(v).toLocaleString('ko-KR');
+    setText(s, info ? c.label : c.label + ' ' + n(Math.min(c.have, c.need)) + '/' + n(c.need) + unit +
+      (short ? ' · ' + n(Math.ceil(c.need - c.have)) + unit + ' 부족' : ''));
+  });
+}
+// A menu row: label, requirement chips, then its buttons.
+export function costRow(...buttons) {
+  const li = actionRow(...buttons);
+  const chips = document.createElement('span');
+  chips.className = 'chips';
+  li.firstChild.after(chips);
+  return li;
+}
+// An action in one of five states. Ready acts. Short (missing materials or
+// energy) and locked (waiting on something else) stay focusable and explain
+// themselves on tap; busy and done (or max) are plainly disabled.
+export const actionStates = ['ready', 'short', 'locked', 'busy', 'done'];
+export function setAction(btn, state, label, reason = '') {
+  setText(btn, label);
+  const explain = state === 'short' || state === 'locked';
+  btn.dataset.state = state;
+  btn.disabled = !(state === 'ready' || explain);
+  if (explain) btn.setAttribute('aria-disabled', 'true');
+  else btn.removeAttribute('aria-disabled');
+  btn.dataset.reason = explain ? reason : '';
+}
+// For click handlers: a short or locked action says why and does nothing.
+export function blocked(btn, say) {
+  if (btn.getAttribute('aria-disabled') !== 'true') return false;
+  say(btn.dataset.reason);
+  return true;
+}

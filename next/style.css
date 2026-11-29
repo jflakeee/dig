@@ -727,7 +727,8 @@ footer {
   gap: 4px;
   margin: 0 calc(-1 * var(--gutter-l)) 6px;
   padding: 8px var(--gutter-l) 6px;
-  background: var(--surface);
+  /* Opaque, so rows scrolling under the tabs never show through. */
+  background: #0b1113;
   border-bottom: 1px solid var(--line);
 }
 #tabs button {
@@ -784,4 +785,44 @@ footer {
     margin: 0 calc(-1 * var(--pad)) 6px;
     padding: 8px var(--pad) 6px;
   }
+}
+
+/* Requirement chips and action states in menu rows. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 2px;
+}
+.chip {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.chip.short {
+  border-style: dashed;
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.chip.info {
+  border-color: transparent;
+  padding-left: 2px;
+}
+/* Short and locked actions stay tappable to explain themselves. */
+button[data-state="short"],
+button[data-state="locked"] {
+  border-style: dashed;
+  color: var(--ink-dim);
+  cursor: help;
+}
+button[data-state="locked"] {
+  border-color: var(--ink-faint);
+}
+button[data-state="done"] {
+  opacity: 0.6;
 }
