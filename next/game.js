@@ -19,6 +19,7 @@ import { portalCost, researchProgress } from './portal.js';
 import { createDirector, settings as storySettings } from './story.js';
 import { energyCap, energyCost } from './energy.js';
 import { turn, upright, edgeRate, edge, turnKeys } from './look.js';
+import { setText, syncRows, syncLines, actionRow, syncOptions } from './rows.js';
 import { parts, partIds, partsOf, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, partCount } from './parts.js';
 // Whether the buffer covers an operation's energy, and a short reason when not.
 const powered = type => (save?.energy ?? energyCap) >= (energyCost[type] ?? 0);
@@ -215,12 +216,7 @@ function showDiscoveries() {
     ...items.map(kind => '물품 · ' + findById(kind).name + (kind === 'desk_clock' && save.clockLog?.length
       ? ' · 멈춘 시각 ' + save.clockLog.map(clockText).join(', ') : '')),
     ...entries.map(({item,count}) => cargoNames[item] + ' · 누적 회수 ' + count + '개')];
-  if (list.textContent === lines.join('')) return;
-  list.replaceChildren(...lines.map(text => {
-    const row = document.createElement('li');
-    row.textContent = text;
-    return row;
-  }));
+  syncLines(list, lines);
 }
 // Owned sub-species as [mineral, variant, count], in catalog order.
 // Decomposer choices: [value, label, units]. Minerals by sub-species, then
@@ -258,12 +254,7 @@ function showDecomposer() {
   if (!panel || box.hidden) return;
   const select = el('decompose-source');
   const options = decomposeChoices();
-  if (select.dataset.options !== JSON.stringify(options)) {
-    const chosen = select.value;
-    select.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
-    select.dataset.options = JSON.stringify(options);
-    if (options.some(([value]) => value === chosen)) select.value = chosen;
-  }
+  syncOptions(select, options);
   const choice = options.find(([value]) => value === select.value);
   const result = choice && decompositionPreview(save, decomposeOperation(choice[0]));
   // The loss is shown but never explained: the machine keeps no record of where it goes.
@@ -323,13 +314,7 @@ function auctionChoices() {
     out.push(['f|' + p.kind + '|' + p.variant + '|' + p.id, pieceName(p) + (p.durability !== undefined ? ' · 내구도 ' + p.durability + '%' : ''), auctionEstimate(p)]);
   return out.filter(c => c[2]);
 }
-function fillSelect(select, options) {
-  if (select.dataset.options === JSON.stringify(options)) return;
-  const chosen = select.value;
-  select.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
-  select.dataset.options = JSON.stringify(options);
-  if (options.some(([value]) => value === chosen)) select.value = chosen;
-}
+const fillSelect = syncOptions;
 // Log entries are "sold:<id>:<price>:<fee>" or "unsold:<id>"; ids may contain colons.
 function tradeLogText(entry) {
   const parts = entry.split(':');
@@ -363,10 +348,7 @@ function showTrade() {
     '\n' + traderLook(trader.id, recall(save)) + (collapse ? '\n' + collapseNotes[collapse] : '');
   // What the machine has come to suspect about the other side, step by step.
   const guesses = insightStages.slice(0, insightStage(save) + 1).map(st => st.text);
-  if (el('insight-list').dataset.lines !== JSON.stringify(guesses)) {
-    el('insight-list').replaceChildren(...guesses.map(text => Object.assign(document.createElement('li'), {textContent: text})));
-    el('insight-list').dataset.lines = JSON.stringify(guesses);
-  }
+  syncLines(el('insight-list'), guesses);
   const traced = t => save.insight.traces.includes(traceKey(t)) ? ' · 내 판매 흔적' : '';
   const sells = sellChoices();
   fillSelect(el('sell-source'), sells.map(([value, label, price]) => [value, label + ' → ' + credit(price)]));
@@ -376,69 +358,61 @@ function showTrade() {
   const stock = marketStock(save.marketSeed, cycle, mineralIds, mineralName);
   const buttons = stock.map(o => '구매 · ' + o.name + (o.durability ? ' (내구도 ' + o.durability + '%)' : '') + ' · ' + credit(o.price) +
     traced(o.mineral ? {mineral: o.mineral} : o.item === 'ceramic' ? {ceramic: true} : {kind: o.item}));
-  const list = el('buy-list');
-  if (list.dataset.labels !== JSON.stringify(buttons)) {
-    list.replaceChildren(...stock.map((o, i) => {
-      const b = Object.assign(document.createElement('button'), {textContent: buttons[i]});
-      b.dataset.item = o.item;
-      b.onclick = () => {
-        const offer = marketStock(save.marketSeed, marketCycle(save.marketTime), mineralIds, mineralName).find(x => x.item === o.item);
-        write({type: 'buy', item: o.item, price: offer.price}, () => message(offer.name + ' 구매 · ' + credit(offer.price)));
-      };
-      return b;
-    }));
-    list.dataset.labels = JSON.stringify(buttons);
-  }
-  for (const b of list.children) b.disabled = save.credits - reserved < (stock.find(o => o.item === b.dataset.item)?.price ?? Infinity) ||
-    (b.dataset.item.startsWith('m:') && load(save) >= capacity(save));
+  syncRows(el('buy-list'), stock.map((o, i) => ({key: o.item, label: buttons[i], price: o.price})), () => {
+    const b = document.createElement('button');
+    b.onclick = () => {
+      const item = b.row.key;
+      const offer = marketStock(save.marketSeed, marketCycle(save.marketTime), mineralIds, mineralName).find(x => x.item === item);
+      if (offer) write({type: 'buy', item, price: offer.price}, () => message(offer.name + ' 구매 · ' + credit(offer.price)));
+    };
+    return b;
+  }, (b, r) => {
+    setText(b, r.label);
+    b.disabled = save.credits - reserved < r.price || (r.key.startsWith('m:') && load(save) >= capacity(save));
+  });
   // Lots other machines list this cycle: visible top bid, my bid, time left.
   const lots = lotsFor(save.marketSeed, cycle);
   const lotRows = lots.map(lot => {
     const own = save.bids.find(b => b.lot === lot.id)?.amount ?? 0, top = visibleRival(lot, save.marketTime);
     const next = minimumBid(lot, save.marketTime, own);
-    return [lot.id, next, pieceName(lot.piece) + traced(lot.piece) + (lot.piece.durability ? ' · 내구도 ' + lot.piece.durability + '%' : '') +
-      ' · 추정 ' + credit(lot.estimate) + ' · 최고 ' + credit(Math.max(top, own)) + (own > top ? ' (나)' : '') +
-      ' · 마감까지 ' + Math.max(0, Math.ceil(lot.endsAt - save.marketTime)) + '초', own];
+    return {key: lot.id, next, own, free: save.credits - reserved + own,
+      text: pieceName(lot.piece) + traced(lot.piece) + (lot.piece.durability ? ' · 내구도 ' + lot.piece.durability + '%' : '') +
+        ' · 추정 ' + credit(lot.estimate) + ' · 최고 ' + credit(Math.max(top, own)) + (own > top ? ' (나)' : ''),
+      left: ' · 마감까지 ' + Math.max(0, Math.ceil(lot.endsAt - save.marketTime)) + '초'};
   });
-  const lotList = el('lot-list');
-  const shape = JSON.stringify(lotRows.map(([id, next, text]) => [id, next, text]));
-  if (lotList.dataset.rows !== shape) {
-    lotList.replaceChildren(...lotRows.map(([id, next, text, own]) => {
-      const li = Object.assign(document.createElement('li'), {textContent: text + ' '});
-      const bid = Object.assign(document.createElement('button'), {textContent: (own ? '올려 입찰 · ' : '입찰 · ') + credit(next)});
-      bid.dataset.amount = next;
-      bid.dataset.free = save.credits - reserved + own;
-      bid.onclick = () => write({type: 'bid', lot: id, amount: next}, () => message('입찰 · ' + credit(next) + ' 예약'));
-      li.append(bid);
-      return li;
-    }));
-    lotList.dataset.rows = shape;
-  }
-  for (const b of lotList.querySelectorAll('button')) b.disabled = Number(b.dataset.free) < Number(b.dataset.amount);
+  // The countdown has its own span, so the bid button stays put as it ticks.
+  syncRows(el('lot-list'), lotRows, () => {
+    const bid = document.createElement('button');
+    const li = actionRow(bid);
+    li.firstChild.after(document.createElement('span'));
+    bid.onclick = () => {
+      const {key, next} = li.row;
+      write({type: 'bid', lot: key, amount: next}, () => message('입찰 · ' + credit(next) + ' 예약'));
+    };
+    return li;
+  }, (li, r) => {
+    setText(li.children[0], r.text);
+    setText(li.children[1], r.left);
+    const bid = li.lastChild;
+    setText(bid, (r.own ? '올려 입찰 · ' : '입찰 · ') + credit(r.next));
+    bid.disabled = r.free < r.next;
+  });
   const auctions = auctionChoices();
   fillSelect(el('auction-source'), auctions.map(([value, label, estimate]) => [value, label + ' · 추정 ' + credit(estimate)]));
   el('auction').disabled = !auctions.length;
   el('auction').textContent = auctions.length ? '경매 등록 · ' + auctionSeconds + '초 뒤 결과' : '경매에 올릴 물품 없음';
   for (const a of save.auctions) tradeNames.set(a.id, pieceName(a.piece));
-  const rows = save.auctions.map(a => [a.id, pieceName(a.piece) + ' · 추정 ' + credit(a.estimate) + ' · 마감까지 ' + Math.max(0, Math.ceil(a.endsAt - save.marketTime)) + '초']);
-  const auctionList = el('auction-list');
-  if (auctionList.dataset.rows !== JSON.stringify(rows)) {
-    auctionList.replaceChildren(...rows.map(([id, text]) => {
-      const li = Object.assign(document.createElement('li'), {textContent: text + ' '});
-      const cancel = Object.assign(document.createElement('button'), {textContent: '등록 취소'});
-      cancel.onclick = () => write({type: 'cancel-auction', id}, () => message('경매 취소 · 물품 반환'));
-      li.append(cancel);
-      return li;
-    }));
-    auctionList.dataset.rows = JSON.stringify(rows);
-  }
+  const rows = save.auctions.map(a => ({key: a.id, text: pieceName(a.piece) + ' · 추정 ' + credit(a.estimate) + ' · 마감까지 ' + Math.max(0, Math.ceil(a.endsAt - save.marketTime)) + '초'}));
+  syncRows(el('auction-list'), rows, () => {
+    const cancel = Object.assign(document.createElement('button'), {textContent: '등록 취소'});
+    const li = actionRow(cancel);
+    cancel.onclick = () => write({type: 'cancel-auction', id: li.row.key}, () => message('경매 취소 · 물품 반환'));
+    return li;
+  }, (li, r) => setText(li.firstChild, r.text));
   // Once value has collapsed, a settled price is noted as deciding nothing.
   const log = save.tradeLog.slice(0, 5).map(tradeLogText)
     .map(text => collapse && /^(경매 )?낙찰/.test(text) ? text + ' · 아무것도 정해지지 않음' : text);
-  if (el('trade-log').dataset.lines !== JSON.stringify(log)) {
-    el('trade-log').replaceChildren(...log.map(text => Object.assign(document.createElement('li'), {textContent: text})));
-    el('trade-log').dataset.lines = JSON.stringify(log);
-  }
+  syncLines(el('trade-log'), log);
 }
 // Built-in analysis of unknown materials and reading of memory films.
 let memoryUntil = 0;
@@ -490,24 +464,17 @@ function showMaintain() {
   // Each maintenance also wears the maximum by up to 3%.
   const rows = pieces.map(p => [p.id, pieceName(p) + ' · 내구도 ' + p.durability + '% / 최대 ' + (p.maxDurability ?? 100) + '% → 최대 ' + maxWear + '% 감소 후 +' + maintainGain + '% · ' +
     Object.entries(maintainCost).map(([id, n]) => mineralName(id) + ' ' + Math.min(owned(save, id), n) + '/' + n).join(' · ') + ' · 에너지 ' + energyCost.maintain]);
-  const list = el('maintain-list');
-  if (list.dataset.ids !== rows.map(r => r[0]).join()) {
-    list.replaceChildren(...rows.map(([id]) => {
-      const li = document.createElement('li');
-      const act = Object.assign(document.createElement('button'), {textContent: '정비'});
-      act.onclick = () => write({type: 'maintain', id}, () => message('장비 정비 완료'));
-      // Two salvaged mechanical parts can stand in for the minerals.
-      const alt = Object.assign(document.createElement('button'), {textContent: '기계 부품 ' + partsPerMaintain + '개로 정비'});
-      alt.onclick = () => write({type: 'maintain', id, parts: true}, () => message('부품으로 장비 정비 완료'));
-      li.append(document.createElement('span'), ' ', act, ' ', alt);
-      return li;
-    }));
-    list.dataset.ids = rows.map(r => r[0]).join();
-  }
   const ok = affords(save, maintainCost) && powered('maintain');
-  rows.forEach(([, text], i) => {
-    const li = list.children[i];
-    if (li.firstChild.textContent !== text) li.firstChild.textContent = text;
+  syncRows(el('maintain-list'), rows.map(([key, text]) => ({key, text})), () => {
+    const act = Object.assign(document.createElement('button'), {textContent: '정비'});
+    // Two salvaged mechanical parts can stand in for the minerals.
+    const alt = Object.assign(document.createElement('button'), {textContent: '기계 부품 ' + partsPerMaintain + '개로 정비'});
+    const li = actionRow(act, alt);
+    act.onclick = () => write({type: 'maintain', id: li.row.key}, () => message('장비 정비 완료'));
+    alt.onclick = () => write({type: 'maintain', id: li.row.key, parts: true}, () => message('부품으로 장비 정비 완료'));
+    return li;
+  }, (li, {text}) => {
+    setText(li.firstChild, text);
     const byParts = partCount(save, mechanical) >= partsPerMaintain && powered('maintain');
     li.className = ok || byParts ? 'ready' : '';
     li.children[1].disabled = !ok;
@@ -615,10 +582,7 @@ function showGamble() {
     (c.category === 'item' || c.category === 'equipment' ? ' (실물 최대 ' + maxPieces + '개, 나머지는 크레딧)' : '') + ' · 낙첨 시 담보 소실';
   el('gamble-draw').disabled = !pawn;
   const lines = save.gambleLog.map(e => (e.win ? '당첨' : '낙첨') + ' · ' + targetName(e.category, e.id) + ' × ' + e.multiple + ' · 담보 ' + credit(e.stake));
-  if (el('gamble-log').dataset.lines !== JSON.stringify(lines)) {
-    el('gamble-log').replaceChildren(...lines.map(text => Object.assign(document.createElement('li'), {textContent: text})));
-    el('gamble-log').dataset.lines = JSON.stringify(lines);
-  }
+  syncLines(el('gamble-log'), lines);
 }
 // The portal design waits at the end of research.
 function showPortal() {
@@ -702,16 +666,10 @@ function showResearch() {
   el('read-film').disabled = false;
   const maker = makerNote(recall(save));
   const rows = save.research.map(k => findById(k).name + ' · ' + studies[k].safety + ' · ' + studies[k].traits + (maker ? ' ' + maker : ''));
-  if (el('research-list').dataset.rows !== JSON.stringify(rows)) {
-    el('research-list').replaceChildren(...rows.map(text => Object.assign(document.createElement('li'), {textContent: text})));
-    el('research-list').dataset.rows = JSON.stringify(rows);
-  }
+  syncLines(el('research-list'), rows);
   el('memory-book').hidden = !save.memoryLog.length;
   const lines = save.memoryLog.map(i => fragments[i]);
-  if (el('memory-list').dataset.rows !== JSON.stringify(lines)) {
-    el('memory-list').replaceChildren(...lines.map(text => Object.assign(document.createElement('li'), {textContent: text})));
-    el('memory-list').dataset.rows = JSON.stringify(lines);
-  }
+  syncLines(el('memory-list'), lines);
 }
 // Ending sequence: an animation per ending with its lines shown in turn.
 // Mining keeps running underneath; the player can skip at any time.
@@ -877,28 +835,25 @@ function showTrain() {
   if (save.ceramic) add('물품 · 세라믹', null, save.ceramic);
   for (const id of partIds) if (save.parts?.[id]) add('부품 · ' + parts[id].name, 'p:' + id, save.parts[id]);
   const rows = [...minerals, ...Array.from(items, ([name, [key, n]]) => [key, name + ' × ' + n])];
-  const list = el('cargo-list');
-  const shape = JSON.stringify(rows);
-  if (list.dataset.rows !== shape) {
-    list.replaceChildren(...(rows.length ? rows : [[null, '수집한 광물과 물품이 없습니다.']]).map(([key, text]) => {
-      const li = Object.assign(document.createElement('li'), {textContent: text + ' '});
-      if (key) {
-        // Kept kinds are left out of "decompose everything".
-        const keep = document.createElement('button');
-        keep.className = 'keep';
-        keep.dataset.key = key;
-        keep.onclick = () => write({type: 'keep', key, on: !save.keep.includes(key)});
-        li.append(keep);
-      }
-      return li;
-    }));
-    list.dataset.rows = shape;
-  }
-  for (const b of list.querySelectorAll('button.keep')) {
-    const on = save.keep.includes(b.dataset.key);
-    b.textContent = on ? '보관 중' : '보관';
-    b.setAttribute('aria-pressed', String(on));
-  }
+  const shown = (rows.length ? rows : [[null, '수집한 광물과 물품이 없습니다.']])
+    // Keyed by storage key, or by name for kinds that have none.
+    .map(([keep, text]) => ({key: keep ?? text.replace(/ × \d+.*$/, ''), keep, text}));
+  syncRows(el('cargo-list'), shown, row => {
+    if (!row.keep) return actionRow();
+    // Kept kinds are left out of "decompose everything".
+    const keep = document.createElement('button');
+    keep.className = 'keep';
+    const li = actionRow(keep);
+    keep.onclick = () => write({type: 'keep', key: li.row.keep, on: !save.keep.includes(li.row.keep)});
+    return li;
+  }, (li, r) => {
+    setText(li.firstChild, r.text);
+    const keep = li.querySelector('button.keep');
+    if (!keep) return;
+    const on = save.keep.includes(r.keep);
+    setText(keep, on ? '보관 중' : '보관');
+    keep.setAttribute('aria-pressed', String(on));
+  });
 }
 // Crafting: equipment from collected minerals, craftable recipes first.
 function showCraft() {
@@ -911,25 +866,20 @@ function showCraft() {
   el('craft-summary').textContent = '· 제작 가능 ' + ready + ' / ' + recipes.length;
   const rows = recipes.map(r => [r.kind, r.ok, (slots[r.kind]?.label ?? '드릴 끝') + ' · ' + findById(r.kind).name + ' · ' +
     Object.entries(r.cost).map(([id, n]) => mineralName(id) + ' ' + Math.min(owned(save, id), n) + '/' + n).join(' · ')]);
-  // Rows are rebuilt only when the order changes, so a tap is not lost to a refresh.
-  const list = el('craft-list');
-  const order = rows.map(([kind]) => kind).join();
-  if (list.dataset.order !== order) {
-    list.replaceChildren(...rows.map(([kind]) => {
-      const li = document.createElement('li');
-      const make = document.createElement('button');
-      make.onclick = () => write({type: 'craft-equipment', kind}, () => message(findById(kind).name + ' 제작 · 보관 물품에 추가'));
-      li.append(document.createElement('span'), ' ', make);
-      return li;
-    }));
-    list.dataset.order = order;
-  }
-  rows.forEach(([, ok, text], i) => {
-    const li = list.children[i], [label, make] = [li.firstChild, li.lastChild];
+  // Rows keep their elements; one moves only when craftable recipes reorder.
+  syncRows(el('craft-list'), rows.map(([key, ok, text]) => ({key, ok, text})), () => {
+    const make = document.createElement('button');
+    const li = actionRow(make);
+    make.onclick = () => {
+      const kind = li.row.key;
+      write({type: 'craft-equipment', kind}, () => message(findById(kind).name + ' 제작 · 보관 물품에 추가'));
+    };
+    return li;
+  }, (li, {ok, text}) => {
     li.className = ok ? 'ready' : '';
-    if (label.textContent !== text) label.textContent = text;
-    make.textContent = ok ? '제작' : '재료 부족';
-    make.disabled = !ok;
+    setText(li.firstChild, text);
+    setText(li.lastChild, ok ? '제작' : '재료 부족');
+    li.lastChild.disabled = !ok;
   });  showUpgrades();
   showMaintain();
 }
@@ -991,10 +941,7 @@ function showArrivals() {
   if (!panel || !trips) return;
   const lines = Array.from({length: Math.min(8, trips)}, (_, i) => arrivalReading(save.marketSeed, trips - i).line.replace(/^도착 · /, ''));
   const list = el('arrival-list');
-  if (list.dataset.lines !== JSON.stringify(lines)) {
-    list.replaceChildren(...lines.map(text => Object.assign(document.createElement('li'), {textContent: text})));
-    list.dataset.lines = JSON.stringify(lines);
-  }
+  syncLines(list, lines);
 }
 function showSelf() {
   const found = save?.selfParts ?? [];
@@ -1009,21 +956,15 @@ function showSelf() {
   el('endings-seen').textContent = '본 엔딩 ' + seen.length + ' / ' + endingCount;
   const replays = el('ending-replays');
   const shown = allEndingsSeen(save) ? [...seen, epilogue.id] : seen;
-  if (replays.dataset.seen !== shown.join()) {
-    replays.replaceChildren(...shown.map(id => {
-      const b = Object.assign(document.createElement('button'), {textContent: '엔딩 다시 보기 · ' + playable(id).title});
-      b.onclick = () => playEnding(id);
-      return b;
-    }));
-    replays.dataset.seen = shown.join();
-  }
+  syncRows(replays, shown.map(key => ({key})), () => {
+    const b = document.createElement('button');
+    b.onclick = () => playEnding(b.row.key);
+    return b;
+  }, (b, {key}) => setText(b, '엔딩 다시 보기 · ' + playable(key).title));
   el('new-cycle').hidden = !save.ending;
   el('new-cycle').disabled = false;
   el('new-cycle').textContent = confirmCycle ? '정말 기억을 내려놓기 · 몸체 조각·기억막·행동 기록이 사라집니다' : '새 회차 · 기억을 내려놓기';
-  if (el('self-list').dataset.rows !== JSON.stringify(lines)) {
-    el('self-list').replaceChildren(...lines.map(text => Object.assign(document.createElement('li'), {textContent: text})));
-    el('self-list').dataset.rows = JSON.stringify(lines);
-  }
+  syncLines(el('self-list'), lines);
 }
 // Finds kept whole: equipment with durability, unknown materials and items.
 function showStored() {
@@ -1036,34 +977,25 @@ function showStored() {
   // Fitted pieces first, each with its effect and a button to take it off.
   const fittedRows = fitted.map(([slot, p]) => [slot, slots[p.kind].label + ' · ' + findLabel(p) + ' · 내구도 ' + p.durability + '% · ' +
     (p.durability > 0 ? slots[p.kind].effect : '고장으로 작동 안 함')]);
-  const fittedList = el('fitted-list');
-  if (fittedList.dataset.rows !== JSON.stringify(fittedRows)) {
-    fittedList.replaceChildren(...fittedRows.map(([slot, text]) => {
-      const li = Object.assign(document.createElement('li'), {textContent: text});
-      const off = Object.assign(document.createElement('button'), {textContent: '해제'});
-      off.onclick = () => write({type: 'unequip', slot}, () => message(text.split(' · ')[1] + ' 해제'));
-      li.append(off);
-      return li;
-    }));
-    fittedList.dataset.rows = JSON.stringify(fittedRows);
-  }
+  syncRows(el('fitted-list'), fittedRows.map(([key, text]) => ({key, text})), () => {
+    const off = Object.assign(document.createElement('button'), {textContent: '해제'});
+    const li = actionRow(off);
+    off.onclick = () => write({type: 'unequip', slot: li.row.key}, () => message(li.row.text.split(' · ')[1] + ' 해제'));
+    return li;
+  }, (li, r) => setText(li.firstChild, r.text));
   const rows = pieces.map(p => [p.id, findLabel(p) + (p.durability !== undefined ? ' · 내구도 ' + p.durability + '%' : '') +
     (p.kind === 'desk_clock' ? ' · 멈춘 시각 ' + clockText(p.stoppedAt) : '') +
     (findById(p.kind).category === 'unknown' ? (save.research.includes(p.kind) ? ' · 분석 완료' : ' · 미분석') : ''), slotOf(p.kind)]);
-  const list = el('stored-list');
-  if (list.dataset.rows !== JSON.stringify(rows)) {
-    list.replaceChildren(...rows.map(([id, text, slot]) => {
-      const li = Object.assign(document.createElement('li'), {textContent: text});
-      if (slot) {
-        const on = Object.assign(document.createElement('button'), {textContent: save.equipment[slot] ? '교체 장착' : '장착'});
-        on.onclick = () => write({type: 'equip', id}, () => message(text.split(' · ')[0] + ' 장착'));
-        li.append(on);
-      }
-      return li;
-    }));
-    list.dataset.rows = JSON.stringify(rows);
-  }
-  for (const b of [...list.querySelectorAll('button'), ...fittedList.querySelectorAll('button')]) b.disabled = false;
+  syncRows(el('stored-list'), rows.map(([key, text, slot]) => ({key, text, slot})), row => {
+    if (!row.slot) return actionRow();
+    const on = document.createElement('button');
+    const li = actionRow(on);
+    on.onclick = () => write({type: 'equip', id: li.row.key}, () => message(li.row.text.split(' · ')[0] + ' 장착'));
+    return li;
+  }, (li, r) => {
+    setText(li.firstChild, r.text);
+    if (r.slot) setText(li.lastChild, save.equipment[r.slot] ? '교체 장착' : '장착');
+  });
   const head = bestHead();
   el('equip-head').hidden = !head;
   el('equip-head').disabled = false;
@@ -1083,13 +1015,15 @@ function recoverCargo(item, label) {
     }
   });
 }
-function hud() {
-  el('rock').firstElementChild.textContent = save?.rocks ?? '—';
-  el('menu').hidden = !save?.front;
-  el('menu').setAttribute('aria-expanded', String(panel));
-  el('panel').hidden = !panel;
-  el('scrim').hidden = !panel;
-  document.body.classList.toggle('sheet-open', panel);
+// The open menu refreshes at most every `menuGap` ms: mining commits several
+// times a second, and the sheet need not follow each one. A trailing refresh
+// catches the last change; the player's own input refreshes at once.
+const menuGap = 200;
+let menuAt = -Infinity, menuTimer = 0;
+function showMenu() {
+  clearTimeout(menuTimer);
+  menuTimer = 0;
+  menuAt = performance.now();
   showDiscoveries();
   showDecomposer();
   showStored();
@@ -1099,8 +1033,19 @@ function hud() {
   showSelf();
   showArrivals();
   showTrain();
-  showQuick();
   showCraft();
+}
+function hud(now = false) {
+  el('rock').firstElementChild.textContent = save?.rocks ?? '—';
+  el('menu').hidden = !save?.front;
+  el('menu').setAttribute('aria-expanded', String(panel));
+  el('panel').hidden = !panel;
+  el('scrim').hidden = !panel;
+  document.body.classList.toggle('sheet-open', panel);
+  const wait = menuGap - (performance.now() - menuAt);
+  if (!panel || now || wait <= 0) showMenu();
+  else if (!menuTimer) menuTimer = setTimeout(showMenu, wait);
+  showQuick();
   showTrainStrip();
   if (!panel) {
     el('reset-prompt').hidden = true;
@@ -1365,10 +1310,10 @@ el('stabilize').onclick = () => {
   h.spent = true;
   recoverCargo(2, '밀봉 회수 · 미확인 결정');
 };
-el('decompose-source').onchange = () => hud();
+el('decompose-source').onchange = () => hud(true);
 el('add-wagon').onclick = () => {
   // Past 16 m the first press only warns; the second confirms.
-  if (trainLength(save) + 3 > safeLength && !confirmLong) { confirmLong = true; hud(); return; }
+  if (trainLength(save) + 3 > safeLength && !confirmLong) { confirmLong = true; hud(true); return; }
   const confirm = confirmLong;
   confirmLong = false;
   write({type: 'add-wagon', confirm}, () => message('화물칸 연결 · 열차 ' + trainLength(save) + ' m'));
@@ -1376,7 +1321,7 @@ el('add-wagon').onclick = () => {
 el('remove-wagon').onclick = () => write({type: 'remove-wagon'}, () => message('화물칸 분리 · 열차 ' + trainLength(save) + ' m'));
 el('ending-skip').onclick = closeEnding;
 el('new-cycle').onclick = () => {
-  if (!confirmCycle) { confirmCycle = true; hud(); return; }
+  if (!confirmCycle) { confirmCycle = true; hud(true); return; }
   confirmCycle = false;
   write({type: 'new-cycle'}, () => {
     el('memory-line').textContent = '기억이 다시 흩어진다. 이번이 몇 번째인지는 알 수 없다.';
@@ -1384,8 +1329,8 @@ el('new-cycle').onclick = () => {
     message('새 회차 · 작업 기록은 남아 있다');
   });
 };
-el('sell-source').onchange = () => hud();
-el('research-source').onchange = () => hud();
+el('sell-source').onchange = () => hud(true);
+el('research-source').onchange = () => hud(true);
 el('research-start').onclick = () => {
   const kind = el('research-source').value;
   if (kind) write({type: 'research', kind}, () => message('분석 시작 · ' + findById(kind).name));
@@ -1402,7 +1347,7 @@ el('sell').onclick = () => {
   const label = el('sell-source').selectedOptions[0]?.textContent.replace(/ · \d+개 → .*$/, '');
   write({type: 'sell', ...tradeOperation(value), price}, () => message(label + ' 판매 · ' + credit(price)));
 };
-el('gamble-category').onchange = el('gamble-target').onchange = el('gamble-multiple').oninput = () => hud();
+el('gamble-category').onchange = el('gamble-target').onchange = el('gamble-multiple').oninput = () => hud(true);
 el('build-portal').onclick = () => write({type: 'build-portal'}, () => {
   message('포탈 제작 완료');
   setTimeout(() => playEnding('portal'), 1200);
@@ -1473,7 +1418,7 @@ el('emergency').onclick = () => {
 };
 el('menu').onclick = () => {
   panel = !panel;
-  hud();
+  hud(true);
 };
 // Menu tabs: the panel shows only the sections of the chosen tab. The choice
 // is remembered on this device.
