@@ -276,7 +276,9 @@ function showDecomposer() {
     .map(symbol => symbol + ' ' + massText(save.elements[symbol] ?? 0, symbol)).join(' · ');
 }
 // Drone trade with machines of other times. Prices hold for one market cycle.
-const credit = n => n.toLocaleString('ko-KR') + ' ' + currency;
+// Every count the player compares is grouped the Korean way (1,234).
+const num = n => Number(n).toLocaleString('ko-KR');
+const credit = n => num(n) + ' ' + currency;
 const pieceName = p => p.mineral ? variantName(p.mineral, p.variant) + ' ' + (p.count ?? 1) + '개 묶음' : p.kind === 'capsule' || specimenById(p.kind) ? specimenLabel(p.kind, p.variant, p.element, p.form) : findLabel(p);
 function tradeOperation(value) {
   const [source, kind, variant, id] = value.split('|');
@@ -768,9 +770,9 @@ function showQuick() {
     (save.drillMax <= 0 ? ' · 수명 다함, 드릴 헤드 교체 필요' : save.drillMax < 100 ? ' / 최대 ' + save.drillMax + '%' : '');
   if (el('quick-cargo').textContent !== text) el('quick-cargo').textContent = text;
   const condition = save.drillCondition ?? 100, ceramic = save.ceramic ?? 0;
-  gauge('cargo', load(save) / Math.max(1, capacity(save)), load(save) + '/' + capacity(save), load(save) >= capacity(save));
+  gauge('cargo', load(save) / Math.max(1, capacity(save)), num(load(save)) + '/' + num(capacity(save)), load(save) >= capacity(save));
   gauge('drill', condition / 100, save.drillMax <= 0 ? '수명 다함' : condition + '%', condition < 30 || save.drillMax <= 0, save.drillMax / 100);
-  gauge('energy', save.energy / energyCap, String(save.energy), save.energy < energyCost.decompose);
+  gauge('energy', save.energy / energyCap, num(save.energy), save.energy < energyCost.decompose);
   const canFire = save.rocks >= ceramicRocks(save) && powered('fire-ceramic');
   el('quick-repair').hidden = condition >= save.drillMax || save.drillMax <= 0;
   el('quick-repair').textContent = ceramic >= ceramicPerRepair ? '드릴 수리 · 세라믹 1' : canFire ? '드릴 수리 · 세라믹 가열부터' : '드릴 수리 · 재료 부족';
@@ -1041,7 +1043,7 @@ function showMenu() {
   showCraft();
 }
 function hud(now = false) {
-  el('rock').firstElementChild.textContent = save?.rocks ?? '—';
+  setText(el('rock').firstElementChild, save ? num(save.rocks) : '—');
   el('menu').hidden = !save?.front;
   el('menu').setAttribute('aria-expanded', String(panel));
   el('panel').hidden = !panel;
