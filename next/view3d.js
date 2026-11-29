@@ -141,6 +141,22 @@ export function exposedCells(world, around, reach) {
   return out;
 }
 
+// Open cells in the outer shell of the drawn sphere (one cell thick), read
+// from the occupancy grid the last exposedCells call filled for `around`.
+// They are drawn as rubble: picture only, never terrain.
+export function edgeRubble(around, reach) {
+  const [cx, cy, cz] = around.map(Math.floor), r = reach + 1, n = 2 * r + 1;
+  const out = [], outer = reach * reach, inner = (reach - 1) * (reach - 1);
+  for (let x = -reach; x <= reach; x++)
+    for (let y = -reach; y <= reach; y++)
+      for (let z = -reach; z <= reach; z++) {
+        const d = x * x + y * y + z * z;
+        if (d > outer || d <= inner) continue;
+        if (!occupancy[((x + r) * n + (y + r)) * n + (z + r)]) out.push(cx + x, cy + y, cz + z);
+      }
+  return out;
+}
+
 // Degrees the view widens at full portal pull.
 export const pullFov = 8;
 // How strongly an entrance portal pulls at a distance: 1 at its mouth,
@@ -307,6 +323,16 @@ export function createView3d(canvas) {
       if (found) color.r = veinColor(color.r, Math.max(veinGlow[found.base] ?? 0, veinGlow[found.companion] ?? 0));
       terrain.add(stoneVariant(x, y, z), matrix, color);
     }
+    // Open cells on the edge of the drawn sphere are filled with dark rubble,
+    // so gaps between stones show more stones, not the void or far portals.
+    const rubble = edgeRubble(around, reach);
+    for (let i = 0; i < rubble.length; i += 3) {
+      const x = rubble[i], y = rubble[i + 1], z = rubble[i + 2];
+      matrix.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
+      const g = 0.32 + 0.18 * shade(x, y, z);
+      color.setRGB(theme.stone[0] * g, theme.stone[1] * g, theme.stone[2] * g);
+      terrain.add(stoneVariant(x, y, z), matrix, color);
+    }
     terrain.end();
     shadowDirty = true;
   }
@@ -347,9 +373,12 @@ export function createView3d(canvas) {
       portalMeshes.set(portal, mesh);
     }
     const near = list.map(p => [p, Math.hypot(...p.point.map((v, i) => v - center[i]))]).sort((a, b) => a[1] - b[1]);
+    // Portals past the drawn terrain are hidden: the rubble at the view's
+    // edge stands in front of them, and the sensor marker shows where they are.
+    for (const [p, distance] of near) portalMeshes.get(p).visible = distance <= reach - 1;
     portalGlow.forEach((light, i) => {
       const p = near[i];
-      light.intensity = p && p[1] < 12 ? 2.4 * Math.min(1, p[0].radius) : 0;
+      light.intensity = p && p[1] < Math.min(12, reach - 1) ? 2.4 * Math.min(1, p[0].radius) : 0;
       if (p) light.position.set(...p[0].point);
       // The glow takes the colour the portal surface shows in this era.
       light.color.setRGB(...eraTint[Math.floor(performance.now() / 3000) % 3]);
