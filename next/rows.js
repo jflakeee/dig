@@ -45,6 +45,32 @@ export function syncOptions(select, options) {
   });
   while (select.options.length > options.length) select.remove(select.options.length - 1);
   if (options.some(([value]) => value === chosen)) select.value = chosen;
+  syncPicker(select);
+}
+// Pickers replace dropdowns on screen: every choice is a visible row (or a
+// segment), one tap to choose. The <select> stays, hidden, as the value the
+// game reads, so choosing is still a change event on it.
+export function syncPicker(select) {
+  const picker = select.ownerDocument.getElementById(select.id + '-picker');
+  if (!picker) return;
+  const rows = [...select.options].map(o => ({key: o.value, text: o.text}));
+  syncRows(picker, rows, () => {
+    const b = select.ownerDocument.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.onclick = () => {
+      if (select.value !== b.row.key) {
+        select.value = b.row.key;
+        select.dispatchEvent(new Event('change'));
+      }
+      syncPicker(select);
+    };
+    return b;
+  }, (b, r) => {
+    setText(b, r.text);
+    b.setAttribute('aria-checked', String(r.key === select.value));
+  });
+  picker.dataset.empty = String(!rows.length);
 }
 // Requirement chips, one per cost: "철광 2/3". A short chip also says how
 // much is missing, so the state never rests on colour alone. Info chips

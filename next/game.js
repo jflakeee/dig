@@ -1394,6 +1394,16 @@ el('sell').onclick = () => {
   write({type: 'sell', ...tradeOperation(value), price}, () => message(label + ' 판매 · ' + credit(price)));
 };
 el('gamble-category').onchange = el('gamble-target').onchange = el('gamble-multiple').oninput = () => hud(true);
+el('auction-source').onchange = () => hud(true);
+// The multiple: a stepper for small changes, presets for the big jumps.
+function setMultiple(n) {
+  const input = el('gamble-multiple');
+  input.value = String(Math.max(1, Math.min(maxMultiple, Math.round(n) || 1)));
+  input.dispatchEvent(new Event('input'));
+}
+el('gamble-less').onclick = () => setMultiple(Number(el('gamble-multiple').value) - 1);
+el('gamble-more').onclick = () => setMultiple(Number(el('gamble-multiple').value) + 1);
+for (const b of document.querySelectorAll('.presets [data-multiple]')) b.onclick = () => setMultiple(Number(b.dataset.multiple));
 el('build-portal').onclick = () => write({type: 'build-portal'}, () => {
   message('포탈 제작 완료');
   setTimeout(() => playEnding('portal'), 1200);
