@@ -2,7 +2,7 @@ import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance } from './world.js';
-import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange } from './upgrades.js';
+import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach } from './upgrades.js';
 import { readSave, commit, saveKey, decomposeQueue, maxWear, fabricationMs, ceramicPerRepair, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
@@ -2041,6 +2041,7 @@ function heatStone(hit, direction, elapsed, operation) {
 // at the best block in range every period, a bomb dropped behind that goes
 // off after its fuse. Shots are drawn for a moment; blasts shake the view.
 const deviceClock = {weapon: 0, dropper: 0};
+let reachTimer = 0;
 const bombs = [];
 let strikes = [];
 function fireDevices(dt) {
@@ -2195,8 +2196,13 @@ function tick(dt) {
   // A body snagged on a side wall (pulled sideways by portal or micro gravity)
   // has nothing in the forward probe; then the drills cut what holds the body.
   const ahead = world.blockers(probe);
-  const blocks = (ahead.length || !snagged ? ahead : world.blockers(snagged)).sort((a, b) =>
-    Math.hypot(...a.map((v, i) => v + 0.5 - probe[i])) - Math.hypot(...b.map((v, i) => v + 0.5 - probe[i])));
+  // With reach upgrades the drills also touch blocks further ahead.
+  const extra = drillReach(save);
+  const reachProbe = extra ? offset(pos, d, 0.7 * bodyRadius(save) / baseRadius + extra) : null;
+  const farther = reachProbe ? world.blockers(reachProbe, bodyRadius(save) * 0.8) : [];
+  const byProbe = (a, b) => Math.hypot(...a.map((v, i) => v + 0.5 - probe[i])) - Math.hypot(...b.map((v, i) => v + 0.5 - probe[i]));
+  const near = ahead.length || !snagged ? ahead : world.blockers(snagged);
+  const blocks = near.length ? [...near, ...farther.filter(c => !near.some(n => n.join() === c.join()))].sort(byProbe) : [];
   if (blocks.length) {
     velocity = [0, 0, 0];
     if (save.drillCondition === 0) { releaseChains(); return; }
@@ -2224,6 +2230,17 @@ function tick(dt) {
   releaseChains();
   timer = 0;
   targetTag = '';
+  // Nothing in the way, but blocks within reach ahead: the drills cut them
+  // while the machine keeps moving.
+  reachTimer += dt;
+  if (farther.length && save.drillCondition !== 0 && !busy && reachTimer >= drillInterval(save)) {
+    reachTimer = 0;
+    const cut = farther.sort(byProbe).slice(0, cellsPerStroke(save)).filter(cell => world.dig(...cell));
+    if (cut.length) {
+      lastCut = age;
+      write({type: 'drill', cell: cut[0], cells: cut});
+    }
+  }
   velocity = velocity.map(
     (n, i) => n + ((d[i] * 1.9 * speedFactor(save) - n) * 3 + pull[i]) * dt,
   );
