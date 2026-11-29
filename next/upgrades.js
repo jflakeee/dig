@@ -1,8 +1,8 @@
 // Upgrades bought with minerals (docs/dig-upgrades-camera-automation-trade-gamble.md 2).
 // The next level costs the base cost times that level. All numbers are trial values.
 export const upgrades = {
-  body: {label: '기체 확장', max: 5, cost: {iron: 4, copper_ore: 2, rock: 10}, effect: '기체 반지름 +20% · 기체 적재 +60'},
-  wagon: {label: '화물칸 확장', max: 5, cost: {iron: 3, rock: 8}, effect: '화물칸 한 량 적재 +40'},
+  body: {label: '기체 확장', max: 5, cost: {iron: 4, copper_ore: 2, rock: 10}, effect: '기체 반지름 +20% · 기체 적재 +600'},
+  wagon: {label: '화물칸 확장', max: 5, cost: {iron: 3, rock: 8}, effect: '화물칸 한 량 적재 +400'},
   drills: {label: '드릴 추가', max: 3, cost: {iron: 5, wolframite: 1, rock: 10}, effect: '드릴 +1개'},
   bore: {label: '드릴 확대', max: 3, cost: {iron: 3, graphite: 2, rock: 6}, effect: '드릴 크기 +35% · 드릴당 블록 +1'},
 };
