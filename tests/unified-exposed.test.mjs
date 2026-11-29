@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { exposedCells } from '../next/view3d.js';
+import { createWorld } from '../next/world.js';
+
+// The plain scan the occupancy grid replaced: every cell in the sphere,
+// asking the world for it and its six neighbours.
+function plainScan(world, around, reach) {
+  const [cx, cy, cz] = around.map(Math.floor), out = [];
+  const open = (x, y, z) => !world.solid(x, y, z);
+  for (let x = cx - reach; x <= cx + reach; x++)
+    for (let y = cy - reach; y <= cy + reach; y++)
+      for (let z = cz - reach; z <= cz + reach; z++) {
+        if ((x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2 > reach * reach || open(x, y, z)) continue;
+        if (!open(x + 1, y, z) && !open(x - 1, y, z) && !open(x, y + 1, z) && !open(x, y - 1, z) && !open(x, y, z + 1) && !open(x, y, z - 1)) continue;
+        out.push(x, y, z);
+      }
+  return out;
+}
+
+test('the occupancy scan finds exactly the cells the plain scan found', () => {
+  for (const seed of [1854, 7, 42]) {
+    const world = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, seed);
+    for (const around of [[0.5, 0.5, 0.5], [9.2, -3.7, 4.1], [-14.5, 15.5, 2]]) {
+      assert.deepEqual(exposedCells(world, around, 15), plainScan(world, around, 15), seed + ' ' + around);
+    }
+  }
+});
+
+test('the scan asks the world about each cell at most once', () => {
+  const world = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, 1854);
+  let calls = 0;
+  const counted = {solid: (x, y, z) => { calls++; return world.solid(x, y, z); }};
+  exposedCells(counted, [0.5, 0.5, 0.5], 15);
+  // Lattice points within the padded radius (16.5): about 18,800, where
+  // the plain scan asked about 90,000 times.
+  assert.ok(calls < 20000, String(calls));
+});

@@ -113,6 +113,34 @@ export const veinGlow = {ilmenite: 1, wolframite: 1, gold: 2, silver_ore: 2, pla
 export const veinColor = (red, level) => Math.min(red, 1.999) + 2 * level;
 export const veinLevel = red => Math.floor(red / 2) / 3;
 
+// Solid cells within `reach` of `around` that touch open air, as a flat
+// [x, y, z, ...] list in x-y-z order. Each cell's solidity is asked once:
+// an occupancy grid covers the sphere plus one cell, so the six neighbour
+// checks read the grid instead of the world (about a fifth of the calls).
+let occupancy = null;
+export function exposedCells(world, around, reach) {
+  const [cx, cy, cz] = around.map(Math.floor), r = reach + 1, n = 2 * r + 1;
+  if (!occupancy || occupancy.length !== n * n * n) occupancy = new Uint8Array(n * n * n);
+  const at = (x, y, z) => ((x + r) * n + (y + r)) * n + (z + r);
+  const near = (r + 0.5) * (r + 0.5);
+  // 1 = solid, 0 = open; cells past the padded sphere stay open and are never read.
+  for (let x = -r; x <= r; x++)
+    for (let y = -r; y <= r; y++)
+      for (let z = -r; z <= r; z++)
+        occupancy[at(x, y, z)] = x * x + y * y + z * z <= near && world.solid(cx + x, cy + y, cz + z) ? 1 : 0;
+  const out = [], limit = reach * reach, step = n * n;
+  for (let x = -reach; x <= reach; x++)
+    for (let y = -reach; y <= reach; y++)
+      for (let z = -reach; z <= reach; z++) {
+        if (x * x + y * y + z * z > limit) continue;
+        const i = at(x, y, z);
+        if (!occupancy[i]) continue;
+        if (occupancy[i + step] && occupancy[i - step] && occupancy[i + n] && occupancy[i - n] && occupancy[i + 1] && occupancy[i - 1]) continue;
+        out.push(cx + x, cy + y, cz + z);
+      }
+  return out;
+}
+
 // Degrees the view widens at full portal pull.
 export const pullFov = 8;
 // How strongly an entrance portal pulls at a distance: 1 at its mouth,
@@ -267,22 +295,18 @@ export function createView3d(canvas) {
   }
   function rebuild(world, around, minerals) {
     terrain.begin();
-    const [cx, cy, cz] = around.map(Math.floor);
-    const open = (x, y, z) => !world.solid(x, y, z);
-    for (let x = cx - reach; x <= cx + reach; x++)
-      for (let y = cy - reach; y <= cy + reach; y++)
-        for (let z = cz - reach; z <= cz + reach; z++) {
-          if ((x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2 > reach * reach || open(x, y, z)) continue;
-          if (!open(x + 1, y, z) && !open(x - 1, y, z) && !open(x, y + 1, z) && !open(x, y - 1, z) && !open(x, y, z + 1) && !open(x, y, z - 1)) continue;
-          matrix.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
-          // Exposed faces show the block's base mineral once a drill is mounted.
-          const found = minerals ? world.mineralAt(x, y, z) : null;
-          const tint = found ? mineralTint(found.base) : [1, 1, 1];
-          const g = 0.82 + 0.36 * shade(x, y, z);
-          color.setRGB(theme.stone[0] * g * 1.12 * tint[0], theme.stone[1] * g * 1.01 * tint[1], theme.stone[2] * g * 0.86 * tint[2]);
-          if (found) color.r = veinColor(color.r, Math.max(veinGlow[found.base] ?? 0, veinGlow[found.companion] ?? 0));
-          terrain.add(stoneVariant(x, y, z), matrix, color);
-        }
+    const cells = exposedCells(world, around, reach);
+    for (let i = 0; i < cells.length; i += 3) {
+      const x = cells[i], y = cells[i + 1], z = cells[i + 2];
+      matrix.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
+      // Exposed faces show the block's base mineral once a drill is mounted.
+      const found = minerals ? world.mineralAt(x, y, z) : null;
+      const tint = found ? mineralTint(found.base) : [1, 1, 1];
+      const g = 0.82 + 0.36 * shade(x, y, z);
+      color.setRGB(theme.stone[0] * g * 1.12 * tint[0], theme.stone[1] * g * 1.01 * tint[1], theme.stone[2] * g * 0.86 * tint[2]);
+      if (found) color.r = veinColor(color.r, Math.max(veinGlow[found.base] ?? 0, veinGlow[found.companion] ?? 0));
+      terrain.add(stoneVariant(x, y, z), matrix, color);
+    }
     terrain.end();
     shadowDirty = true;
   }
