@@ -774,7 +774,7 @@ function step(s, operation, session) {
       case 'transit':
         if (!s.front) throw Error('이동 기록이 바뀌었습니다.');
         // Wagons do not fit through a small portal and stay in the departing chunk.
-        if (!(operation.radius >= wagonClearance)) dropWagons(s, [...s.wagons]);
+        if (!((operation.opening ?? operation.radius) >= wagonClearance)) dropWagons(s, [...s.wagons]);
         s.arrivalStrength = operation.strength;
         s.arrivalRadius = operation.radius;
         s.trips = (s.trips ?? Number(s.transited)) + 1;
@@ -1069,9 +1069,13 @@ function step(s, operation, session) {
       case 'add-wagon': {
         // A wagon is built from iron ore and rock and needs a working coupler.
         // Going past 16 m must be confirmed: the tail can be lost with a collapsing chunk.
-        if (!s.front || !canCouple(s)) throw Error('화물 연결기를 장착해야 화물칸을 연결할 수 있습니다.');
+        // A nearly full hold grows the train on its own like a snake: no coupler
+        // and no confirmation, only the materials (docs/dig-genre-mechanics.md §2).
+        const snake = operation?.snake === true;
+        if (snake && (!s.front || load(s) < capacity(s) * 0.9)) throw Error('화물칸이 아직 차지 않았습니다.');
+        if (!snake && (!s.front || !canCouple(s))) throw Error('화물 연결기를 장착해야 화물칸을 연결할 수 있습니다.');
         if ((s.minerals.iron ?? 0) < wagonCost.iron || s.rocks < wagonCost.rock) throw Error('화물칸 재료가 부족합니다.');
-        if (trainLength({wagons: [...s.wagons, '']}) > safeLength && !operation.confirm) throw Error('열차가 16m를 넘습니다. 확인 후 다시 연결해 주세요.');
+        if (!snake && trainLength({wagons: [...s.wagons, '']}) > safeLength && !operation.confirm) throw Error('열차가 16m를 넘습니다. 확인 후 다시 연결해 주세요.');
         spendMineral(s, 'iron', wagonCost.iron);
         spendRocks(s, wagonCost.rock);
         s.wagons.push('wagon-' + ++s.wagonCount);

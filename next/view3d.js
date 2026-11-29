@@ -19,7 +19,7 @@ import { createDust } from './dust.js';
 
 // Cells drawn around the camera (about 7.5 m); lamps widen it, up to maxReach.
 const baseReach = 15;
-export const maxReach = 24;
+export const maxReach = 30;
 const baseFog = 0.075;
 const rebuildGap = 0.12;     // seconds between terrain rebuilds at most
 const theme = {
@@ -164,13 +164,13 @@ export function edgeRubble(around, reach) {
 export const pullFov = 8;
 // How strongly an entrance portal pulls at a distance: 1 at its mouth,
 // fading to 0 eight metres out, and only within the portal's own chunk.
-export function portalPull(pos, portals, chunkOf, inside = false) {
+export function portalPull(pos, portals, chunkOf, inside = false, scale = 1) {
   if (inside) return 1;
   let pull = 0;
   for (const p of portals) {
     if (p.exit || !p.chunk.every((n, i) => chunkOf(Math.floor(pos[i])) === n)) continue;
     const distance = Math.hypot(...p.point.map((v, i) => v - pos[i]));
-    pull = Math.max(pull, 1 - distance / 8);
+    pull = Math.max(pull, 1 - distance / (8 * Math.max(1, scale)));
   }
   return Math.max(0, Math.min(1, pull));
 }
@@ -387,7 +387,12 @@ export function createView3d(canvas) {
     const near = list.map(p => [p, Math.hypot(...p.point.map((v, i) => v - center[i]))]).sort((a, b) => a[1] - b[1]);
     // Portals past the drawn terrain are hidden: the rubble at the view's
     // edge stands in front of them, and the sensor marker shows where they are.
-    for (const [p, distance] of near) portalMeshes.get(p).visible = distance <= reach - 1;
+    for (const [p, distance] of near) {
+      const mesh = portalMeshes.get(p);
+      mesh.visible = distance <= reach - 1;
+      // Portals grow with the machine so it always fits through.
+      mesh.scale.setScalar(world.portalRadius ? world.portalRadius(p) / p.radius : 1);
+    }
     portalGlow.forEach((light, i) => {
       const p = near[i];
       light.intensity = p && p[1] < Math.min(12, reach - 1) ? 2.4 * Math.min(1, p[0].radius) : 0;
@@ -618,7 +623,7 @@ export function createView3d(canvas) {
     sideLamps.forEach((lamp, i) => {
       lamp.position.copy(workLamp.position);
       lamp.target.position.set(...center.map((n, k) => n + sides[i][k] * 4));
-      lamp.intensity = i < (s.sideLamps ?? 0) ? (light[0] * 0.5 + light[2] * 0.5) * 30 : 0;
+      lamp.intensity = i < Math.min(3, s.sideLamps ?? 0) ? (light[0] * 0.5 + light[2] * 0.5) * 30 : 0;
       lamp.distance = reach + 6;
     });
     beam.position.copy(workLamp.position);
@@ -657,16 +662,18 @@ export function createView3d(canvas) {
     motion.spinSpeed = damp(motion.spinSpeed, working ? 19 : 0, 6, dt);
     motion.orbit = (motion.orbit + motion.orbitSpeed * dt) % (Math.PI * 2);
     motion.spin = (motion.spin + motion.spinSpeed * dt) % (Math.PI * 2);
-    while (drills.length < (body?.drills ?? 0)) {
+    // At most twelve drill cones are drawn; the cut counts every drill.
+    const drawn = Math.min(12, body?.drills ?? 0);
+    while (drills.length < drawn) {
       const m = new THREE.Mesh(drillGeometry, drillMaterial);
       m.castShadow = true;
       scene.add(m);
       drills.push(m);
     }
     drills.forEach((m, k) => {
-      m.visible = outside && k < body.drills;
+      m.visible = outside && k < drawn;
       if (!m.visible) return;
-      const angle = (k / body.drills) * Math.PI * 2 + 0.6 + motion.orbit;
+      const angle = (k / drawn) * Math.PI * 2 + 0.6 + motion.orbit;
       const ring = body.radius * 0.62;
       const kick = s.reduced ? 0 : 0.07 * body.size * cutPulse;
       const base = center.map((n, i) => n + d[i] * (body.radius * 0.75 + kick) + (right[i] * Math.cos(angle) + up[i] * Math.sin(angle)) * ring);
