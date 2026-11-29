@@ -52,14 +52,19 @@
         <button id="menu" hidden aria-expanded="false" aria-controls="panel">메뉴</button>
       </nav>
       <div id="scrim" hidden></div>
-      <section id="panel" role="dialog" aria-label="메뉴" data-tab="work" hidden>
+      <section id="panel" role="dialog" aria-label="메뉴" data-tab="work" data-section="" hidden>
         <div id="tabs" role="tablist" aria-label="메뉴 구역">
           <button role="tab" data-tab="work" id="tab-work" aria-controls="tab-panel">작업</button>
-          <button role="tab" data-tab="record" id="tab-record" aria-controls="tab-panel">기록·연구</button>
+          <button role="tab" data-tab="research" id="tab-research" aria-controls="tab-panel">연구</button>
+          <button role="tab" data-tab="record" id="tab-record" aria-controls="tab-panel">도감</button>
           <button role="tab" data-tab="trade" id="tab-trade" aria-controls="tab-panel">거래</button>
-          <button role="tab" data-tab="settings" id="tab-settings" aria-controls="tab-panel">설정</button>
+          <button role="tab" data-tab="settings" id="tab-settings" aria-controls="tab-panel" aria-label="설정" class="gear">⚙</button>
         </div>
         <div id="tab-panel" role="tabpanel">
+        <!-- Each tab opens on a hub of cards, one per system; a card opens that
+             system alone, with a way back. -->
+        <button id="section-back" type="button" hidden>← 목록</button>
+        <div id="hub" class="hub"></div>
         <output id="cargo" data-tab="work" aria-live="off"></output>
         <output id="materials" data-tab="work" aria-live="off"></output>
         <details id="train" data-tab="work" hidden>
@@ -91,7 +96,7 @@
           <button id="decompose">원료 1개 분해</button>
           <button id="salvage" hidden>부품으로 회수</button>
         </details>
-        <details id="research" data-tab="record" hidden>
+        <details id="research" data-tab="research" hidden>
           <summary>연구 <span id="research-status"></span></summary>
           <p class="picker-label" id="research-source-label">분석 대상</p>
           <select id="research-source" class="picker-store" hidden aria-hidden="true" tabindex="-1"></select>
@@ -167,7 +172,7 @@
           <button id="gamble-draw">추첨</button>
           <ul id="gamble-log"></ul>
         </details>
-        <details id="stored" data-tab="trade" hidden>
+        <details id="stored" data-tab="work" hidden>
           <summary>보관 물품 <span id="stored-count"></span></summary>
           <ul id="fitted-list"></ul>
           <ul id="stored-list"></ul>

@@ -1069,7 +1069,63 @@ function showMenu() {
   showArrivals();
   showTrain();
   showCraft();
+  showHub();
 }
+// The hub: each tab opens on cards for its systems (title and status from
+// the section's summary). A card opens that section alone, under a way back.
+// A tab with a single system (settings) opens it directly.
+const tabNames = {work: '작업', research: '연구', record: '도감', trade: '거래', settings: '설정'};
+const tabSections = tab => [...el('tab-panel').children].filter(n => n.tagName === 'DETAILS' && n.dataset.tab === tab);
+function showHub() {
+  const panelEl = el('panel'), tab = panelEl.dataset.tab;
+  const shown = tabSections(tab).filter(d => !d.hidden);
+  let open = panelEl.dataset.section || '';
+  if (!shown.some(d => d.id === open)) open = '';
+  const single = shown.length === 1;
+  if (single) open = shown[0].id;
+  panelEl.dataset.section = open;
+  for (const d of [...el('tab-panel').children].filter(n => n.tagName === 'DETAILS')) {
+    const current = d.id === open;
+    d.classList.toggle('current', current);
+    if (current && !d.open) d.open = true;
+  }
+  el('hub').hidden = !!open;
+  const back = el('section-back');
+  back.hidden = !open || single;
+  const title = open ? document.getElementById(open).querySelector(':scope > summary').firstChild.textContent.trim() : '';
+  setText(back, '← ' + tabNames[tab] + (title ? ' · ' + title : ''));
+  if (open) return;
+  syncRows(el('hub'), shown.map(d => {
+    const summary = d.querySelector(':scope > summary');
+    return {key: d.id, title: summary.firstChild.textContent.trim(), status: summary.querySelector('span')?.textContent.replace(/^·\s*/, '') ?? ''};
+  }), () => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'card';
+    card.append(document.createElement('b'), document.createElement('span'));
+    card.onclick = () => openSection(card.row.key);
+    return card;
+  }, (card, r) => {
+    card.id = 'card-' + r.key;
+    setText(card.firstChild, r.title);
+    setText(card.lastChild, r.status);
+    card.lastChild.hidden = !r.status;
+  });
+}
+function openSection(id) {
+  rememberScroll();
+  el('panel').dataset.section = id;
+  showHub();
+  el('tab-panel').scrollTop = 0;
+  el('section-back').focus({preventScroll: true});
+}
+el('section-back').onclick = () => {
+  const from = el('panel').dataset.section;
+  el('panel').dataset.section = '';
+  showHub();
+  restoreScroll();
+  document.getElementById('card-' + from)?.focus({preventScroll: true});
+};
 const announced = {capture: null, hazard: ''};
 function hud(now = false) {
   setText(el('rock').firstElementChild, save ? num(save.rocks) : '—');
@@ -1573,6 +1629,8 @@ el('tabs').addEventListener('keydown', e => {
 for (const b of el('tabs').children) b.onclick = () => {
   rememberScroll();
   chooseTab(b.dataset.tab);
+  el('panel').dataset.section = '';
+  showHub();
   restoreScroll();
 };
 try { chooseTab(localStorage.getItem('dig-menu-tab') || 'work'); } catch { chooseTab('work'); }
