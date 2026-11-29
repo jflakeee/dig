@@ -14,11 +14,11 @@
     <main aria-label="채굴 기계 시야">
       <canvas id="scene" aria-label="화면을 드래그해 채굴 방향 변경"></canvas>
       <header>
-        <output id="rock">일반 암석 <b>0</b><span id="rock-gain" class="fades" aria-hidden="true">+1</span></output>
+        <output id="rock" aria-live="off">일반 암석 <b>0</b><span id="rock-gain" class="fades" aria-hidden="true">+1</span></output>
       </header>
       <!-- Status at a glance: cargo, drill and energy as gauges. -->
       <div id="quick" hidden>
-        <output id="quick-cargo" class="sr-only"></output>
+        <output id="quick-cargo" class="sr-only" aria-live="off"></output>
         <div class="gauge" id="gauge-cargo"><span class="label">화물</span><span class="bar"><i></i></span><b></b></div>
         <div class="gauge" id="gauge-drill"><span class="label">드릴</span><span class="bar"><i></i></span><b></b></div>
         <div class="gauge" id="gauge-energy"><span class="label">에너지</span><span class="bar"><i></i></span><b></b></div>
@@ -29,17 +29,19 @@
         <output id="discovery-notice" class="fades" role="status"></output>
         <output id="message" class="fades" role="status"></output>
         <output id="memory-line" class="fades"></output>
-        <output id="micro" role="status" hidden></output>
+        <output id="micro" aria-live="off" hidden></output>
       </aside>
       <div class="edge top" aria-hidden="true"></div>
       <div class="edge bottom" aria-hidden="true"></div>
+      <div id="announce" class="sr-only" role="status"></div>
+      <div id="announce-urgent" class="sr-only" role="alert"></div>
       <div id="transit-fade" aria-hidden="true"></div>
       <div id="train-strip" role="img" hidden></div>
       <output id="story-line" class="fades" aria-live="polite"></output>
       <footer>
-        <output id="hazard-alert" role="status" hidden></output>
+        <output id="hazard-alert" aria-live="off" hidden></output>
         <button id="stabilize" hidden>저충격 밀봉 회수</button>
-        <output id="capture-alert" role="alert" hidden></output>
+        <output id="capture-alert" aria-live="off" hidden></output>
         <button id="capture" hidden>시료 포집</button>
         <button id="emergency" hidden>긴급 레이저 채굴 <small>1.35초</small></button>
       </footer>
@@ -51,14 +53,15 @@
       </nav>
       <div id="scrim" hidden></div>
       <section id="panel" aria-label="메뉴" data-tab="work" hidden>
-        <div id="tabs" role="tablist">
-          <button role="tab" data-tab="work" id="tab-work">작업</button>
-          <button role="tab" data-tab="record" id="tab-record">기록·연구</button>
-          <button role="tab" data-tab="trade" id="tab-trade">거래</button>
-          <button role="tab" data-tab="settings" id="tab-settings">설정</button>
+        <div id="tabs" role="tablist" aria-label="메뉴 구역">
+          <button role="tab" data-tab="work" id="tab-work" aria-controls="tab-panel">작업</button>
+          <button role="tab" data-tab="record" id="tab-record" aria-controls="tab-panel">기록·연구</button>
+          <button role="tab" data-tab="trade" id="tab-trade" aria-controls="tab-panel">거래</button>
+          <button role="tab" data-tab="settings" id="tab-settings" aria-controls="tab-panel">설정</button>
         </div>
-        <output id="cargo" data-tab="work"></output>
-        <output id="materials" data-tab="work"></output>
+        <div id="tab-panel" role="tabpanel">
+        <output id="cargo" data-tab="work" aria-live="off"></output>
+        <output id="materials" data-tab="work" aria-live="off"></output>
         <details id="train" data-tab="work" hidden>
           <summary>화물 <span id="train-summary"></span></summary>
           <p id="train-status"></p>
@@ -83,7 +86,7 @@
           <summary>분해기</summary>
           <label for="decompose-source">원료</label>
           <select id="decompose-source"></select>
-          <output id="decompose-preview" for="decompose-source"></output>
+          <output id="decompose-preview" for="decompose-source" aria-live="off"></output>
           <button id="decompose">원료 1개 분해</button>
           <button id="salvage" hidden>부품으로 회수</button>
         </details>
@@ -91,7 +94,7 @@
           <summary>연구 <span id="research-status"></span></summary>
           <label for="research-source">분석 대상</label>
           <select id="research-source"></select>
-          <output id="research-preview" for="research-source"></output>
+          <output id="research-preview" for="research-source" aria-live="off"></output>
           <button id="research-start">분석 시작</button>
           <button id="read-film" hidden>기억막 판독</button>
           <p>연구 주제 <span id="topic-status"></span></p>
@@ -99,7 +102,7 @@
           <p>자동화 연구 <span id="automation-status"></span></p>
           <ul id="automation-list"></ul>
           <p>포탈 설계 <span id="portal-status"></span></p>
-          <output id="portal-preview"></output>
+          <output id="portal-preview" aria-live="off"></output>
           <button id="build-portal" hidden>포탈 제작</button>
           <ul id="research-list"></ul>
         </details>
@@ -147,7 +150,7 @@
           <select id="gamble-target"></select>
           <label for="gamble-multiple">배수 (1–10000)</label>
           <input id="gamble-multiple" type="number" min="1" max="10000" step="1" value="1" inputmode="numeric" />
-          <output id="gamble-preview" for="gamble-target gamble-multiple"></output>
+          <output id="gamble-preview" for="gamble-target gamble-multiple" aria-live="off"></output>
           <button id="gamble-draw">추첨</button>
           <ul id="gamble-log"></ul>
         </details>
@@ -171,6 +174,7 @@
             <button id="confirm-reset">기록 지우고 시작</button>
           </div>
         </details>
+        </div>
       </section>
     </main>
     <section id="ending" aria-live="polite" hidden>
