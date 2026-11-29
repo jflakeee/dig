@@ -68,9 +68,9 @@ test('a version-16 save gains level-0 upgrades and malformed levels are rejected
   const clean = readSave();
   const {upgrades, ...old} = clean;
   data.set(saveKey, JSON.stringify({...old, version: 16}));
-  // Version 16 added the four upgrades; version 23 → 24 adds the collector.
-  assert.deepEqual(readSave().upgrades, {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0});
-  data.set(saveKey, JSON.stringify({...clean, upgrades: {body: 9, wagon: 0, drills: 0, bore: 0, collector: 0}}));
+  // Version 16 added the four upgrades; 24 adds the collector, 25 the drill reach.
+  assert.deepEqual(readSave().upgrades, {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, reach: 0});
+  data.set(saveKey, JSON.stringify({...clean, upgrades: {body: 9, wagon: 0, drills: 0, bore: 0, collector: 0, reach: 0}}));
   assert.throws(() => readSave(), /읽을 수 없습니다/);
 });
 
@@ -80,4 +80,11 @@ test('the collector reaches 2.5 m and one metre further per level', async () => 
   assert.equal(collectorRange({upgrades: {collector: 5}}), 7.5);
   assert.deepEqual(upgradeCost({upgrades: {collector: 1}}, 'collector'), {copper_ore: 6, nickel_ore: 2, rock: 16});
   assert.equal(upgradeCost({upgrades: {collector: 5}}, 'collector'), null);
+});
+
+test('drill reach adds half a metre per level, up to three', async () => {
+  const { drillReach, upgradeCost } = await import('../next/upgrades.js');
+  assert.deepEqual([0, 1, 3].map(n => drillReach({upgrades: {reach: n}})), [0, 0.5, 1.5]);
+  assert.deepEqual(upgradeCost({upgrades: {reach: 0}}, 'reach'), {iron: 4, graphite: 1, rock: 8});
+  assert.equal(upgradeCost({upgrades: {reach: 3}}, 'reach'), null);
 });
