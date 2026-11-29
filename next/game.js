@@ -2,7 +2,7 @@ import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance } from './world.js';
-import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach } from './upgrades.js';
+import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach } from './upgrades.js';
 import { readSave, commit, saveKey, decomposeQueue, maxWear, fabricationMs, ceramicPerRepair, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
@@ -2308,6 +2308,8 @@ function frame(time) {
         focus: !!fittedAndWorking(save, 'lamp'),
         working,
         dt: drawDt,
+        viewReach: save?.front ? viewReach(save, !!fittedAndWorking(save, 'lamp')) : 15,
+        sideLamps: save?.front ? level(save, 'lamps') : 0,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age})),
         portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered) : 0,
         // Once a drill is mounted the camera stands back far enough for all drills.
