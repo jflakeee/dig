@@ -428,7 +428,14 @@ export function createView3d(canvas) {
   const debris = pool(new THREE.IcosahedronGeometry(0.2, 0), new THREE.MeshStandardMaterial({color: theme.debris, roughness: 0.9, flatShading: true}), 96);
   const crates = pool(new THREE.BoxGeometry(0.5, 0.3, 0.32), new THREE.MeshStandardMaterial({roughness: 0.7}), 64);
   const rings = pool(new THREE.TorusGeometry(0.22, 0.04, 6, 18), new THREE.MeshStandardMaterial({color: theme.items[0], metalness: 0.6, roughness: 0.3}), 64);
-  const pieces = pool(new THREE.BoxGeometry(0.12, 0.12, 0.12), new THREE.MeshStandardMaterial({roughness: 0.6, emissive: 0x221a10}), 256);
+  // Drops lying in the dark glow faintly in their own colour, so pieces left
+  // beyond the collector's reach can be found and fetched.
+  const dropMaterial = new THREE.MeshStandardMaterial({roughness: 0.5, flatShading: true});
+  dropMaterial.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n      totalEmissiveRadiance += diffuseColor.rgb * 0.55;');
+  };
+  const pieces = pool(new THREE.OctahedronGeometry(0.11, 0), dropMaterial, 256);
   const drones = pool(new THREE.OctahedronGeometry(0.12, 0), new THREE.MeshStandardMaterial({color: theme.drone, metalness: 0.7, roughness: 0.3, emissive: theme.signal, emissiveIntensity: 0}), 8);
   const hazard = new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 10), new THREE.MeshStandardMaterial({emissiveIntensity: 1.6}));
   const contactGlow = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({color: 0xffb46a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false}));
@@ -708,12 +715,15 @@ export function createView3d(canvas) {
     crates.instanceMatrix.needsUpdate = rings.instanceMatrix.needsUpdate = true;
     if (crates.instanceColor) crates.instanceColor.needsUpdate = true;
     let np = 0;
+    const reducedPieces = !!s.reduced;
     for (const {item} of world.ejected()) {
       if (np >= 256) break;
       const tint = item.mineral ? mineralTint(item.mineral) : [1.2, 1.1, 1.4];
-      matrix.compose(v3.set(...item.point), q.identity(), scale.setScalar(1));
+      // A slow turn catches the light; reduced motion keeps them still.
+      e.set(0, reducedPieces ? 0 : now * 1.2 + np, 0);
+      matrix.compose(v3.set(...item.point), q.setFromEuler(e), scale.setScalar(1));
       pieces.setMatrixAt(np, matrix);
-      pieces.setColorAt(np++, color.setRGB(0.55 * tint[0], 0.55 * tint[1], 0.55 * tint[2]));
+      pieces.setColorAt(np++, color.setRGB(0.6 * tint[0], 0.6 * tint[1], 0.6 * tint[2]));
     }
     pieces.count = np;
     pieces.instanceMatrix.needsUpdate = true;
