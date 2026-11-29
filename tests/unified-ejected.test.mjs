@@ -92,3 +92,16 @@ test('flung pieces fall, settle and wait out their cooldown', () => {
   assert.equal(world.takeEjected(item.point, item.speed).id, 'p');
   assert.equal(world.ejected().length, 0);
 });
+
+test('the collector draws in drops within its range and leaves those beyond', async () => {
+  const { createWorld } = await import('../next/world.js');
+  const world = createWorld(true, () => 0);
+  const [chunk] = world.snapshot().chunks;
+  const at = p => ({x: chunk.x, y: chunk.y, z: chunk.z, epoch: chunk.epoch ?? 0,
+    ejected: [{id: 'p' + p.join(), point: p, speed: [3, 0, 0], cooldown: 0, mineral: 'iron', variant: 'hematite'}]});
+  world.syncEjected([at([2, 0.5, 0.5]), at([6, 0.5, 0.5])]);
+  // Within 2.5 m it is taken even while drifting; 5.5 m out it stays.
+  assert.equal(world.takeEjected([0.5, 0.5, 0.5], [0, 0, 0], 2.5)?.point[0], 2);
+  assert.equal(world.takeEjected([0.5, 0.5, 0.5], [0, 0, 0], 2.5), null);
+  assert.equal(world.takeEjected([0.5, 0.5, 0.5], [0, 0, 0], 6.5)?.point[0], 6);
+});

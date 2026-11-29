@@ -5,9 +5,13 @@ export const upgrades = {
   wagon: {label: '화물칸 확장', max: 5, cost: {iron: 3, rock: 8}, effect: '화물칸 한 량 적재 +400'},
   drills: {label: '드릴 추가', max: 3, cost: {iron: 5, wolframite: 1, rock: 10}, effect: '드릴 +1개'},
   bore: {label: '드릴 확대', max: 3, cost: {iron: 3, graphite: 2, rock: 6}, effect: '드릴 크기 +35% · 드릴당 블록 +1'},
+  collector: {label: '흡입기 강화', max: 5, cost: {copper_ore: 3, nickel_ore: 1, rock: 8}, effect: '드롭 흡입 거리 +1 m'},
 };
 export const upgradeIds = Object.keys(upgrades);
 export const level = (s, id) => s?.upgrades?.[id] ?? 0;
+// How far the collector draws in drops, from the machine's centre (docs/dig-survivor-loop.md §1).
+export const baseCollectorRange = 2.5;
+export const collectorRange = s => baseCollectorRange + level(s, 'collector');
 // Cost of the next level, or null at the top.
 export function upgradeCost(s, id) {
   const next = level(s, id) + 1;

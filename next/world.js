@@ -331,10 +331,12 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
         if (!chunk.ejected.some(e => e.id === item.id)) chunk.ejected.push(structuredClone(item));
     }
   }
-  function takeEjected(pos, velocity = [0, 0, 0]) {
+  // With a collector range the collector draws in any settled drop within it;
+  // without one, only a piece passed slowly at close range is taken.
+  function takeEjected(pos, velocity = [0, 0, 0], range = null) {
     for (const {chunk, item} of ejected()) {
-      if (Math.hypot(...item.point.map((v, i) => v - pos[i])) > 1.3 || item.cooldown > 0) continue;
-      if (Math.hypot(...velocity.map((v, i) => v - item.speed[i])) > 3) continue;
+      if (Math.hypot(...item.point.map((v, i) => v - pos[i])) > (range ?? 1.3) || item.cooldown > 0) continue;
+      if (range === null && Math.hypot(...velocity.map((v, i) => v - item.speed[i])) > 3) continue;
       chunk.ejected.splice(chunk.ejected.indexOf(item), 1);
       return item;
     }
