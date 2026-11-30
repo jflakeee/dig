@@ -161,6 +161,18 @@ export function edgeRubble(around, reach) {
   return out;
 }
 
+// Whether a portal's square opening stands between the camera and the
+// machine, or within two metres of the camera.
+export function portalBlocks(portal, cam, center, radius) {
+  const {axis, point} = portal;
+  const a = cam[axis] - point[axis], b = center[axis] - point[axis];
+  const within = (p, slack) => [0, 1, 2].every(i => i === axis || Math.abs(p[i] - point[i]) <= radius + slack);
+  if (Math.abs(a) < 2 && within(cam, 0.5)) return true;
+  if (a * b >= 0) return false;
+  const t = a / (a - b);
+  return within(cam.map((v, i) => v + (center[i] - v) * t), 0);
+}
+
 // Degrees the view widens at full portal pull.
 export const pullFov = 8;
 // How strongly an entrance portal pulls at a distance: 1 at its mouth,
@@ -380,10 +392,11 @@ export function createView3d(canvas) {
 
   // Portals: a shader surface on the opening and a coloured glow.
   const portalMaterial = new THREE.ShaderMaterial({
-    uniforms: {time: {value: 0}, era: {value: 0}},
+    uniforms: {time: {value: 0}, era: {value: 0}, fade: {value: 1}},
     side: THREE.DoubleSide,
+    transparent: true,
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform float time; uniform float era; varying vec2 vUv;
+    fragmentShader: `uniform float time; uniform float era; uniform float fade; varying vec2 vUv;
       void main() {
         vec2 e = vUv * 1.64;
         float dist = pow(max(abs(e.x), abs(e.y)), 2.0);
@@ -391,7 +404,7 @@ export function createView3d(canvas) {
         float rim = exp(-8.0 * abs(dist - 2.48)) * 85.0;
         float value = (e.y > ridge ? 30.0 + e.y * 13.0 : 15.0 + 10.0 * sin(e.y * 15.0 + e.x * 3.0 + time)) + rim;
         vec3 tint = era < 0.5 ? vec3(0.75, 1.29, 1.36) : era < 1.5 ? vec3(1.42, 1.03, 0.73) : vec3(0.81, 1.1, 1.53);
-        gl_FragColor = vec4(pow(value * tint / 255.0, vec3(2.2)), 1.0);
+        gl_FragColor = vec4(pow(value * tint / 255.0, vec3(2.2)), fade);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -406,7 +419,12 @@ export function createView3d(canvas) {
     for (const [portal, mesh] of portalMeshes) if (!live.has(portal)) { scene.remove(mesh); portalMeshes.delete(portal); }
     for (const portal of list) {
       if (portalMeshes.has(portal)) continue;
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(portal.radius * 2, portal.radius * 2), portalMaterial);
+      // Each portal has its own fade but shares the clock and era.
+      const material = portalMaterial.clone();
+      material.uniforms.time = portalMaterial.uniforms.time;
+      material.uniforms.era = portalMaterial.uniforms.era;
+      material.uniforms.fade = {value: 1};
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(portal.radius * 2, portal.radius * 2), material);
       mesh.position.set(...portal.point);
       if (portal.axis === 0) mesh.rotation.y = Math.PI / 2;
       if (portal.axis === 1) mesh.rotation.x = Math.PI / 2;
@@ -420,7 +438,13 @@ export function createView3d(canvas) {
       const mesh = portalMeshes.get(p);
       mesh.visible = distance <= reach - 1;
       // Portals grow with the machine so it always fits through.
-      mesh.scale.setScalar(world.portalRadius ? world.portalRadius(p) / p.radius : 1);
+      const scale = world.portalRadius ? world.portalRadius(p) / p.radius : 1;
+      mesh.scale.setScalar(scale);
+      // A portal between the camera and the machine, or right in front of the
+      // camera, turns nearly clear so it never hides the view.
+      const fade = mesh.material.uniforms.fade;
+      fade.value += ((portalBlocks(p, camera.position.toArray(), center, p.radius * scale) ? 0.12 : 1) - fade.value) * 0.25;
+      mesh.material.depthWrite = fade.value > 0.98;
     }
     portalGlow.forEach((light, i) => {
       const p = near[i];
