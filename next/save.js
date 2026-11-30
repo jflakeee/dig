@@ -658,7 +658,8 @@ export async function commit(revision, operation, session) {
       throw Error('채굴 기록이 바뀌었습니다.');
     const ops = !cells ? [operation] : operation.type === 'strike'
       ? [{type: 'fire-device', device: operation.device}, ...cells.map(cell => ({type: 'strike', cell}))]
-      : cells.map(cell => ({type: operation.type, cell}));
+      // A stroke wears the drill once, however many cells it takes.
+      : cells.map((cell, i) => i ? {type: operation.type, cell, rest: true} : {type: operation.type, cell});
     let changed = false;
     for (const op of ops) {
       if (op.type === 'drill' && s.drillCondition === 0) break;
@@ -762,7 +763,7 @@ function step(s, operation, session) {
       }
       case 'drill':
         if (!s.front || s.drillCondition === 0) throw Error('드릴을 사용할 수 없습니다.');
-        if (Math.random() < 0.05) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
+        if (!operation.rest && Math.random() < 0.05) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
         break;
       case 'fire-device': {
         // The fitted, mounted device spends its energy and one point of durability.

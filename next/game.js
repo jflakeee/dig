@@ -1,7 +1,7 @@
 import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
-import { createWorld, forward, offset, portalRayDistance } from './world.js';
+import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth } from './upgrades.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge } from './save.js';
 import { massText } from './composition.js';
@@ -2043,9 +2043,10 @@ function chainReach() {
   return chainShots.map(c => ({from: c.from, to: c.to, side: c.side,
     reach: Math.min(1, (age - c.at) / chainOut) * (c.off === undefined ? 1 : Math.max(0, 1 - (age - c.off) / chainIn))}));
 }
+const blocking = blockingCells;
 function move(dt, speed = velocity) {
   const next = offset(pos, speed, dt);
-  if (world.blockers(next).length) {
+  if (blocking(world.blockers(next), pos, speed).length) {
     velocity = [0, 0, 0];
     return false;
   }
@@ -2354,7 +2355,7 @@ function tick(dt) {
   const reachProbe = extra ? offset(pos, d, 0.7 * bodyRadius(save) / baseRadius + extra) : null;
   const farther = reachProbe ? world.blockers(reachProbe, bodyRadius(save) * 0.8) : [];
   const byProbe = (a, b) => Math.hypot(...a.map((v, i) => v + 0.5 - probe[i])) - Math.hypot(...b.map((v, i) => v + 0.5 - probe[i]));
-  const near = ahead.length || !snagged ? ahead : world.blockers(snagged);
+  const near = ahead.length || !snagged ? ahead : blocking(world.blockers(snagged), pos, snagged.map((v, i) => v - pos[i]));
   // The drill layout adds side or rear blocks and sets the cut order; the
   // block that stops the machine always goes first.
   const layout = save.drillLayout ?? {dir: 'front', shape: 'line'};

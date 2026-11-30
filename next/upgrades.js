@@ -4,7 +4,7 @@ import { maxLamps } from './lamps.js';
 // (docs/dig-genre-mechanics.md §1) except the lamps, which stop once no
 // direction is left dark (next/lamps.js). All numbers are trial values.
 export const upgrades = {
-  body: {label: '기체 확장', max: Infinity, cost: {iron: 4, copper_ore: 2, rock: 10}, effect: '기체 반지름 +20% · 기체 적재 +600'},
+  body: {label: '기체 확장', max: Infinity, cost: {iron: 4, copper_ore: 2, rock: 10}, effect: '기체 반지름 +20% · 기체 적재 +600 · 한 번에 깎는 블록이 단면적만큼 늘어남'},
   wagon: {label: '화물칸 확장', max: Infinity, cost: {iron: 3, rock: 8}, effect: '화물칸 한 량 적재 +400'},
   drills: {label: '드릴 추가', max: Infinity, cost: {iron: 5, wolframite: 1, rock: 10}, effect: '드릴 +1개'},
   bore: {label: '드릴 확대', max: Infinity, cost: {iron: 3, graphite: 2, rock: 6}, effect: '드릴 크기 +35% · 드릴당 블록 +1'},
@@ -30,9 +30,12 @@ export const growth = s => 1 + 0.25 * Math.log2(1 + (s?.blocksMined ?? 0) / 500)
 export const bodyRadius = s => baseRadius * (1 + 0.2 * level(s, 'body')) * growth(s);
 export const drillCount = s => 1 + level(s, 'drills');
 export const drillSize = s => 1 + 0.35 * level(s, 'bore');
-// Blocks cut in one stroke: every drill takes one, plus one more per bore level.
-// Bigger, it swallows more at once.
-export const cellsPerStroke = s => Math.round(drillCount(s) * (1 + level(s, 'bore')) * growth(s));
+// Blocks cut in one stroke: every drill takes one, plus one more per bore level,
+// times the body's cross-section against the base body. A bigger body has a
+// wider tunnel to clear for each step forward (radius squared), so the cut
+// grows with it; otherwise an enlarged body crawls as if wedged in the rock.
+export const bodyScale = s => bodyRadius(s) / baseRadius;
+export const cellsPerStroke = s => Math.max(1, Math.round(drillCount(s) * (1 + level(s, 'bore')) * bodyScale(s) ** 2));
 // Cells drawn around the machine: 15, +3 for each lamp (the fitted work lamp
 // and each added one), at most 30 for the cost of drawing (docs/dig-genre-mechanics.md §1).
 export const viewReach = s => Math.min(30, 15 + 3 * level(s, 'lamps'));
