@@ -19,11 +19,16 @@ test('exits, other chunks and no portals do not pull; going through does', () =>
   assert.equal(portalPull([3, 0, 0], [], chunkOf, true), 1);
 });
 
-test('a portal between the camera and the machine, or just before the camera, blocks the view', async () => {
-  const { portalBlocks } = await import('../next/view3d.js');
-  const portal = {axis: 2, point: [0, 0, 5]};
-  assert.equal(portalBlocks(portal, [0, 0, 3], [0, 0, 7], 1.5), true);
-  assert.equal(portalBlocks(portal, [0, 0, 8], [0, 0, 11], 1.5), false);
-  assert.equal(portalBlocks(portal, [4, 0, 3], [4, 0, 7], 1.5), false);
-  assert.equal(portalBlocks(portal, [0.5, 0, 5.4], [0.5, 0, 9], 1.5), true);
+test('the camera stops in front of a portal behind the machine, from either side', async () => {
+  const { portalBehind } = await import('../next/view3d.js');
+  const portal = {axis: 2, point: [0, 0, 5], radius: 1.5};
+  const r = p => p.radius;
+  // Heading +z, camera pulls back toward -z: a portal 2 m behind stops it at 2.
+  assert.equal(portalBehind([portal], [0, 0, 7], [0, 0, 1], 6, r), 2);
+  // Ahead of the machine, or off to the side, or past the pull: no stop.
+  assert.equal(portalBehind([portal], [0, 0, 3], [0, 0, 1], 6, r), Infinity);
+  assert.equal(portalBehind([portal], [4, 0, 7], [0, 0, 1], 6, r), Infinity);
+  assert.equal(portalBehind([portal], [0, 0, 12], [0, 0, 1], 6, r), Infinity);
+  // Facing the other way through the same portal.
+  assert.equal(portalBehind([portal], [0, 0, 3], [0, 0, -1], 6, r), 2);
 });

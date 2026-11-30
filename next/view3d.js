@@ -161,16 +161,19 @@ export function edgeRubble(around, reach) {
   return out;
 }
 
-// Whether a portal's square opening stands between the camera and the
-// machine, or within two metres of the camera.
-export function portalBlocks(portal, cam, center, radius) {
-  const {axis, point} = portal;
-  const a = cam[axis] - point[axis], b = center[axis] - point[axis];
-  const within = (p, slack) => [0, 1, 2].every(i => i === axis || Math.abs(p[i] - point[i]) <= radius + slack);
-  if (Math.abs(a) < 2 && within(cam, 0.5)) return true;
-  if (a * b >= 0) return false;
-  const t = a / (a - b);
-  return within(cam.map((v, i) => v + (center[i] - v) * t), 0);
+// How far the camera can pull back from `center` (against heading `d`)
+// before meeting a portal's opening, from either side; Infinity when none.
+export function portalBehind(portals, center, d, limit, radiusOf) {
+  let best = Infinity;
+  for (const p of portals) {
+    const {axis, point} = p, step = -d[axis];
+    if (Math.abs(step) < 1e-6) continue;
+    const t = (point[axis] - center[axis]) / step;
+    if (t <= 0 || t > limit || t >= best) continue;
+    const r = radiusOf(p);
+    if ([0, 1, 2].every(i => i === axis || Math.abs(center[i] - d[i] * t - point[i]) <= r)) best = t;
+  }
+  return best;
 }
 
 // Degrees the view widens at full portal pull.
@@ -394,7 +397,6 @@ export function createView3d(canvas) {
   const portalMaterial = new THREE.ShaderMaterial({
     uniforms: {time: {value: 0}, era: {value: 0}, fade: {value: 1}},
     side: THREE.DoubleSide,
-    transparent: true,
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `uniform float time; uniform float era; uniform float fade; varying vec2 vUv;
       void main() {
@@ -440,11 +442,6 @@ export function createView3d(canvas) {
       // Portals grow with the machine so it always fits through.
       const scale = world.portalRadius ? world.portalRadius(p) / p.radius : 1;
       mesh.scale.setScalar(scale);
-      // A portal between the camera and the machine, or right in front of the
-      // camera, turns nearly clear so it never hides the view.
-      const fade = mesh.material.uniforms.fade;
-      fade.value += ((portalBlocks(p, camera.position.toArray(), center, p.radius * scale) ? 0.12 : 1) - fade.value) * 0.25;
-      mesh.material.depthWrite = fade.value > 0.98;
     }
     portalGlow.forEach((light, i) => {
       const p = near[i];
@@ -625,7 +622,11 @@ export function createView3d(canvas) {
     if (motion.world !== world) Object.assign(motion, {world, back: 0, outside: false});
     if (body && body.distance > 0) {
       const wall = world.trace(center, ...d.map(n => -n), body.distance + 0.2);
-      const target = Math.max(0, Math.min(body.distance, wall ? wall.t - 0.2 : body.distance));
+      // A portal behind the machine stops the camera like a wall: it comes in
+      // front of the portal instead of seeing the machine through it.
+      const portalStop = portalBehind(world.portals(), center, d, body.distance + 0.2, p => world.portalRadius ? world.portalRadius(p) : p.radius);
+      const stop = Math.min(wall ? wall.t : Infinity, portalStop);
+      const target = Math.max(0, Math.min(body.distance, Number.isFinite(stop) ? stop - 0.2 : body.distance));
       motion.back = target < motion.back ? damp(motion.back, target, 25, dt) : damp(motion.back, target, 4, dt);
       motion.outside = motion.outside ? motion.back > body.radius * 1.05 : motion.back > body.radius * 1.3;
     } else motion.outside = false;
