@@ -5,6 +5,7 @@
 // the laser, sparks, chains and the cockpit drill stay on a 2D overlay.
 // Called with the same state object as view.js; game logic is untouched.
 import { mountPose, recoil, flash, missilePoint, bombPoint } from './turret.js';
+import { lampDirections, lampAngle, lampWorld, maxLamps } from './lamps.js';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -277,11 +278,11 @@ export function createView3d(canvas) {
   workLamp.shadow.bias = -0.0015;
   workLamp.shadow.camera.near = 0.2;
   scene.add(workLamp, workLamp.target);
-  // Extra lamps (left, right, back), each lighting its side; no shadows, and
-  // always present so turning one on never recompiles a shader.
-  const sideLamps = [0, 1, 2].map(() => {
-    const lamp = new THREE.SpotLight(theme.lamp, 0, baseReach + 6, 0.85, 0.5, 1.4);
-    lamp.map = cookie;
+  // Extra lamps in the order the upgrade adds them (next/lamps.js), each
+  // lighting its direction; no shadows and no cookie (texture units are
+  // scarce), and always present so turning one on never recompiles a shader.
+  const sideLamps = lampDirections.map(() => {
+    const lamp = new THREE.SpotLight(theme.lamp, 0, baseReach + 6, lampAngle, 0.45, 1.4);
     scene.add(lamp, lamp.target);
     return lamp;
   });
@@ -763,12 +764,15 @@ export function createView3d(canvas) {
     workLamp.intensity = (light[0] * 0.25 + light[1] * 0.25 + light[2] * 0.5) * (focus ? 70 : 42);
     workLamp.angle = focus ? 0.5 : 0.75;
     workLamp.distance = focus ? reach + 14 : reach + 8;
-    // Side and back lamps, in the order the upgrade adds them.
-    const sides = [right.map(v => -v), right, d.map(v => -v)];
+    // Added lamps, in the order the upgrade adds them.
+    // Cones overlap near the hull, so each lamp dims as more are added
+    // (1/√n): the space stays dark beyond them instead of washing out.
+    const sides = lampWorld(maxLamps, right, up, d), lit = Math.min(maxLamps, s.sideLamps ?? 0);
+    const each = 26 / Math.sqrt(Math.max(1, lit));
     sideLamps.forEach((lamp, i) => {
       lamp.position.copy(workLamp.position);
       lamp.target.position.set(...center.map((n, k) => n + sides[i][k] * 4));
-      lamp.intensity = i < Math.min(3, s.sideLamps ?? 0) ? (light[0] * 0.5 + light[2] * 0.5) * 30 : 0;
+      lamp.intensity = i < lit ? (light[0] * 0.5 + light[2] * 0.5) * each : 0;
       lamp.distance = reach + 6;
     });
     beam.position.copy(workLamp.position);
