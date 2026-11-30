@@ -4,6 +4,7 @@
 // same fractured shapes the rays and the laser hit (rock-shapes.js). Dust,
 // the laser, sparks, chains and the cockpit drill stay on a 2D overlay.
 // Called with the same state object as view.js; game logic is untouched.
+import { mountPose, recoil, flash, missilePoint, bombPoint } from './turret.js';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -487,6 +488,79 @@ export function createView3d(canvas) {
   const brokenMaterial = new THREE.MeshStandardMaterial({color: 0x4a3b33, metalness: 0.5, roughness: 0.7});
   const drills = [];
   scene.add(hull, rim);
+  // Remote devices on the hull (next/turret.js): a laser turret or missile pod
+  // on top, a bomb hatch at the back. Built per kind on first sight, in
+  // hull-radius units. Each has a pivot that turns to the aim, an arm that
+  // unfolds while mounting, a barrel that recoils, and a glow that blinks
+  // while mounting, brightens while aiming and flashes on a shot.
+  const weaponMetal = new THREE.MeshStandardMaterial({color: 0x8a948f, metalness: 0.8, roughness: 0.32, emissive: 0x262a28});
+  const glowOf = colour => new THREE.MeshBasicMaterial({color: colour, transparent: true, toneMapped: false});
+  const additive = colour => new THREE.MeshBasicMaterial({color: colour, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false});
+  const turrets = {};
+  function makeTurret(kind) {
+    const root = new THREE.Group(), arm = new THREE.Group(), barrel = new THREE.Group(), tip = new THREE.Object3D();
+    const glow = glowOf(kind === 'time_bomb' ? 0xff7050 : kind === 'micro_missile' ? 0xffa860 : 0xffe08a);
+    const part = (geometry, material, at = [0, 0, 0], parent = barrel) => {
+      const m = new THREE.Mesh(geometry, material);
+      m.position.set(...at);
+      m.castShadow = true;
+      parent.add(m);
+      return m;
+    };
+    part(new THREE.CylinderGeometry(0.17, 0.2, 0.08, 14), weaponMetal, [0, 0.04, 0], root);
+    if (kind === 'mining_laser') {
+      part(new THREE.SphereGeometry(0.1, 12, 8), weaponMetal, [0, 0, 0], arm);
+      part(new THREE.CylinderGeometry(0.032, 0.042, 0.46, 10).rotateX(Math.PI / 2), weaponMetal, [0, 0, 0.23]);
+      part(new THREE.TorusGeometry(0.04, 0.012, 6, 14), glow, [0, 0, 0.46]);
+      tip.position.set(0, 0, 0.48);
+    } else if (kind === 'micro_missile') {
+      part(new THREE.BoxGeometry(0.26, 0.16, 0.3), weaponMetal, [0, 0, 0.08]);
+      for (const [x, y] of [[-0.06, -0.035], [0.06, -0.035], [-0.06, 0.035], [0.06, 0.035]])
+        part(new THREE.CircleGeometry(0.03, 10), glow, [x, y, 0.231]);
+      tip.position.set(0, 0, 0.26);
+    } else {
+      part(new THREE.BoxGeometry(0.28, 0.12, 0.22), weaponMetal, [0, 0, 0]);
+      part(new THREE.PlaneGeometry(0.18, 0.12).rotateY(Math.PI), glow, [0, 0, -0.111]);
+      tip.position.set(0, 0, -0.14);
+    }
+    barrel.add(tip);
+    arm.add(barrel);
+    arm.position.y = 0.1;
+    root.add(arm);
+    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), additive(0xfff0c0));
+    tip.add(muzzle);
+    root.visible = false;
+    scene.add(root);
+    return {root, arm, barrel, tip, glow, muzzle, kind};
+  }
+  const beam3d = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5), additive(0xffe08a));
+  const beamCore = new THREE.Mesh(beam3d.geometry, additive(0xffffff));
+  const missiles = [0, 1, 2].map(() => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.22, 8).rotateX(Math.PI / 2), weaponMetal);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), additive(0xffa050));
+    flame.position.z = -0.13;
+    flame.material.opacity = 0.9;
+    g.add(body, flame);
+    g.visible = false;
+    scene.add(g);
+    return g;
+  });
+  const bombMeshes = [0, 1, 2, 3].map(() => {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), weaponMetal));
+    const light = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), glowOf(0xff5040));
+    light.position.y = 0.11;
+    g.add(light);
+    g.visible = false;
+    scene.add(g);
+    return g;
+  });
+  scene.add(beam3d, beamCore);
+  const missileFrom = new Map();
+  const muzzleAt = {weapon: null, dropper: null};
+  const aimDummy = new THREE.Object3D();
   const pool = (geometry, material, size) => {
     const mesh = new THREE.InstancedMesh(geometry, material, size);
     mesh.count = 0;
@@ -797,6 +871,7 @@ export function createView3d(canvas) {
       m.scale.setScalar(body.size);
       m.material = s.mounted ? drillMaterial : brokenMaterial;
     });
+    showWeapons(s, center, d, up, right, outside, dt, now);
 
     // Hazard, debris, warehouse goods, flung pieces and drones.
     const hz = world.hazard;
@@ -877,7 +952,7 @@ export function createView3d(canvas) {
     const t0 = performance.now();
     if (tiers[quality.tier].bloom) composer.render(dt);
     else renderer.render(scene, camera);
-    drawOverlay(s, now, pos, outside, d, chains);
+    drawOverlay(s, now, pos, outside, d, chains, up);
     if (perf) {
       perf.render += performance.now() - t0;
       perf.frames++;
@@ -893,6 +968,93 @@ export function createView3d(canvas) {
     }
   };
 
+  // Remote devices: mounting, turning to the aim, recoil and flash; the laser
+  // beam, missiles in flight and dropped bombs.
+  function showWeapons(s, center, d, up, right, outside, dt, now) {
+    const fitted = new Map((s.weapons ?? []).map(wp => [wp.kind, wp]));
+    muzzleAt.weapon = muzzleAt.dropper = null;
+    const radius = s.body?.radius ?? 0;
+    for (const kind of ['mining_laser', 'micro_missile', 'time_bomb']) {
+      const wp = fitted.get(kind);
+      if (wp && !turrets[kind]) turrets[kind] = makeTurret(kind);
+      const t = turrets[kind];
+      if (!t) continue;
+      t.root.visible = !!wp && outside && radius > 0;
+      if (!t.root.visible) continue;
+      const pose = mountPose(wp.mount);
+      const back = kind === 'time_bomb';
+      // Weapons on the upper right shoulder, where the camera behind sees them;
+      // the hatch low on the back left. It rises out of the hull while mounting.
+      const out = (back ? [d, up, right].map((v, k) => v.map(n => n * [-0.75, -0.45, -0.45][k]))
+        : [up, right, d].map((v, k) => v.map(n => n * [0.72, 0.62, -0.3][k]))).reduce((a, b) => a.map((n, i) => n + b[i]));
+      const len = Math.hypot(...out), dir = out.map(n => n / len);
+      const sink = (1 - pose.rise) * 0.5;
+      t.root.position.set(...center.map((n, i) => n + dir[i] * radius * (0.95 - sink)));
+      t.root.scale.setScalar(radius * 1.5 * (0.4 + 0.6 * pose.rise));
+      // Weapons turn to the aim, or face ahead; the hatch faces back. Mounting spins it in.
+      const target = wp.target ?? center.map((n, i) => n + d[i] * 10);
+      aimDummy.position.copy(t.root.position);
+      aimDummy.up.set(...up);
+      aimDummy.lookAt(...(back ? center.map((n, i) => n - d[i] * 10) : target));
+      if (!pose.ready && !s.reduced) aimDummy.rotateY((1 - pose.rise) * Math.PI * 1.5);
+      if (back) aimDummy.rotateY(Math.PI);
+      t.root.quaternion.slerp(aimDummy.quaternion, 1 - Math.exp(-(pose.ready ? 10 : 30) * dt));
+      t.arm.rotation.x = back ? 0 : -(1 - pose.unfold) * Math.PI / 2;
+      const kick = s.reduced ? 0 : recoil(wp.since);
+      t.barrel.position.z = -(back ? -0.03 : 0.08) * kick;
+      // Glow: blinking while mounting, dark when broken, rising with the aim.
+      t.glow.opacity = wp.broken ? 0.12 : !pose.ready ? (pose.blink ? 1 : 0.25) : 0.55 + 0.45 * (wp.aim ?? 0);
+      const fl = flash(wp.since);
+      t.muzzle.material.opacity = fl;
+      t.muzzle.scale.setScalar(0.6 + 1.6 * fl);
+      t.root.updateMatrixWorld();
+      const at = new THREE.Vector3();
+      t.tip.getWorldPosition(at);
+      muzzleAt[back ? 'dropper' : 'weapon'] = [at.x, at.y, at.z];
+    }
+    // The laser's beam, from the muzzle when seen from outside.
+    const hit = (s.strikes ?? []).find(st => st.kind === 'mining_laser');
+    const life = hit ? Math.max(0, Math.min(1, (s.age - hit.start) / Math.max(0.01, hit.until - hit.start))) : 1;
+    const from = hit && (outside && muzzleAt.weapon ? muzzleAt.weapon : hit.from);
+    beam3d.visible = beamCore.visible = !!hit && outside;
+    if (beam3d.visible) {
+      const length = Math.hypot(...hit.to.map((v, i) => v - from[i]));
+      for (const [mesh, width, peak] of [[beam3d, 0.05, 0.8], [beamCore, 0.016, 1]]) {
+        mesh.position.set(...from);
+        mesh.lookAt(...hit.to);
+        mesh.scale.set(width * (1 - 0.5 * life), width * (1 - 0.5 * life), length);
+        mesh.material.opacity = peak * (1 - life);
+      }
+    }
+    // Missiles fly an arc from the pod (or the machine) to their target.
+    const alive = new Set();
+    missiles.forEach((m, i) => {
+      const f = s.flights?.[i];
+      m.visible = !!f;
+      if (!f) return;
+      alive.add(f.id);
+      if (!missileFrom.has(f.id)) missileFrom.set(f.id, (outside && muzzleAt.weapon) || center.slice());
+      const start = missileFrom.get(f.id), lift = 0.25 * Math.hypot(...f.to.map((v, k) => v - start[k]));
+      const p = missilePoint(start, f.to, f.t, up, lift), ahead = missilePoint(start, f.to, f.t + 0.05, up, lift);
+      m.position.set(...p);
+      m.lookAt(...ahead);
+      m.scale.setScalar(Math.max(1, radius * 1.6));
+      m.children[1].scale.setScalar(s.reduced ? 1 : 0.8 + 0.4 * Math.sin(now * 60));
+    });
+    for (const id of missileFrom.keys()) if (!alive.has(id)) missileFrom.delete(id);
+    // Bombs fall from the hatch and blink faster as the fuse runs out.
+    bombMeshes.forEach((g, i) => {
+      const b = s.bombs?.[i];
+      g.visible = !!b;
+      if (!b) return;
+      const hatch = muzzleAt.dropper ?? b.point;
+      g.position.set(...bombPoint(hatch, b.point, b.since ?? Infinity));
+      g.scale.setScalar(Math.max(0.6, s.body?.size ?? 1));
+      const blink = s.reduced ? 0.6 : 0.5 + 0.5 * Math.sin(now * (6 + 10 / Math.max(0.3, b.left)));
+      g.children[1].material.opacity = 0.3 + 0.7 * blink;
+    });
+  }
+
   // The 2D layer: laser and sparks, fracture grit, chains and the cockpit drill.
   function project(point) {
     v3.set(...point).project(camera);
@@ -907,7 +1069,7 @@ export function createView3d(canvas) {
     ctx.lineWidth = width;
     ctx.stroke();
   }
-  function drawOverlay(s, now, pos, outside, d, chains) {
+  function drawOverlay(s, now, pos, outside, d, chains, up) {
     const {contact, light, working, anchors} = s;
     ctx.clearRect(0, 0, w, h);
     // The pull also tints the edges of the view in the portal's colour.
@@ -928,13 +1090,26 @@ export function createView3d(canvas) {
       const to = project(st.to);
       if (!to) continue;
       const from = project(st.from) ?? [w / 2, h * 0.82];
-      if (st.kind === 'mining_laser') line(from[0], from[1], to[0], to[1], '#ffe08a', 3 * scale);
+      if (st.kind === 'mining_laser') { if (!outside) line(from[0], from[1], to[0], to[1], '#ffe08a', 3 * scale); }
       else {
-        if (st.kind === 'micro_missile') line(from[0], from[1], to[0], to[1], 'rgba(255,190,120,0.55)', 1.5 * scale);
         ctx.beginPath();
         ctx.arc(to[0], to[1], (st.kind === 'time_bomb' ? 46 : 30) * scale, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255,170,90,0.35)';
         ctx.fill();
+      }
+    }
+    // A fading smoke trail behind each missile.
+    for (const f of s.flights ?? []) {
+      const start = missileFrom.get(f.id);
+      if (!start) continue;
+      const lift = 0.25 * Math.hypot(...f.to.map((v, k) => v - start[k]));
+      let prev = null;
+      for (let k = 0; k <= 6; k++) {
+        const t = f.t - 0.3 * (1 - k / 6);
+        if (t < 0) continue;
+        const at = project(missilePoint(start, f.to, t, up, lift));
+        if (at && prev) line(prev[0], prev[1], at[0], at[1], 'rgba(220,200,180,' + (0.08 + 0.4 * k / 6).toFixed(2) + ')', (1 + 2 * k / 6) * scale);
+        prev = at;
       }
     }
     for (const b of s.bombs ?? []) {
