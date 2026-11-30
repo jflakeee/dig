@@ -478,11 +478,31 @@ const mineralChips = cost => Object.entries(cost).map(([id, n]) => ({label: mine
 const elementChips = cost => Object.entries(cost).map(([e, g]) => ({label: e, have: save.elements[e] ?? 0, need: g, unit: ' g'}));
 const energyChip = need => ({label: '에너지', have: save.energy, need});
 const missing = chips => chips.filter(c => c.need !== undefined && c.have < c.need).map(c => c.label);
+// Ready items first: what can be made or studied now sits at the top, then
+// the rest, then what is done, each in catalog order. The order is taken
+// when the menu, a tab or a section opens and then held, so a row never
+// moves under a finger while it is being read.
+let orderEpoch = 0;
+const heldOrders = new Map();
+function readyFirst(list, keys, rank) {
+  const held = heldOrders.get(list);
+  if (held?.epoch === orderEpoch && held.keys.length === keys.length && keys.every(k => held.keys.includes(k))) return held.keys;
+  const sorted = keys.map((k, i) => [k, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([k]) => k);
+  heldOrders.set(list, {epoch: orderEpoch, keys: sorted});
+  return sorted;
+}
+function topicRank(id) {
+  const t = topics[id];
+  if (studied(save, id)) return 2;
+  const ready = !save.topics.job && (!t.needs || studied(save, t.needs)) && save.energy >= t.energy &&
+    Object.entries(t.elements).every(([e, g]) => (save.elements[e] ?? 0) >= g);
+  return ready ? 0 : 1;
+}
 function showTopics() {
   const job = save.topics.job;
   el('topic-status').textContent = job ? '· ' + topics[job.id].label + ' 남은 ' + Math.max(0, Math.ceil(job.endsAt - save.marketTime)) + '초'
     : '· ' + save.topics.done.length + ' / ' + topicIds.length;
-  syncRows(el('topic-list'), topicIds.map(key => ({key})), () => {
+  syncRows(el('topic-list'), readyFirst('topics', topicIds, topicRank).map(key => ({key})), () => {
     const act = document.createElement('button');
     const li = costRow(act);
     act.onclick = () => {
@@ -550,7 +570,12 @@ function showAutomation() {
   el('automation-status').textContent = job ? '· ' + automations[job.id].label + ' 남은 ' +
     Math.max(0, Math.ceil(job.endsAt - save.marketTime)) + '초' : '· ' + auto.unlocked.length + ' / ' + automationIds.length;
   const free = save.credits - reservedCredits(save);
-  syncRows(el('automation-list'), automationIds.map(key => ({key})), () => {
+  const automationRank = id => {
+    const a = automations[id];
+    if (auto.unlocked.includes(id)) return 1;
+    return !job && free >= a.credits && powered('automate') && Object.entries(a.elements).every(([e, g]) => (save.elements[e] ?? 0) >= g) ? 0 : 2;
+  };
+  syncRows(el('automation-list'), readyFirst('automation', automationIds, automationRank).map(key => ({key})), () => {
     const act = document.createElement('button');
     const li = costRow(act);
     act.onclick = () => {
@@ -1015,9 +1040,9 @@ function showCraft() {
   const box = el('workshop');
   box.hidden = !save?.front;
   if (!panel || box.hidden) return;
-  // Catalog order, never re-sorted by what is craftable: a row must not move
-  // under a finger when materials arrive. The summary counts what is ready.
-  const recipes = Object.entries(craftRecipes).map(([kind, cost]) => ({kind, cost, ok: affords(save, cost)}));
+  // Craftable recipes first, in the order held since the section opened.
+  const byKind = Object.fromEntries(Object.entries(craftRecipes).map(([kind, cost]) => [kind, {kind, cost, ok: affords(save, cost)}]));
+  const recipes = readyFirst('craft', Object.keys(byKind), kind => byKind[kind].ok ? 0 : 1).map(kind => byKind[kind]);
   const ready = recipes.filter(r => r.ok).length;
   el('craft-summary').textContent = '· 제작 가능 ' + ready + ' / ' + recipes.length;
   syncRows(el('craft-list'), recipes.map(r => ({key: r.kind, ok: r.ok, cost: r.cost})), () => {
@@ -1066,7 +1091,8 @@ function showLayout() {
 }
 // Upgrade rows in fixed order, updated in place.
 function showUpgrades() {
-  syncRows(el('upgrade-list'), upgradeIds.map(key => ({key})), () => {
+  const upgradeRank = id => { const cost = upgradeCost(save, id); return !cost ? 2 : affords(save, cost) ? 0 : 1; };
+  syncRows(el('upgrade-list'), readyFirst('upgrades', upgradeIds, upgradeRank).map(key => ({key})), () => {
     const make = document.createElement('button');
     const li = costRow(make);
     make.onclick = () => {
@@ -1287,6 +1313,7 @@ function updateBadges() {
   for (const card of el('hub').children) card.classList.toggle('new', fresh.has(card.row?.key));
 }
 function openSection(id) {
+  orderEpoch++;
   markSeen(id);
   rememberScroll();
   el('panel').dataset.section = id;
@@ -1733,6 +1760,7 @@ function closingSummary() {
 }
 function openMenu() {
   if (panel) return;
+  orderEpoch++;
   panel = true;
   openedWith = save?.front ? tally() : null;
   for (const n of behindMenu()) n.inert = true;
@@ -1854,6 +1882,7 @@ el('tabs').addEventListener('keydown', e => {
   b.click();
 });
 for (const b of el('tabs').children) b.onclick = () => {
+  orderEpoch++;
   rememberScroll();
   chooseTab(b.dataset.tab);
   el('panel').dataset.section = '';
