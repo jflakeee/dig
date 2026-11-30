@@ -37,6 +37,8 @@ import { createView3d, portalPull, exposedCells } from './view3d.js';
 import { devices, pickTarget, laserCells, blastCells } from './devices.js';
 import { layoutDirs, layoutShapes, layoutProbes, orderCells } from './layout.js';
 import { looseLumps } from './crumble.js';
+import { sizeOptions, bigBlock, expandCut } from './blocks.js';
+const blockOptions = () => sizeOptions(bodyRadius(save) / baseRadius);
 const el = (id) => document.getElementById(id);
 // The three.js renderer by default; the Canvas 2D ray tracer with ?renderer=2d
 // or when WebGL is unavailable.
@@ -2159,7 +2161,7 @@ function flushCrumble() {
   write({type: 'crumble', cells}, () => message('덩어리 붕괴 · ' + cells.length + '칸'));
 }
 function strike(kind, cells, from, to) {
-  const cut = cells.filter(cell => world.dig(...cell));
+  const cut = expandCut(world.solid, world.seed, cells, blockOptions()).filter(cell => world.dig(...cell));
   if (!cut.length) return;
   crumbleAround(cut);
   strikes.push({kind, from, to, until: age + (kind === 'mining_laser' ? 0.25 : 0.45)});
@@ -2309,10 +2311,13 @@ function tick(dt) {
       targetTag = tag;
     }
     timer += dt;
-    if (timer >= drillInterval(save)) {
+    // A large block takes as many times longer as it is cells across.
+    const size = bigBlock(world.solid, world.seed, target, blockOptions())?.k ?? 1;
+    if (timer >= drillInterval(save) * size) {
       timer = 0;
-      // Every drill, and every bore level, cuts one more of the nearest blocks.
-      const cut = blocks.slice(0, cellsPerStroke(save)).filter(cell => world.dig(...cell));
+      // Every drill, and every bore level, cuts one more of the nearest blocks;
+      // a cell of a large block takes the whole block.
+      const cut = expandCut(world.solid, world.seed, blocks.slice(0, cellsPerStroke(save)), blockOptions()).filter(cell => world.dig(...cell));
       if (!cut.length) return;
       crumbleAround(cut);
       lastCut = age;
@@ -2331,7 +2336,7 @@ function tick(dt) {
   reachTimer += dt;
   if (farther.length && save.drillCondition !== 0 && !busy && reachTimer >= drillInterval(save)) {
     reachTimer = 0;
-    const cut = farther.sort(byProbe).slice(0, cellsPerStroke(save)).filter(cell => world.dig(...cell));
+    const cut = expandCut(world.solid, world.seed, farther.sort(byProbe).slice(0, cellsPerStroke(save)), blockOptions()).filter(cell => world.dig(...cell));
     if (cut.length) {
       crumbleAround(cut);
       lastCut = age;
@@ -2405,6 +2410,7 @@ function frame(time) {
         focus: !!fittedAndWorking(save, 'lamp'),
         working,
         dt: drawDt,
+        blockOptions: save?.front ? blockOptions() : [1],
         viewReach: save?.front ? viewReach(save, !!fittedAndWorking(save, 'lamp')) : 15,
         sideLamps: save?.front ? level(save, 'lamps') : 0,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age})),

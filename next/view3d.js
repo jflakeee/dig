@@ -15,6 +15,7 @@ import { identify } from './chunk-terrain.js';
 import { stoneCount, stoneVariant, stonePlanes } from './rock-shapes.js';
 import { mineralTint } from './minerals.js';
 import { forward } from './world.js';
+import { blockSize, groupOf } from './blocks.js';
 import { createDust } from './dust.js';
 
 // Cells drawn around the camera (about 7.5 m); lamps widen it, up to maxReach.
@@ -321,12 +322,29 @@ export function createView3d(canvas) {
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   }
-  function rebuild(world, around, minerals) {
+  function rebuild(world, around, minerals, options = [1]) {
     terrain.begin();
     const cells = exposedCells(world, around, reach);
+    // Large blocks are drawn once, as one stone k times the size, in the
+    // colour of their anchor cell; their other cells are skipped.
+    // Each group is judged once per rebuild: whole (drawn big, once) or not.
+    const groups = new Map();
+    const big = (x, y, z) => {
+      const k = blockSize(world.seed, [x, y, z], options);
+      if (k <= 1) return null;
+      const key = k + ':' + [x, y, z].map(v => Math.floor(v / k) * k).join();
+      if (groups.has(key)) return groups.get(key) && {done: true};
+      const cells = groupOf([x, y, z], k), whole = cells.every(c => world.solid(...c));
+      groups.set(key, whole);
+      return whole ? {k, cells} : null;
+    };
     for (let i = 0; i < cells.length; i += 3) {
-      const x = cells[i], y = cells[i + 1], z = cells[i + 2];
-      matrix.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
+      let x = cells[i], y = cells[i + 1], z = cells[i + 2];
+      const block = big(x, y, z);
+      if (block?.done) continue;
+      const k = block?.k ?? 1;
+      if (block) [x, y, z] = block.cells[0];
+      matrix.makeScale(k, k, k).setPosition(x + k / 2, y + k / 2, z + k / 2);
       // Exposed faces show the block's base mineral once a drill is mounted.
       const found = minerals ? world.mineralAt(x, y, z) : null;
       const tint = found ? mineralTint(found.base) : [1, 1, 1];
@@ -605,11 +623,13 @@ export function createView3d(canvas) {
       scene.fog.density = baseFog * baseReach / reach;
       built.cell = '';
     }
+    const optionKey = (s.blockOptions ?? [1]).join();
+    if (built.options !== optionKey) { built.options = optionKey; built.cell = ''; }
     if ((built.world !== world || built.version !== world.version || built.cell !== cell || built.minerals !== minerals) && now - built.at >= rebuildGap) {
       const t0 = performance.now();
-      rebuild(world, pos, minerals);
+      rebuild(world, pos, minerals, s.blockOptions);
       if (perf) { perf.rebuild = Math.max(perf.rebuild, performance.now() - t0); perf.rebuilds++; }
-      built = {version: world.version, cell, at: now, world, minerals};
+      built = {version: world.version, cell, at: now, world, minerals, options: optionKey};
     }
 
     // The lamp rides on the machine and follows the view; a focusing lamp narrows it and reaches further.
