@@ -24,10 +24,6 @@ export const alienNotes = {
 // [id, name, category, sensitive: [alert, button, seconds, drill damage] | null, variants]
 // Variants: [variant id, label, share, element units | null].
 export const finds = [
-  ['drill_head', '교체형 드릴 헤드', 'equipment'], ['aux_drill', '보조 드릴 모듈', 'equipment'],
-  ['focus_lamp', '집광 작업등', 'equipment'], ['chain_winder', '체인 권취기', 'equipment'],
-  ['gravity_array', '중력 센서 배열', 'equipment'], ['cargo_coupler', '화물 연결기', 'equipment'],
-  ['buffer_gripper', '드론 완충 그리퍼', 'equipment'], ['seal_cartridge', '밀봉 카트리지 모듈', 'equipment'],
   ['layered_foil', '겹무늬 합금박', 'unknown'], ['afterglow_fiber', '잔광 섬유 다발', 'unknown'],
   ['sealing_ceramic', '균열 봉합 세라믹', 'unknown'], ['echo_crystal', '역음향 결정', 'unknown'],
   ['tilt_glass', '편중력 유리편', 'unknown'],

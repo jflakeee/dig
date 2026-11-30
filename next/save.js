@@ -6,13 +6,13 @@ import { blockDiscovery, capsuleElement, specimenById, specimenUnits, specimenPi
 import { findById, findPiece } from './finds.js';
 import { decompose, decompositionFee } from './composition.js';
 import { marketCycle, sellQuote, marketStock, auctionEstimate, auctionOutcome, auctionSeconds, lotById, lotsFor, minimumBid, cycleSeconds as cycleSecondsOf } from './trade.js';
-import { slotOf, captureBonus, mountSeconds, working } from './equipment.js';
+import { slotOf, mountSeconds, working } from './equipment.js';
 import { devices } from './devices.js';
 import { freshLayout, validLayout } from './layout.js';
 import { studies, fragments } from './research.js';
 import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById } from './endings.js';
-import { trainLength, capacity, load, canCouple, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance } from './train.js';
+import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance } from './train.js';
 import { craftRecipes, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange } from './upgrades.js';
 import { automations, fresh as freshAutomation, validAutomation } from './automation.js';
@@ -26,9 +26,13 @@ export { ceramicRocks };
 import { parts, partsOf, partPiece, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, validParts, partCount, takeParts } from './parts.js';
 export const rocksPerCeramic = 3;
 export const ceramicPerRepair = 1;
+// A drill whose maximum has worn to 0 is rebuilt to 100% by repair, at this price.
+export const rebuildCeramic = 3;
+export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 27;
+export const saveVersion = 28;
+const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
 export const migrations = {
@@ -80,6 +84,16 @@ export const migrations = {
   24: s => ({...s, upgrades: {...s.upgrades, reach: 0}}),
   25: s => ({...s, upgrades: {...s.upgrades, lamps: 0}}),
   26: s => ({...s, drillLayout: freshLayout()}),
+  // Equipment that was not fitted straight onto the machine left the game:
+  // its pieces, logs and keep marks go, and open bids are released.
+  27: s => {
+    const gone = p => removedKinds.includes(p?.kind);
+    return {...s, finds: s.finds.filter(p => !gone(p)), specimens: s.specimens.filter(p => !gone(p)),
+      auctions: (s.auctions ?? []).filter(a => !gone(a.piece)), bids: [],
+      equipment: Object.fromEntries(Object.entries(s.equipment ?? {}).filter(([, p]) => !gone(p))),
+      findLog: s.findLog.filter(k => !removedKinds.includes(k)),
+      keep: (s.keep ?? []).filter(k => !removedKinds.some(r => k.endsWith(':' + r)))};
+  },
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
 // A lot closes once the market clock passes the end of its cycle: a bid at or
@@ -707,11 +721,11 @@ function step(s, operation, session) {
         break;
       case 'repair':
         // Each repair wears the drill's maximum down by 0-3%; it mends only to the new maximum.
-        if (s.front && s.drillMax <= 0) throw Error('드릴 수명이 다했습니다 · 새 드릴 헤드로 교체해 주세요.');
-        if (!s.front || (s.drillCondition ?? 100) >= s.drillMax || (s.ceramic ?? 0) < ceramicPerRepair)
+        // A drill worn to the end is rebuilt whole for rebuildCeramic.
+        if (!s.front || (s.drillCondition ?? 100) >= s.drillMax && s.drillMax > 0 || (s.ceramic ?? 0) < repairCost(s))
           throw Error('수리 조건을 다시 확인해 주세요.');
-        s.ceramic -= ceramicPerRepair;
-        s.drillMax = Math.max(0, s.drillMax - repairWear(s));
+        s.ceramic -= repairCost(s);
+        s.drillMax = s.drillMax <= 0 ? 100 : Math.max(0, s.drillMax - repairWear(s));
         s.drillCondition = s.drillMax;
         break;
       case 'craft-equipment': {
@@ -743,8 +757,6 @@ function step(s, operation, session) {
       case 'drill':
         if (!s.front || s.drillCondition === 0) throw Error('드릴을 사용할 수 없습니다.');
         if (Math.random() < 0.05) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
-        // A working auxiliary drill shares the strokes and wears by the same rule.
-        if (s.equipment.aux?.durability > 0 && Math.random() < 0.05) s.equipment.aux.durability = Math.max(0, s.equipment.aux.durability - 2);
         break;
       case 'fire-device': {
         // The fitted, mounted device spends its energy and one point of durability.
@@ -826,20 +838,9 @@ function step(s, operation, session) {
       case 'unequip': {
         const piece = s.equipment[operation?.slot];
         if (!piece) throw Error('장착된 장비가 없습니다.');
-        if (operation.slot === 'coupler' && s.wagons.length) throw Error('화물칸을 먼저 분리해 주세요.');
         delete s.equipment[operation.slot];
         delete piece.readyAt;
         s.finds.push(piece);
-        break;
-      }
-      case 'equip-head': {
-        const at = s.finds.findIndex(p => p.id === operation?.id && p.kind === 'drill_head');
-        if (!s.front || at < 0 || s.finds[at].durability <= (s.drillCondition ?? 100))
-          throw Error('교체할 드릴 헤드가 없습니다.');
-        // The worn cutting head is discarded and the found one takes its place, with its own maximum.
-        const head = s.finds.splice(at, 1)[0];
-        s.drillCondition = head.durability;
-        s.drillMax = head.maxDurability ?? 100;
         break;
       }
       case 'capture': {
@@ -912,15 +913,14 @@ function step(s, operation, session) {
         if (s.credits - reservedCredits(s) < offer.price) throw Error('크레딧이 부족합니다.');
         s.credits -= offer.price;
         // Paying well over the base value is an urgent purchase.
-        const thing = offer.mineral ? {mineral: offer.mineral} : offer.item === 'ceramic' ? {ceramic: true} : {kind: offer.item, durability: offer.durability};
+        const thing = offer.mineral ? {mineral: offer.mineral} : {ceramic: true};
         if (offer.price >= urgentRatio * valueOf(thing).base) s.insight.urgentBuy = true;
         s.insight.trades++;
         if (offer.mineral) {
           if (load(s) >= capacity(s)) throw Error('화물칸이 가득 찼습니다.');
           grant(s, offer.mineral, defaultVariant(offer.mineral));
           if (!s.mineralLog.includes(offer.mineral)) s.mineralLog.push(offer.mineral);
-        } else if (offer.item === 'ceramic') s.ceramic = (s.ceramic ?? 0) + 1;
-        else s.finds.push({id: 'buy:' + s.purchaseCount, kind: 'drill_head', variant: 'standard', durability: offer.durability});
+        } else s.ceramic = (s.ceramic ?? 0) + 1;
         s.purchaseCount++;
         break;
       }
@@ -1101,13 +1101,13 @@ function step(s, operation, session) {
         break;
       }
       case 'add-wagon': {
-        // A wagon is built from iron ore and rock and needs a working coupler.
+        // A wagon is built from iron ore and rock.
         // Going past 16 m must be confirmed: the tail can be lost with a collapsing chunk.
-        // A nearly full hold grows the train on its own like a snake: no coupler
-        // and no confirmation, only the materials (docs/dig-genre-mechanics.md §2).
+        // A nearly full hold grows the train on its own like a snake: no
+        // confirmation, only the materials (docs/dig-genre-mechanics.md §2).
         const snake = operation?.snake === true;
         if (snake && (!s.front || load(s) < capacity(s) * 0.9)) throw Error('화물칸이 아직 차지 않았습니다.');
-        if (!snake && (!s.front || !canCouple(s))) throw Error('화물 연결기를 장착해야 화물칸을 연결할 수 있습니다.');
+        if (!s.front) throw Error('화물칸을 연결할 수 없습니다.');
         if ((s.minerals.iron ?? 0) < wagonCost.iron || s.rocks < wagonCost.rock) throw Error('화물칸 재료가 부족합니다.');
         if (!snake && trainLength({wagons: [...s.wagons, '']}) > safeLength && !operation.confirm) throw Error('열차가 16m를 넘습니다. 확인 후 다시 연결해 주세요.');
         spendMineral(s, 'iron', wagonCost.iron);
@@ -1210,14 +1210,14 @@ function step(s, operation, session) {
       s.capsuleMisses = s.elementLog.includes(element) ? s.capsuleMisses + 1 : 0;
       // An unstable capsule waits in the capture queue; once secured it keeps its form.
       const piece = d.form ? {id: found.id, kind: 'capsule', element, form: d.form} : {id: found.id, kind: 'capsule', element};
-      if (d.form) s.captures.push({...piece, seconds: capsuleForms[d.form].seconds + captureBonus(s, piece), expiresAt: null});
+      if (d.form) s.captures.push({...piece, seconds: capsuleForms[d.form].seconds, expiresAt: null});
       else if (far) eject(session, found.where, piece.id, {piece}, false);
       else if (load(s) >= capacity(s)) eject(session, found.where, piece.id, {piece});
       else addSpecimen(s, piece);
     } else if (d) {
       const piece = d.find ? {id: found.id, ...d.find} : {id: found.id, kind: d.kind, variant: d.variant};
       const rule = captureRule(piece);
-      if (rule) s.captures.push({...piece, seconds: rule.seconds + captureBonus(s, piece), expiresAt: null});
+      if (rule) s.captures.push({...piece, seconds: rule.seconds, expiresAt: null});
       else if (far) eject(session, found.where, piece.id, {piece}, false);
       else if (load(s) >= capacity(s)) eject(session, found.where, piece.id, {piece});
       else addSpecimen(s, piece);

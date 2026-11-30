@@ -14,7 +14,6 @@ function mockStorage(t) {
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{locks:{request:async(k,f)=>f()}}});
   return data;
 }
-const coupler = {coupler: {id: 'c', kind: 'cargo_coupler', variant: 'standard', durability: 60}};
 const drilling = extra => ({...readSave(), front: 'drill-1', drills: ['drill-1'], ...extra});
 const wagons = n => Array.from({length: n}, (_, i) => 'wagon-' + (i + 1));
 
@@ -37,11 +36,9 @@ test('a full machine leaves mined pieces where they lie', async t => {
   assert.deepEqual([s.rocks, s.leftBehind, s.blocksMined], [baseCapacity, 1, 1]);
 });
 
-test('wagons need a coupler and materials, and past 16 m need confirmation', async t => {
+test('wagons need only materials, and past 16 m need confirmation', async t => {
   const data = mockStorage(t);
   data.set(saveKey, JSON.stringify(drilling({rocks: 70, minerals: {iron: 20}, variants: {'iron:magnetite': 2}})));
-  await assert.rejects(commit(0, {type: 'add-wagon'}), /화물 연결기/);
-  data.set(saveKey, JSON.stringify({...readSave(), equipment: coupler}));
   let s = readSave();
   for (let i = 0; i < 4; i++) s = await commit(s.revision, {type: 'add-wagon'});
   // Iron is spent from its first sub-species (hematite) before magnetite.
@@ -49,7 +46,6 @@ test('wagons need a coupler and materials, and past 16 m need confirmation', asy
   await assert.rejects(commit(s.revision, {type: 'add-wagon'}), /16m를 넘습니다/);
   s = await commit(s.revision, {type: 'add-wagon', confirm: true});
   assert.equal(trainLength(s), 17);
-  await assert.rejects(commit(s.revision, {type: 'unequip', slot: 'coupler'}), /화물칸을 먼저 분리/);
   s = await commit(s.revision, {type: 'remove-wagon'});
   assert.deepEqual(s.wagons, wagons(4));
   data.set(saveKey, JSON.stringify({...s, rocks: baseCapacity + 3 * wagonCapacity + 1}));
@@ -61,7 +57,7 @@ test('wagons need a coupler and materials, and past 16 m need confirmation', asy
 test('crossing a chunk with a train over 16 m loses the far wagons and the cargo that no longer fits', async t => {
   const data = mockStorage(t);
   const full = baseCapacity + 6 * wagonCapacity;
-  data.set(saveKey, JSON.stringify(drilling({equipment: coupler, wagons: wagons(6), wagonCount: 6,
+  data.set(saveKey, JSON.stringify(drilling({wagons: wagons(6), wagonCount: 6,
     rocks: full - 50, minerals: {gold: 50}})));
   let s = await commit(0, {type: 'cross-chunk'});
   assert.deepEqual(s.wagons, wagons(4));
@@ -73,7 +69,7 @@ test('crossing a chunk with a train over 16 m loses the far wagons and the cargo
 
 test('a portal too small for wagons leaves every wagon behind', async t => {
   const data = mockStorage(t);
-  const start = drilling({equipment: coupler, wagons: wagons(2), wagonCount: 2, rocks: baseCapacity + 30});
+  const start = drilling({wagons: wagons(2), wagonCount: 2, rocks: baseCapacity + 30});
   data.set(saveKey, JSON.stringify(start));
   const wide = await commit(0, {type: 'transit', radius: 2, strength: 1});
   assert.deepEqual(wide.wagons, wagons(2));
@@ -114,7 +110,7 @@ test('cars pass a chunk boundary in turn and cars past 16 m are left behind', as
   assert.deepEqual(crossingCars({wagons: []}, 2), ['passed']);
 });
 
-test('a nearly full hold grows a wagon by itself, for its materials, without a coupler', async t => {
+test('a nearly full hold grows a wagon by itself, for its materials, without confirmation', async t => {
   const { commit, readSave, saveKey } = await import('../next/save.js');
   const { capacity } = await import('../next/train.js');
   const data = new Map();

@@ -33,7 +33,7 @@ export const drillSize = s => 1 + 0.35 * level(s, 'bore');
 export const cellsPerStroke = s => Math.round(drillCount(s) * (1 + level(s, 'bore')) * growth(s));
 // Cells drawn around the machine: 15, +3 for each lamp (the fitted work lamp
 // and each added one), at most 30 for the cost of drawing (docs/dig-genre-mechanics.md §1).
-export const viewReach = (s, lampFitted) => Math.min(30, 15 + 3 * (level(s, 'lamps') + (lampFitted ? 1 : 0)));
+export const viewReach = s => Math.min(30, 15 + 3 * level(s, 'lamps'));
 // Extra forward reach of the drills, in metres (docs/dig-survivor-loop.md §3).
 export const drillReach = s => 0.5 * level(s, 'reach');
 export const validUpgrades = u => u && typeof u === 'object' && Object.keys(u).length === upgradeIds.length &&

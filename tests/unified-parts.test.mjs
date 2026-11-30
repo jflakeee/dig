@@ -26,7 +26,7 @@ test('every everyday item splits into parts whose shares make the whole', () => 
   }
   assert.deepEqual(partsOf('spoon', 'nickel'), ['nickel_scrap']);
   assert.deepEqual(partsOf('spoon', 'chromium'), ['alloy_scrap']);
-  assert.deepEqual(partsOf('focus_lamp', 'standard'), []);
+  assert.deepEqual(partsOf('mining_laser', 'standard'), []);
 });
 
 test('salvage takes an item apart with nothing lost; parts are refired, decomposed or sold', async t => {
@@ -53,7 +53,7 @@ test('salvage takes an item apart with nothing lost; parts are refired, decompos
 test('a light plate patches the hull and two mechanical parts can maintain equipment', async t => {
   const data = mockStorage(t);
   start(data, {parts: {light_plate: 1, motor_coil: 1, steel_shaft: 1}, topics: {done: ['mineral_assay', 'part_structure'], job: null},
-    finds: [{id: 'lamp', kind: 'focus_lamp', variant: 'standard', durability: 40}]});
+    finds: [{id: 'lamp', kind: 'mining_laser', variant: 'standard', durability: 40}]});
   const session = {hull: 60, pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1,
     world: (() => { const w = readSave().session?.world; return w; })()};
   delete session.world;

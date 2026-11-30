@@ -23,21 +23,21 @@ const session = hull => {
 };
 
 test('every slot item has a recipe', () => {
-  assert.deepEqual(Object.keys(craftRecipes).sort(), ['drill_head', ...Object.keys(slots)].sort());
+  assert.deepEqual(Object.keys(craftRecipes).sort(), Object.keys(slots).sort());
 });
 
 test('crafting spends minerals and stores the piece at full durability', async t => {
   const data = mockStorage(t);
-  start(data, {rocks: 10, minerals: {iron: 4}, variants: {}});
-  const s = await commit(0, {type: 'craft-equipment', kind: 'cargo_coupler'});
-  assert.deepEqual([s.rocks, s.minerals.iron], [5, 1]);
-  assert.deepEqual(s.finds.at(-1), {id: 'craft-0', kind: 'cargo_coupler', variant: 'standard', durability: 100});
+  start(data, {rocks: 10, minerals: {coal: 5, pyrite: 2}, variants: {}});
+  const s = await commit(0, {type: 'craft-equipment', kind: 'time_bomb'});
+  assert.deepEqual([s.rocks, s.minerals.coal, s.minerals.pyrite ?? 0], [6, 1, 0]);
+  assert.deepEqual(s.finds.at(-1), {id: 'craft-0', kind: 'time_bomb', variant: 'standard', durability: 100});
   assert.equal(s.actions.equip, 1);
-  await assert.rejects(commit(s.revision, {type: 'craft-equipment', kind: 'cargo_coupler'}), /재료가 부족/);
+  await assert.rejects(commit(s.revision, {type: 'craft-equipment', kind: 'time_bomb'}), /재료가 부족/);
   await assert.rejects(commit(s.revision, {type: 'craft-equipment', kind: 'desk_clock'}), /제작할 수 없는/);
   // The crafted piece fits its slot.
   const fitted = await commit(s.revision, {type: 'equip', id: 'craft-0'});
-  assert.equal(fitted.equipment.coupler.durability, 100);
+  assert.equal(fitted.equipment.dropper.durability, 100);
 });
 
 test('the hull mends from rock first, then iron, and stops at 100', async t => {
@@ -59,5 +59,5 @@ test('repair choice follows the cargo', () => {
   assert.equal(hullRepairFor({rocks: 1, minerals: {}}), null);
   assert.equal(hullRepairFor({rocks: 2, minerals: {}}).gain, 5);
   assert.equal(hullRepairFor({rocks: 0, minerals: {iron: 1}}).gain, 10);
-  assert.ok(affords({rocks: 5, minerals: {iron: 3}}, craftRecipes.cargo_coupler));
+  assert.ok(affords({rocks: 4, minerals: {coal: 4, pyrite: 2}}, craftRecipes.time_bomb));
 });

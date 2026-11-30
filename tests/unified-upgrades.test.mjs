@@ -94,11 +94,10 @@ test('drill reach adds half a metre per level, without end', async () => {
 
 test('each lamp widens the view by three cells, up to 30', async () => {
   const { viewReach } = await import('../next/upgrades.js');
-  assert.equal(viewReach({upgrades: {lamps: 0}}, false), 15);
-  assert.equal(viewReach({upgrades: {lamps: 0}}, true), 18);
-  assert.equal(viewReach({upgrades: {lamps: 2}}, false), 21);
-  assert.equal(viewReach({upgrades: {lamps: 3}}, true), 27);
-  assert.equal(viewReach({upgrades: {lamps: 9}}, true), 30);
+  assert.equal(viewReach({upgrades: {lamps: 0}}), 15);
+  assert.equal(viewReach({upgrades: {lamps: 2}}), 21);
+  assert.equal(viewReach({upgrades: {lamps: 4}}), 27);
+  assert.equal(viewReach({upgrades: {lamps: 9}}), 30);
 });
 
 test('the machine grows with what it has mined, ever slower', async () => {

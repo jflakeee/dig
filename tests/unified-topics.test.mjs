@@ -39,7 +39,7 @@ test('unlocks: cheaper ceramic, equipment maintenance and softer impacts', async
   assert.equal(ceramicRocks({topics: done}), 2);
   assert.equal(impactShare({topics: done}), 0.7);
   start(data, {topics: done, rocks: 2, minerals: {iron: 2, copper_ore: 1},
-    finds: [{id: 'lamp', kind: 'focus_lamp', variant: 'standard', durability: 70}]});
+    finds: [{id: 'lamp', kind: 'mining_laser', variant: 'standard', durability: 70}]});
   let s = await commit(0, 'fire-ceramic');
   assert.deepEqual([s.ceramic, s.rocks], [1, 0]);
   s = await commit(s.revision, {type: 'maintain', id: 'lamp'});
@@ -52,7 +52,7 @@ test('unlocks: cheaper ceramic, equipment maintenance and softer impacts', async
 
 test('maintenance waits for part structure; a version-19 save starts with no topics', async t => {
   const data = mockStorage(t);
-  start(data, {minerals: {iron: 2, copper_ore: 1}, finds: [{id: 'lamp', kind: 'focus_lamp', variant: 'standard', durability: 50}]});
+  start(data, {minerals: {iron: 2, copper_ore: 1}, finds: [{id: 'lamp', kind: 'mining_laser', variant: 'standard', durability: 50}]});
   await assert.rejects(commit(0, {type: 'maintain', id: 'lamp'}), /정비할 장비가 없습니다/);
   const {topics: _, ...old} = readSave();
   data.set(saveKey, JSON.stringify({...old, version: 19}));
