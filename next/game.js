@@ -7,6 +7,7 @@ import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabri
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, drillInterval, sensorRange, anchorMass } from './equipment.js';
+import { flightSeconds } from './turret.js';
 import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain } from './research.js';
 import { automations, automationIds, isOn, nextThreshold } from './automation.js';
 import { arrivalReading } from './arrival.js';
@@ -2118,6 +2119,11 @@ const aims = [];
 let reachTimer = 0;
 const bombs = [];
 let strikes = [];
+// Missiles in flight hit when they arrive; the last shot of each slot drives
+// the turret's recoil and flash (next/turret.js).
+const flights = [];
+let flightCount = 0;
+const lastShot = {weapon: -Infinity, dropper: -Infinity};
 // The blocks a cut will take, one entry per block (a large block once):
 // its lowest corner and size, for outlining. At most 24.
 function strokeTargets(cells) {
@@ -2150,6 +2156,7 @@ function fireDevices(dt) {
       // Left behind the machine; it goes off after its fuse.
       const back = forward(yaw, pitch).map((v, i) => pos[i] - v * (bodyRadius(save) + 0.6));
       bombs.push({point: back, at: age + spec.fuse, placed: age});
+      lastShot.dropper = age;
       continue;
     }
     const near = bodyRadius(save) + 1.2;
@@ -2164,9 +2171,19 @@ function fireDevices(dt) {
     aims.splice(aims.indexOf(aim), 1);
     const piece = fittedAndWorking(save, 'weapon'), spec = piece && devices[piece.kind];
     if (piece?.kind !== aim.kind || !world.solid(...aim.target) || save.energy < spec.energy) continue;
-    const cells = aim.kind === 'mining_laser' ? laserCells(world.solid, pos, aim.target, spec.pierce, spec.range)
-      : blastCells(world.solid, aim.target.map(v => v + 0.5), spec.radius);
-    strike(aim.kind, cells, pos.slice(), aim.target.map(v => v + 0.5));
+    lastShot.weapon = age;
+    if (aim.kind === 'mining_laser') {
+      strike(aim.kind, laserCells(world.solid, pos, aim.target, spec.pierce, spec.range), pos.slice(), aim.target.map(v => v + 0.5));
+      continue;
+    }
+    // A missile leaves the pod now and breaks the rock when it gets there.
+    flights.push({id: ++flightCount, target: aim.target, from: pos.slice(), start: age, at: age + flightSeconds});
+  }
+  for (const f of flights.filter(f => age >= f.at && !busy)) {
+    flights.splice(flights.indexOf(f), 1);
+    const spec = devices.micro_missile;
+    if (save.energy < spec.energy) continue;
+    strike('micro_missile', blastCells(world.solid, f.target.map(v => v + 0.5), spec.radius), f.from, f.target.map(v => v + 0.5));
   }
 }
 // Snake: a nearly full hold adds a wagon by itself, at most one every three
@@ -2193,11 +2210,24 @@ function flushCrumble() {
   if (!reducedMotion) trauma = Math.min(1, trauma + 0.15);
   write({type: 'crumble', cells}, () => message('덩어리 붕괴 · ' + cells.length + '칸'));
 }
+// What the renderer needs of each fitted device: how far mounting has come
+// (1 when ready, 0 when broken), the time since its last shot and, for a
+// weapon, the point it is turning to.
+function weaponPoses() {
+  if (!save?.front) return [];
+  return Object.entries(save.equipment ?? {}).filter(([, p]) => devices[p.kind]).map(([slot, p]) => {
+    const left = mounting(save, slot), whole = mountSeconds[p.kind] || 1;
+    const aim = aims.find(a => a.kind === p.kind);
+    return {slot, kind: p.kind, mount: p.durability > 0 ? 1 - Math.min(1, left / whole) : 0, broken: p.durability <= 0,
+      since: age - lastShot[slot], target: aim ? aim.corner.map(v => v + aim.size / 2) : null,
+      aim: aim ? Math.min(1, (age - aim.start) / aimSeconds) : 0};
+  });
+}
 function strike(kind, cells, from, to) {
   const cut = expandCut(world.solid, world.seed, cells, blockOptions()).filter(cell => world.dig(...cell));
   if (!cut.length) return;
   crumbleAround(cut);
-  strikes.push({kind, from, to, until: age + (kind === 'mining_laser' ? 0.25 : 0.45)});
+  strikes.push({kind, from, to, start: age, until: age + (kind === 'mining_laser' ? 0.25 : 0.45)});
   if (kind !== 'mining_laser' && !reducedMotion) trauma = Math.min(1, trauma + 0.3);
   write({type: 'strike', device: kind, cells: cut.slice(0, 64)});
 }
@@ -2455,7 +2485,9 @@ function frame(time) {
         aims: aims.map(a => ({corner: a.corner, size: a.size, progress: Math.min(1, (age - a.start) / aimSeconds)})),
         viewReach: save?.front ? viewReach(save) : 15,
         sideLamps: save?.front ? level(save, 'lamps') : 0,
-        strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age})),
+        strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age, since: age - b.placed})),
+        flights: flights.map(f => ({id: f.id, to: f.target.map(v => v + 0.5), t: (age - f.start) / flightSeconds})),
+        weapons: weaponPoses(),
         portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered, bodyRadius(save) / baseRadius) : 0,
         // Once a drill is mounted the camera stands back far enough for all drills.
         body: save?.front ? {radius: bodyRadius(save), drills: drillCount(save), size: drillSize(save),
