@@ -15,7 +15,7 @@ import { chooseEnding, endingCounters, counterFor, endingById } from './endings.
 import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance } from './train.js';
 import { craftRecipes, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange } from './upgrades.js';
-import { automations, fresh as freshAutomation, validAutomation } from './automation.js';
+import { automations, fresh as freshAutomation, validAutomation, repairThresholds, defaultRepairBelow } from './automation.js';
 import { winChance, maxPieces, baseValue, validMultiple, validGambleLog } from './gamble.js';
 import { valueOf } from './trade.js';
 import { fresh as freshInsight, validInsight, addTrace, traceKey, urgentRatio } from './insight.js';
@@ -31,7 +31,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 28;
+export const saveVersion = 29;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -93,7 +93,9 @@ export const migrations = {
       equipment: Object.fromEntries(Object.entries(s.equipment ?? {}).filter(([, p]) => !gone(p))),
       findLog: s.findLog.filter(k => !removedKinds.includes(k)),
       keep: (s.keep ?? []).filter(k => !removedKinds.some(r => k.endsWith(':' + r)))};
-  },
+  },  // The repair automation's threshold, chosen in the menu.
+  28: s => ({...s, repairBelow: defaultRepairBelow}),
+
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
 // A lot closes once the market clock passes the end of its cycle: a bid at or
@@ -430,6 +432,7 @@ const fresh = () => ({
   endingsSeen: [],
   upgrades: {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, lamps: 0, reach: 0},
   drillLayout: freshLayout(),
+  repairBelow: defaultRepairBelow,
   automation: freshAutomation(),
   gambleCount: 0,
   gambleLog: [],
@@ -493,7 +496,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validLayout(s.drillLayout) && validAutomation(s.automation) &&
+    validUpgrades(s.upgrades) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -1085,6 +1088,10 @@ function step(s, operation, session) {
         piece.durability = Math.min(piece.maxDurability, piece.durability + maintainGain);
         break;
       }
+      case 'repair-threshold':
+        if (!s.automation.unlocked.includes('repair') || !repairThresholds.includes(operation?.value)) throw Error('자동화 설정 오류');
+        s.repairBelow = operation.value;
+        break;
       case 'automation-switch': {
         if (!s.automation.unlocked.includes(operation?.id) || typeof operation.on !== 'boolean') throw Error('자동화 설정 오류');
         s.automation.off = s.automation.off.filter(id => id !== operation.id);

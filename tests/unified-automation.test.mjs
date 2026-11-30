@@ -19,8 +19,8 @@ test('an automation study spends credits and grams, finishes on the market clock
   const data = mockStorage(t);
   start(data, {credits: 250, elements: {Si: 6}, elementLog: ['Si']});
   let s = await commit(0, {type: 'automate', id: 'repair'});
-  assert.equal(s.credits, 50);
-  assert.ok(Math.abs(s.elements.Si - 1) < 1e-9);
+  assert.equal(s.credits, 170);
+  assert.ok(Math.abs(s.elements.Si - 4) < 1e-9);
   assert.equal(s.automation.job.id, 'repair');
   await assert.rejects(commit(s.revision, {type: 'automate', id: 'wagon'}), /연구할 수 없습니다/);
   data.set(saveKey, JSON.stringify({...readSave(), marketTime: s.marketTime + automations.repair.seconds}));
@@ -36,7 +36,7 @@ test('an automation study spends credits and grams, finishes on the market clock
 
 test('short credits, short grams and unknown studies are refused', async t => {
   const data = mockStorage(t);
-  start(data, {credits: 100, elements: {Si: 9}, elementLog: ['Si']});
+  start(data, {credits: 70, elements: {Si: 9}, elementLog: ['Si']});
   await assert.rejects(commit(0, {type: 'automate', id: 'repair'}), /크레딧이 부족/);
   start(data, {credits: 900, elements: {}});
   await assert.rejects(commit(0, {type: 'automate', id: 'repair'}), /원소가 부족/);
@@ -47,5 +47,24 @@ test('short credits, short grams and unknown studies are refused', async t => {
 test('malformed automation state is rejected', t => {
   const data = mockStorage(t);
   data.set(saveKey, JSON.stringify({...readSave(), automation: {unlocked: ['repair'], off: ['sell'], job: null}}));
+  assert.throws(() => readSave(), /읽을 수 없습니다/);
+});
+
+test('the repair threshold cycles once the study is done; old saves start at 50%', async t => {
+  const { repairThresholds, nextThreshold } = await import('../next/automation.js');
+  const { saveVersion } = await import('../next/save.js');
+  assert.deepEqual(repairThresholds.map(nextThreshold), [50, 70, 90, 30]);
+  const data = mockStorage(t);
+  start(data, {});
+  assert.equal(readSave().repairBelow, 50);
+  await assert.rejects(commit(0, {type: 'repair-threshold', value: 70}), /설정 오류/);
+  start(data, {automation: {unlocked: ['repair'], off: [], job: null}});
+  let s = await commit(0, {type: 'repair-threshold', value: 70});
+  assert.equal(s.repairBelow, 70);
+  await assert.rejects(commit(s.revision, {type: 'repair-threshold', value: 60}), /설정 오류/);
+  const {repairBelow, ...old} = readSave();
+  data.set(saveKey, JSON.stringify({...old, version: 28}));
+  assert.deepEqual([readSave().version, readSave().repairBelow], [saveVersion, 50]);
+  data.set(saveKey, JSON.stringify({...readSave(), repairBelow: 40}));
   assert.throws(() => readSave(), /읽을 수 없습니다/);
 });
