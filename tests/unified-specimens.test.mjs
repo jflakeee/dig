@@ -60,7 +60,7 @@ test('the discovery roll and its kind split start and end at their rates', () =>
   assert.equal(blockDiscovery(0, 'k', forced(0, 0.5499)).kind, 'capsule');
   assert.ok('self' in blockDiscovery(0, 'k', forced(0, 0.55)));
   assert.ok('self' in blockDiscovery(0, 'k', forced(0, 0.5699)));
-  assert.equal(blockDiscovery(0, 'k', forced(0, 0.5701)).find.kind, 'drill_head');
+  assert.equal(blockDiscovery(0, 'k', forced(0, 0.5701)).find.kind, 'layered_foil');
   assert.ok(blockDiscovery(0, 'k', forced(0, 0.999999)).find);
 });
 
@@ -179,14 +179,13 @@ test('a share of capsules arrive unstable and burst against the drill when misse
   const base = drilling({drillCondition: 50});
   for (const [form, damage] of [['pressure', 10], ['energy', 8]]) {
     const seed = seedFor(d => d?.kind === 'capsule' && d.form === form);
-    const fitted = form === 'pressure' ? {gripper: {id: 'g', kind: 'buffer_gripper', variant: 'standard', durability: 50}} : {};
-    const start = JSON.stringify({...base, equipment: fitted});
+    const start = JSON.stringify(base);
     for (const kept of [true, false]) {
       data.set(saveKey, start);
       const world = dugWorld(seed);
       const found = await commit(0, {type: 'drill', cell: [0, 0, 3]}, sessionOf(world));
       const piece = found.captures[0];
-      assert.deepEqual([piece.kind, piece.form, piece.seconds], ['capsule', form, capsuleForms[form].seconds + (form === 'pressure' ? 2 : 0)]);
+      assert.deepEqual([piece.kind, piece.form, piece.seconds], ['capsule', form, capsuleForms[form].seconds]);
       assert.deepEqual(found.specimens, []);
       world.advance(kept ? piece.seconds - 0.01 : piece.seconds);
       if (kept) {

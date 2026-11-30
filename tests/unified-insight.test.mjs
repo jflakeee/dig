@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { commit, readSave, saveKey, sellPrice } from '../next/save.js';
-import { insightStage, stages, fresh, traceKey } from '../next/insight.js';
-import { marketStock, lotsFor, minimumBid } from '../next/trade.js';
+import { insightStage, stages, fresh, traceKey, urgentRatio } from '../next/insight.js';
+import { marketStock, lotsFor, minimumBid, valueOf } from '../next/trade.js';
 
 function mockStorage(t) {
   const data = new Map();
@@ -38,9 +38,9 @@ test('selling leaves a trace that the market then offers back; buys, bids and re
   assert.equal(s.insight.trades, 1);
   assert.equal(s.insight.traceSeen, true, 'every cycle offers rock back');
   assert.equal(insightStage(s), 1);
-  const head = marketStock(s.marketSeed, 0).find(o => o.item === 'drill_head');
-  s = await commit(s.revision, {type: 'buy', item: 'drill_head', price: head.price});
-  assert.equal(s.insight.urgentBuy, true, 'a drill head always costs over 1.6x its base');
+  const dear = marketStock(s.marketSeed, 0).find(o => o.mineral && o.price >= urgentRatio * valueOf({mineral: o.mineral}).base);
+  s = await commit(s.revision, {type: 'buy', item: dear.item, price: dear.price});
+  assert.equal(s.insight.urgentBuy, true, 'a mineral bought at 1.6x its base or more');
   const lot = lotsFor(s.marketSeed, 0)[0];
   const amount = minimumBid(lot, s.marketTime, 0);
   s = await commit(s.revision, {type: 'bid', lot: lot.id, amount});

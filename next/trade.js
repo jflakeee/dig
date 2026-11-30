@@ -13,8 +13,7 @@ export const maxMultiple = 10;
 const mineralValue = {rock: 2, coal: 4, iron: 6, gold: 40, quartz: 5, kaolinite: 4, copper_ore: 10, graphite: 8,
   pyrite: 6, nickel_ore: 14, chromite: 16, silver_ore: 25, ilmenite: 30, wolframite: 45, platinum: 120, diamond: 200};
 const tierValue = {common: 15, uncommon: 30, rare: 70, scarce: 150};
-const equipmentValue = {drill_head: 120, aux_drill: 150, focus_lamp: 80, chain_winder: 90, gravity_array: 110,
-  cargo_coupler: 70, buffer_gripper: 100, seal_cartridge: 100, mining_laser: 140, micro_missile: 160, time_bomb: 90};
+const equipmentValue = {mining_laser: 140, micro_missile: 160, time_bomb: 90};
 const householdValue = {desk_fan: 18, spoon: 6, lunch_box: 8, teacup: 5, brown_bottle: 4, desk_clock: 25,
   handkerchief: 3, earphones: 9};
 const alienValue = {alien_limb: 60, alien_eye: 45, alien_nerve: 50, alien_shell: 55, alien_heart: 80, alien_bone: 40};
@@ -64,8 +63,6 @@ export function marketStock(seed, cycle, mineralIds = Object.keys(mineralValue),
   return [
     ...mineralIds.map(id => ({item: 'm:' + id, mineral: id, name: name(id), price: mineralPrice(seed, cycle, id)})),
     {item: 'ceramic', name: '세라믹 부품', price: Math.round(18 * (1.15 + 0.3 * roll(seed, 'buy:' + cycle + ':ceramic')))},
-    {item: 'drill_head', name: '교체형 드릴 헤드', durability: 70 + Math.floor(roll(seed, 'buy-head:' + cycle) * 26),
-      price: Math.round(160 * (1.15 + 0.3 * roll(seed, 'buy:' + cycle + ':drill_head')))},
   ];
 }
 // Starting estimate the drone shows for something without a price.
@@ -95,15 +92,12 @@ export const lotsPerCycle = 2;
 const lotPool = [
   ...['Tc', 'Pm', 'At', 'Fr', 'Np', 'Pu', 'Am', 'Cm', 'Bk', 'Cf', 'Es', 'Fm', 'Md', 'No', 'Lr']
     .map(e => ({kind: 'capsule', element: e})),
-  ...['aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge', 'drill_head']
-    .map(kind => ({kind, variant: 'standard', equipment: true})),
   ...['layered_foil', 'afterglow_fiber', 'sealing_ceramic', 'echo_crystal', 'tilt_glass', 'memory_film']
     .map(kind => ({kind, variant: 'standard'})),
   ...['beryl', 'hafnon', 'gallite', 'argyrodite', 'roquesite', 'rubicline', 'laurite', 'rheniite'].map(kind => ({kind, variant: kind})),
 ];
 function lotEstimate(piece) {
   if (piece.kind === 'capsule') return 150;
-  if (piece.equipment) return Math.round(valueOf(piece).base);
   return auctionEstimate(piece) ?? valueOf(piece)?.base ?? 50;
 }
 export function lotsFor(seed, cycle) {
@@ -111,11 +105,7 @@ export function lotsFor(seed, cycle) {
     const id = 'c' + cycle + '-' + n, key = 'lot:' + id + ':';
     const base = lotPool[Math.floor(roll(seed, key + 'item') * lotPool.length)];
     const piece = {...base, id: 'lot:' + id};
-    if (piece.equipment) {
-      delete piece.equipment;
-      piece.durability = 40 + Math.floor(roll(seed, key + 'durability') * 56);
-    }
-    const estimate = lotEstimate({...base, durability: piece.durability});
+    const estimate = lotEstimate(base);
     // A fifth of lots draw no other bidder; the rest top out between 0.8 and 10 times the estimate.
     const rival = roll(seed, key + 'rival') < 0.2 ? 0 : Math.round(estimate * (0.8 + 9.2 * roll(seed, key + 'ceiling') ** 3));
     return {id, piece, estimate, rival, endsAt: (cycle + 1) * cycleSeconds};

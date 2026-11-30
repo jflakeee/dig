@@ -29,11 +29,12 @@ function dugWorld(seed) {
   return world;
 }
 
-test('the 24 finds split into eight equipment, unknown and household items', () => {
-  // Craft-only devices carry no weight and are never found.
+test('the 16 finds split into eight unknown and eight household items', () => {
+  // Equipment is craft-only: the devices carry no weight and are never found.
   const found = finds.filter(f => f.weight > 0);
-  assert.equal(found.filter(f => !['artifact', 'alien'].includes(f.category)).length, 24);
-  for (const category of ['equipment', 'unknown', 'household'])
+  assert.equal(found.filter(f => !['artifact', 'alien'].includes(f.category)).length, 16);
+  assert.equal(found.filter(f => f.category === 'equipment').length, 0);
+  for (const category of ['unknown', 'household'])
     assert.equal(found.filter(f => f.category === category).length, 8, category);
   assert.deepEqual(finds.filter(f => !f.weight).map(f => f.id), ['mining_laser', 'micro_missile', 'time_bomb']);
   for (const f of finds.filter(f => f.category === 'household'))
@@ -53,29 +54,27 @@ function sampleFor(kind) {
     before += f.weight;
   }
 }
-test('a find is fixed by its samples, including durability and a stopped clock', () => {
+test('a find is fixed by its samples, including a stopped clock', () => {
   const at = (item, extra = 0) => rollFind(key => key.endsWith('item') ? item : extra, 'k');
-  assert.equal(at(0).kind, 'drill_head');
+  assert.equal(at(0).kind, 'layered_foil');
   assert.equal(at(0.999999).kind, 'superheavy_vessel');
-  assert.equal(at(0, 0).durability, 15);
-  assert.equal(at(0, 0.999999).durability, 95);
   const clock = rollFind(key => key.endsWith('item') ? sampleFor('desk_clock') : key.endsWith('time') ? 0.999999 : 0, 'k');
   assert.deepEqual([clock.kind, clock.stoppedAt, clockText(clock.stoppedAt)], ['desk_clock', 719, '11:59']);
   assert.equal(clockText(0), '12:00');
   assert.equal(rollFind(key => key.endsWith('item') ? sampleFor('spoon') : key.endsWith('variant') ? 0.5 : 0, 'k').variant, 'nickel');
 });
 
-test('a household find decomposes into its units while equipment stays whole', async t => {
+test('a household find decomposes into its units while an unknown stays whole', async t => {
   const data = mockStorage(t);
   data.set(saveKey, JSON.stringify(drilling({finds: [
-    {id: 'a', kind: 'spoon', variant: 'nickel'}, {id: 'b', kind: 'focus_lamp', variant: 'standard', durability: 40}],
-    findLog: ['spoon', 'focus_lamp']})));
+    {id: 'a', kind: 'spoon', variant: 'nickel'}, {id: 'b', kind: 'layered_foil', variant: 'standard'}],
+    findLog: ['spoon', 'layered_foil']})));
   const s = await commit(0, {type: 'decompose', find: 'spoon', variant: 'nickel'});
   assert.deepEqual(Object.keys(s.elements).sort(), ['Cr', 'Fe', 'Ni']);
   const total = s.elements.Fe + s.elements.Cr + s.elements.Ni;
   assert.ok(total > 40 * 0.71 && total < 40 * 0.89, String(total));
   assert.deepEqual(s.finds.map(p => p.id), ['b']);
-  await assert.rejects(commit(s.revision, {type: 'decompose', find: 'focus_lamp', variant: 'standard'}), /분해할 원료/);
+  await assert.rejects(commit(s.revision, {type: 'decompose', find: 'layered_foil', variant: 'standard'}), /분해할 원료/);
 });
 
 test('a drilled block keeps its find once and records a stopped clock in the log', async t => {
@@ -93,17 +92,6 @@ test('a drilled block keeps its find once and records a stopped clock in the log
   const split = await commit(s.revision, {type: 'decompose', find: 'desk_clock', variant: 'standard'});
   assert.deepEqual(split.finds, []);
   assert.deepEqual(split.clockLog, s.clockLog);
-});
-
-test('a found drill head replaces a more worn one', async t => {
-  const data = mockStorage(t);
-  const heads = [{id: 'h1', kind: 'drill_head', variant: 'standard', durability: 80},
-    {id: 'h2', kind: 'drill_head', variant: 'standard', durability: 20}];
-  data.set(saveKey, JSON.stringify(drilling({drillCondition: 30, finds: heads, findLog: ['drill_head']})));
-  await assert.rejects(commit(0, {type: 'equip-head', id: 'h2'}), /드릴 헤드/);
-  const s = await commit(0, {type: 'equip-head', id: 'h1'});
-  assert.equal(s.drillCondition, 80);
-  assert.deepEqual(s.finds.map(p => p.id), ['h2']);
 });
 
 test('an unstable find is secured in time or bursts once against the drill', async t => {
@@ -140,8 +128,9 @@ test('a version-6 save opens with no finds and malformed finds are rejected', t 
   const s = readSave();
   assert.equal(s.version, saveVersion);
   assert.deepEqual([s.finds, s.findLog, s.clockLog], [[], [], []]);
-  for (const bad of [{finds: [{id: 'a', kind: 'drill_head', variant: 'standard'}]},
-    {finds: [{id: 'a', kind: 'drill_head', variant: 'standard', durability: 101}]},
+  for (const bad of [{finds: [{id: 'a', kind: 'mining_laser', variant: 'standard'}]},
+    {finds: [{id: 'a', kind: 'mining_laser', variant: 'standard', durability: 101}]},
+    {finds: [{id: 'a', kind: 'drill_head', variant: 'standard', durability: 50}]},
     {finds: [{id: 'a', kind: 'desk_clock', variant: 'standard'}]},
     {finds: [{id: 'a', kind: 'spoon', variant: 'gold'}]},
     {finds: [{id: 'a', kind: 'toaster', variant: 'standard'}]},

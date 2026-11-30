@@ -27,18 +27,18 @@ test('offers hold for a market cycle, differ between cycles and follow condition
   assert.equal(gold(3), gold(3));
   assert.ok(new Set(Array.from({length: 12}, (_, c) => gold(c))).size > 4);
   assert.deepEqual(traderOf(77, 3), traderOf(77, 3));
-  const head = d => sellQuote(77, 0, {kind: 'drill_head', variant: 'standard', durability: d}, 'f:drill_head');
+  const head = d => sellQuote(77, 0, {kind: 'mining_laser', variant: 'standard', durability: d}, 'f:mining_laser');
   assert.ok(head(90) > head(30));
   // Everything has a price now: unknowns and capsules at about a third of their estimate.
   assert.ok(sellQuote(77, 0, {kind: 'tilt_glass', variant: 'standard'}, 'f:tilt_glass') > 0);
   assert.ok(sellQuote(77, 0, {kind: 'capsule', element: 'Og'}, 's:capsule:Og') > 0);
   assert.equal(auctionEstimate({kind: 'capsule', element: 'Og'}), 150);
   assert.equal(auctionEstimate({kind: 'capsule', element: 'Fe'}), 40);
-  assert.equal(auctionEstimate({kind: 'drill_head', durability: 50}), 60);
+  assert.equal(auctionEstimate({kind: 'mining_laser', durability: 50}), 70);
   assert.equal(auctionEstimate({mineral: 'gold', count: 10}), 400);
   const stock = marketStock(77, 0);
   assert.deepEqual(stock, marketStock(77, 0));
-  assert.ok(stock.find(o => o.item === 'drill_head').durability >= 70);
+  assert.deepEqual(stock.filter(o => !o.mineral).map(o => o.item), ['ceramic']);
 });
 
 test('an auction ends unsold or between one and ten times its estimate, less the fee', () => {
@@ -71,8 +71,8 @@ test('the market clock follows world time, capped per save and restarted in a ne
 
 test('selling pays this cycle offer once and refuses a stale price', async t => {
   const data = mockStorage(t);
-  const head = {id: 'h', kind: 'drill_head', variant: 'standard', durability: 60};
-  data.set(saveKey, JSON.stringify(drilling({minerals: {gold: 2}, finds: [head], findLog: ['drill_head'],
+  const head = {id: 'h', kind: 'mining_laser', variant: 'standard', durability: 60};
+  data.set(saveKey, JSON.stringify(drilling({minerals: {gold: 2}, finds: [head], findLog: ['mining_laser'],
     specimens: [{id: 'f', kind: 'fluorite', variant: 'fluorite'}], specimenLog: ['fluorite']})));
   const gold = {type: 'sell', source: 'm', kind: 'gold', variant: 'native'};
   const price = sellPrice(readSave(), gold);
@@ -83,22 +83,21 @@ test('selling pays this cycle offer once and refuses a stale price', async t => 
   const spec = {type: 'sell', source: 's', kind: 'fluorite', variant: 'fluorite'};
   s = await commit(s.revision, {...spec, price: sellPrice(s, spec)});
   assert.deepEqual(s.specimens, []);
-  const sellHead = {type: 'sell', source: 'f', kind: 'drill_head', variant: 'standard', id: 'h'};
+  const sellHead = {type: 'sell', source: 'f', kind: 'mining_laser', variant: 'standard', id: 'h'};
   s = await commit(s.revision, {...sellHead, price: sellPrice(s, sellHead)});
   assert.deepEqual(s.finds, []);
   await assert.rejects(commit(s.revision, {...sellHead, price: 1}), /판매할 물품이 없습니다/);
   await assert.rejects(commit(s.revision, {type: 'sell', source: 'f', kind: 'tilt_glass', variant: 'standard', price: 1}), /판매할 물품이 없습니다/);
 });
 
-test('buying spends credits for a ceramic or a drill head with this cycle durability', async t => {
+test('buying spends credits for a ceramic; drill heads are no longer sold', async t => {
   const data = mockStorage(t);
-  const ceramic = marketStock(77, 0).find(o => o.item === 'ceramic'), head = marketStock(77, 0).find(o => o.item === 'drill_head');
-  data.set(saveKey, JSON.stringify(drilling({credits: ceramic.price + head.price})));
+  const ceramic = marketStock(77, 0).find(o => o.item === 'ceramic');
+  data.set(saveKey, JSON.stringify(drilling({credits: ceramic.price})));
   let s = await commit(0, {type: 'buy', item: 'ceramic', price: ceramic.price});
   assert.equal(s.ceramic, 1);
-  s = await commit(s.revision, {type: 'buy', item: 'drill_head', price: head.price});
   assert.equal(s.credits, 0);
-  assert.deepEqual(s.finds, [{id: 'buy:1', kind: 'drill_head', variant: 'standard', durability: head.durability}]);
+  await assert.rejects(commit(s.revision, {type: 'buy', item: 'drill_head', price: 1}), /구매할 수 없습니다/);
   await assert.rejects(commit(s.revision, {type: 'buy', item: 'ceramic', price: ceramic.price}), /크레딧이 부족합니다/);
 });
 
@@ -115,7 +114,7 @@ test('an auction holds its piece in escrow and settles once when the market cloc
   s = await commit(s.revision, {type: 'auction', source: 'f', kind: 'tilt_glass', variant: 'standard', id: 'g1'}, at(0));
   s = await commit(s.revision, {type: 'cancel-auction', id: 'g1'}, at(1));
   assert.deepEqual(s.finds, [glass]);
-  await assert.rejects(commit(s.revision, {type: 'auction', source: 'f', kind: 'drill_head', variant: 'standard'}), /경매에 올릴 수 없습니다/);
+  await assert.rejects(commit(s.revision, {type: 'auction', source: 'f', kind: 'mining_laser', variant: 'standard'}), /경매에 올릴 수 없습니다/);
   for (let time = 30; time < auctionSeconds; time += 30) s = await commit(s.revision, 'checkpoint', at(time));
   assert.equal(s.auctions.length, 1);
   s = await commit(s.revision, 'checkpoint', at(auctionSeconds + 1));

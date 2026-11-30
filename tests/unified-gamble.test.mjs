@@ -46,10 +46,10 @@ test('a lost gamble forfeits the pledge, a won one keeps it and pays the target 
 
 test('a won item or equipment pays up to 20 pieces and the rest in credits; research unlocks', async t => {
   const data = mockStorage(t);
-  start(data, {marketSeed: WIN, credits: 70 * 25});
-  let s = await commit(0, {type: 'gamble', category: 'equipment', id: 'cargo_coupler', multiple: 25});
-  assert.equal(s.finds.filter(p => p.kind === 'cargo_coupler' && p.durability === 100).length, 20);
-  assert.equal(s.credits, 70 * 25 + 5 * 70);
+  start(data, {marketSeed: WIN, credits: 90 * 25});
+  let s = await commit(0, {type: 'gamble', category: 'equipment', id: 'time_bomb', multiple: 25});
+  assert.equal(s.finds.filter(p => p.kind === 'time_bomb' && p.durability === 100).length, 20);
+  assert.equal(s.credits, 90 * 25 + 5 * 90);
   start(data, {marketSeed: WIN, credits: 200});
   s = await commit(0, {type: 'gamble', category: 'research', id: 'repair', multiple: 1});
   assert.deepEqual(s.automation.unlocked, ['repair']);

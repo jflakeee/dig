@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { chooseEnding, counterFor, endings } from '../next/endings.js';
 import { selfParts } from '../next/self.js';
 import { blockDiscovery } from '../next/specimens.js';
-import { marketStock } from '../next/trade.js';
 import { commit, readSave, saveKey, saveVersion } from '../next/save.js';
 import { cellOwner, createWorld } from '../next/world.js';
 
@@ -31,16 +30,14 @@ test('the ending follows what the player did most, ties going to the earlier end
 });
 
 test('research, fitting equipment and repair each count toward their ending', async t => {
-  assert.deepEqual(['research', 'read-film', 'equip', 'equip-head', 'repair', 'sell', 'drill'].map(k => counterFor(k)),
+  assert.deepEqual(['research', 'read-film', 'equip', 'craft-equipment', 'repair', 'sell', 'drill'].map(k => counterFor(k)),
     ['research', 'research', 'equip', 'equip', 'repair', null, null]);
-  assert.equal(counterFor('buy', {item: 'drill_head'}), 'equip');
   assert.equal(counterFor('buy', {item: 'ceramic'}), null);
   const data = mockStorage(t);
-  const head = marketStock(9, 0).find(o => o.item === 'drill_head');
-  data.set(saveKey, JSON.stringify(drilling({marketSeed: 9, credits: head.price, drillCondition: 10, ceramic: 1,
-    finds: [{id: 'l', kind: 'focus_lamp', variant: 'standard', durability: 50}], findLog: ['focus_lamp']})));
+  data.set(saveKey, JSON.stringify(drilling({drillCondition: 10, ceramic: 1, rocks: 4, minerals: {coal: 4, pyrite: 2},
+    finds: [{id: 'l', kind: 'mining_laser', variant: 'standard', durability: 50}], findLog: ['mining_laser']})));
   let s = await commit(0, {type: 'equip', id: 'l'});
-  s = await commit(s.revision, {type: 'buy', item: 'drill_head', price: head.price});
+  s = await commit(s.revision, {type: 'craft-equipment', kind: 'time_bomb'});
   s = await commit(s.revision, 'repair');
   assert.deepEqual(s.actions, {research: 0, equip: 2, repair: 1});
   await assert.rejects(commit(s.revision, 'repair'));

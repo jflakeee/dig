@@ -1,4 +1,3 @@
-import { working } from './equipment.js';
 import { level } from './upgrades.js';
 // Cargo train (docs/dig-4d-train-cargo-chunk-transition-detail-20261125.md).
 // Every wagon is a sealed spherical machine like the miner itself: cargo
@@ -19,7 +18,6 @@ export const machineRoom = s => baseCapacity + 600 * level(s, 'body');
 export const wagonRoom = s => wagonCapacity + 400 * level(s, 'wagon');
 export const capacity = s => machineRoom(s) + wagonRoom(s) * (s?.wagons?.length ?? 0);
 export const load = s => (s?.rocks ?? 0) + Object.values(s?.minerals ?? {}).reduce((n, k) => n + k, 0);
-export const canCouple = s => !!working(s, 'coupler');
 // Driving speed falls with how full the hold is and how many wagons are towed.
 export function speedFactor(s) {
   const fill = Math.min(1, load(s) / capacity(s));

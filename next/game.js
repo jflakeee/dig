@@ -3,7 +3,7 @@ import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth } from './upgrades.js';
-import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, ceramicPerRepair, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge } from './save.js';
+import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, drillInterval, sensorRange, anchorMass } from './equipment.js';
@@ -25,7 +25,7 @@ import { parts, partIds, partsOf, mechanical, shardsPerCeramic, plateHull, parts
 // Whether the buffer covers an operation's energy, and a short reason when not.
 const powered = type => (save?.energy ?? energyCap) >= (energyCost[type] ?? 0);
 const lowPower = type => '에너지 부족 · 필요 ' + energyCost[type];
-import { trainLength, capacity, load, canCouple, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, machineLength, wagonLength, crossingCars } from './train.js';
+import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, machineLength, wagonLength, crossingCars } from './train.js';
 let crossing = null;
 import { mineralIds, mineralName, variantName, mineralPiece } from './minerals.js';
 import { craftRecipes, affords, owned, hullRepairBelow, hullRepairFor } from './craft.js';
@@ -611,11 +611,11 @@ function showAutomation() {
 function automate() {
   if (isOn(save, 'capture') && save.captures?.length && !el('capture').hidden) { el('capture').click(); return true; }
   if (isOn(save, 'repair') && (save.drillCondition ?? 100) < 50) {
-    if ((save.ceramic ?? 0) >= ceramicPerRepair) { write('repair', () => message('자동 드릴 수리')); return true; }
+    if ((save.ceramic ?? 0) >= repairCost(save)) { write('repair', () => message('자동 드릴 수리')); return true; }
     if (save.rocks >= ceramicRocks(save) && powered('fire-ceramic')) { write('fire-ceramic', () => message('자동 세라믹 가열')); return true; }
   }
   const full = load(save) >= capacity(save) * 0.9;
-  if (isOn(save, 'wagon') && full && canCouple(save) && trainLength(save) + 3 <= safeLength &&
+  if (isOn(save, 'wagon') && full && trainLength(save) + 3 <= safeLength &&
     (save.minerals.iron ?? 0) >= wagonCost.iron && save.rocks >= wagonCost.rock) {
     write({type: 'add-wagon'}, () => message('자동 화물칸 연결'));
     return true;
@@ -877,7 +877,7 @@ function showQuick() {
   el('quick-repair').closest('nav').classList.toggle('open', panel);
   if (box.hidden) return;
   const text = '화물 ' + load(save) + ' / ' + capacity(save) + ' · 기체 ' + Math.ceil(hull) + '% · 에너지 ' + save.energy + ' · 드릴 ' + (save.drillCondition ?? 100) + '%' +
-    (save.drillMax <= 0 ? ' · 수명 다함, 드릴 헤드 교체 필요' : save.drillMax < 100 ? ' / 최대 ' + save.drillMax + '%' : '');
+    (save.drillMax <= 0 ? ' · 수명 다함, 수리로 재조립 · 세라믹 ' + rebuildCeramic : save.drillMax < 100 ? ' / 최대 ' + save.drillMax + '%' : '');
   if (el('quick-cargo').textContent !== text) el('quick-cargo').textContent = text;
   const condition = save.drillCondition ?? 100, ceramic = save.ceramic ?? 0;
   gauge('cargo', load(save) / Math.max(1, capacity(save)), num(load(save)) + '/' + num(capacity(save)), load(save) >= capacity(save));
@@ -885,9 +885,10 @@ function showQuick() {
   gauge('drill', condition / 100, save.drillMax <= 0 ? '수명 다함' : condition + '%', condition < 30 || save.drillMax <= 0, save.drillMax / 100);
   gauge('energy', save.energy / energyCap, num(save.energy), save.energy < energyCost.decompose);
   const canFire = save.rocks >= ceramicRocks(save) && powered('fire-ceramic');
-  el('quick-repair').hidden = condition >= save.drillMax || save.drillMax <= 0;
-  el('quick-repair').textContent = ceramic >= ceramicPerRepair ? '드릴 수리 · 세라믹 1' : canFire ? '드릴 수리 · 세라믹 가열부터' : '드릴 수리 · 재료 부족';
-  el('quick-repair').disabled = ceramic < ceramicPerRepair && !canFire;
+  const cost = repairCost(save), verb = save.drillMax <= 0 ? '드릴 재조립' : '드릴 수리';
+  el('quick-repair').hidden = condition >= save.drillMax && save.drillMax > 0;
+  el('quick-repair').textContent = ceramic >= cost ? verb + ' · 세라믹 ' + cost : canFire ? verb + ' · 세라믹 가열부터' : verb + ' · 재료 부족';
+  el('quick-repair').disabled = ceramic < cost && !canFire;
   // Sell everything: every mineral not kept, at this cycle's offers.
   const quote = sellAllQuote(save);
   el('quick-sell').textContent = '전체 판매 · ' + credit(quote.credits);
@@ -895,6 +896,10 @@ function showQuick() {
 }
 // One status gauge: fill 0..1, a short value, a warning tint and an optional
 // ceiling mark (the drill's shrinking maximum).
+function repairText(before) {
+  return before <= 0 ? '드릴 재조립 완료 · 드릴 100%' :
+    '드릴 수리 완료 · 드릴 ' + save.drillMax + '% · 최대 내구도 -' + (before - save.drillMax) + '%';
+}
 function gauge(name, fill, value, warn, ceiling = 1) {
   const box = el('gauge-' + name);
   box.style.setProperty('--fill', Math.max(0, Math.min(1, fill)).toFixed(3));
@@ -904,9 +909,9 @@ function gauge(name, fill, value, warn, ceiling = 1) {
   if (b.textContent !== value) b.textContent = value;
 }
 el('quick-repair').onclick = () => {
-  if ((save.ceramic ?? 0) >= ceramicPerRepair) {
+  if ((save.ceramic ?? 0) >= repairCost(save)) {
     const before = save.drillMax;
-    write('repair', () => message('드릴 수리 완료 · 드릴 ' + save.drillMax + '% · 최대 내구도 -' + (before - save.drillMax) + '%'));
+    write('repair', () => message(repairText(before)));
   }
   else write('fire-ceramic', () => message('세라믹 가열 완료 · 한 번 더 누르면 드릴을 수리합니다'));
 };
@@ -927,10 +932,9 @@ function showTrain() {
   el('train-status').classList.toggle('risk', risk);
   el('train-status').textContent = '화물칸 ' + save.wagons.length + '량 · 열차 ' + length + ' m / 안전 ' + safeLength + ' m · 광물 ' +
     load(save) + ' / ' + capacity(save) + ' · 전진 속도 ' + pace + '%' + (save.leftBehind ? ' · 튕겨낸 광물 ' + save.leftBehind + '개' : '') +
-    (risk ? '\n16 m를 넘었습니다. 청크 경계를 지날 때 뒤쪽 화물칸 ' + wagonsBeyondSafe(save).length + '량과 그 화물을 잃을 수 있습니다.' : '') +
-    (canCouple(save) ? '' : '\n화물칸을 연결하려면 화물 연결기를 장착해야 합니다.');
+    (risk ? '\n16 m를 넘었습니다. 청크 경계를 지날 때 뒤쪽 화물칸 ' + wagonsBeyondSafe(save).length + '량과 그 화물을 잃을 수 있습니다.' : '');
   const short = (save.minerals.iron ?? 0) < wagonCost.iron || save.rocks < wagonCost.rock;
-  el('add-wagon').disabled = !canCouple(save) || short;
+  el('add-wagon').disabled = short;
   el('add-wagon').textContent = confirmLong ? '위험 확인 · ' + next + ' m로 연결' :
     '화물칸 연결 · 철광 ' + wagonCost.iron + ' · 일반 암석 ' + wagonCost.rock + (next > safeLength ? ' · ' + next + ' m 경고' : '');
   el('remove-wagon').hidden = !save.wagons.length;
@@ -1062,7 +1066,7 @@ function showCraft() {
   }, (li, {key, ok, cost}) => {
     const chips = mineralChips(cost);
     li.className = ok ? 'ready' : '';
-    setText(li.firstChild, (slots[key]?.label ?? '드릴 끝') + ' · ' + findById(key).name);
+    setText(li.firstChild, slots[key].label + ' · ' + findById(key).name);
     syncChips(li.children[1], chips);
     setAction(li.lastChild, ok ? 'ready' : 'short', ok ? '제작' : missing(chips).join(', ') + ' 부족', '부족 · ' + missing(chips).join(', '));
   });
@@ -1209,14 +1213,6 @@ function showStored() {
     setText(li.firstChild, r.text);
     if (r.slot) setText(li.lastChild, save.equipment[r.slot] ? '교체 장착' : '장착');
   });
-  const head = bestHead();
-  el('equip-head').hidden = !head;
-  el('equip-head').disabled = false;
-  if (head) el('equip-head').textContent = '드릴 헤드 교체 · 내구도 ' + (save.drillCondition ?? 100) + '% → ' + head.durability + '%';
-}
-function bestHead() {
-  return (save?.finds ?? []).filter(p => p.kind === 'drill_head' && p.durability > (save.drillCondition ?? 100))
-    .sort((a, b) => b.durability - a.durability)[0];
 }
 function recoverCargo(item, label) {
   const isNew = !save.discoveries.some(entry => entry.item === item);
@@ -1366,9 +1362,9 @@ function hud(now = false) {
   el('fire-ceramic').disabled = !powered('fire-ceramic');
   el('fire-ceramic').firstChild.textContent = powered('fire-ceramic') ? '세라믹 가열 ' : lowPower('fire-ceramic') + ' ';
   el('fire-ceramic').lastElementChild.textContent = '암석 ' + ceramicRocks(save) + '개 · 에너지 ' + energyCost['fire-ceramic'];
-  el('repair').hidden = !save?.front || condition >= save.drillMax || save.drillMax <= 0 || ceramic < ceramicPerRepair;
+  el('repair').hidden = !save?.front || condition >= save.drillMax && save.drillMax > 0 || ceramic < repairCost(save);
   el('repair').disabled = false;
-  el('emergency').hidden = !save?.front || condition !== 0 || ceramic >= ceramicPerRepair || save.rocks >= ceramicRocks(save);
+  el('emergency').hidden = !save?.front || condition !== 0 || ceramic >= repairCost(save) || save.rocks >= ceramicRocks(save);
   el('emergency').disabled = !!laserJob || (!el('emergency').hidden && !laserHit());
   if (panel && save?.front) {
     el('materials').textContent = '세라믹 ' + ceramic + (condition < 100 && !ceramic ?
@@ -1696,10 +1692,6 @@ el('capture').onclick = () => {
   write({type: 'capture', id: pending.id}, () =>
     message((findById(pending.kind) ? findLabel(pending) : specimenLabel(pending.kind, pending.variant, pending.element, pending.form)) + ' 회수'));
 };
-el('equip-head').onclick = () => {
-  const head = bestHead();
-  if (head) write({type: 'equip-head', id: head.id}, () => message('드릴 헤드 교체 · 내구도 ' + save.drillCondition + '%'));
-};
 el('salvage').onclick = () => {
   const [, find, variant] = (el('decompose-source').value ?? '').split(':');
   write({type: 'salvage', find, variant}, () => message('부품 회수 · ' + partsOf(find, variant).map(id => parts[id].name).join(' · ')));
@@ -1728,7 +1720,7 @@ el('repair').onclick = () => { const before = save.drillMax; write('repair', () 
   laserJob = null;
   contact = null;
   timer = 0;
-  message('드릴 수리 완료 · 드릴 ' + save.drillMax + '% · 최대 내구도 -' + (before - save.drillMax) + '%');
+  message(repairText(before));
 }); };
 el('emergency').onclick = () => {
   if (busy || laserJob || save?.drillCondition !== 0) return;
@@ -2442,13 +2434,12 @@ function frame(time) {
         trauma, sinceCut: age - lastCut, reduced: reducedMotion,
         mounted: !!save?.front && save.drillCondition !== 0,
         minerals: !!save?.front,
-        focus: !!fittedAndWorking(save, 'lamp'),
         working,
         dt: drawDt,
         blockOptions: save?.front ? blockOptions() : [1],
         mining: save?.front && save.drillCondition !== 0 ? mining : null,
         aims: aims.map(a => ({corner: a.corner, size: a.size, progress: Math.min(1, (age - a.start) / aimSeconds)})),
-        viewReach: save?.front ? viewReach(save, !!fittedAndWorking(save, 'lamp')) : 15,
+        viewReach: save?.front ? viewReach(save) : 15,
         sideLamps: save?.front ? level(save, 'lamps') : 0,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age})),
         portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered, bodyRadius(save) / baseRadius) : 0,
