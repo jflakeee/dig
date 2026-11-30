@@ -392,6 +392,17 @@ export function createView3d(canvas) {
   outline.visible = false;
   outline.renderOrder = 2;
   scene.add(outline);
+  const strokeOutlines = [];
+  // Weapon lock-on: the same outline in red, one per aim.
+  const aimOutlines = [0, 1].map(() => {
+    const o = outline.clone();
+    o.material = outline.material.clone();
+    o.material.color.set(0xff5a4a);
+    o.children[0].material = outline.children[0].material.clone();
+    o.children[0].material.color.set(0xff3a2a);
+    scene.add(o);
+    return o;
+  });
 
   // Portals: a shader surface on the opening and a coloured glow.
   const portalMaterial = new THREE.ShaderMaterial({
@@ -688,15 +699,37 @@ export function createView3d(canvas) {
     beam.material.opacity = 0.05 * light[2];
 
     const m = s.mining;
-    outline.visible = !!m;
+    outline.visible = false;
     if (m) {
-      outline.scale.setScalar(m.size);
-      outline.position.set(...m.corner.map(v => v + m.size / 2));
       const pulse = s.reduced ? 1 : 0.85 + 0.15 * Math.sin(now * 9);
       outline.material.opacity = (0.6 + 0.4 * m.progress) * pulse;
       outline.material.color.setHSL(0.1 - 0.07 * m.progress, 1, 0.6 + 0.15 * m.progress);
       outline.children[0].material.opacity = 0.05 + 0.18 * m.progress;
     }
+    // One outline per block the stroke takes; they share the main one's material.
+    while (strokeOutlines.length < (m?.targets.length ?? 0)) {
+      const o = new THREE.LineSegments(outline.geometry, outline.material);
+      o.add(new THREE.Mesh(outline.children[0].geometry, outline.children[0].material));
+      o.renderOrder = 2;
+      scene.add(o);
+      strokeOutlines.push(o);
+    }
+    strokeOutlines.forEach((o, i) => {
+      const t = m?.targets[i];
+      o.visible = !!t;
+      if (!t) return;
+      o.scale.setScalar(t.size);
+      o.position.set(...t.corner.map(v => v + t.size / 2));
+    });
+    aimOutlines.forEach((o, i) => {
+      const a = s.aims?.[i];
+      o.visible = !!a;
+      if (!a) return;
+      o.scale.setScalar(a.size);
+      o.position.set(...a.corner.map(v => v + a.size / 2));
+      o.material.opacity = 0.5 + 0.5 * a.progress;
+      o.children[0].material.opacity = 0.06 + 0.2 * a.progress;
+    });
     showPortals(world, center);
     portalMaterial.uniforms.time.value = now;
     portalMaterial.uniforms.era.value = Math.floor(now / 3) % 3;
