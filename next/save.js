@@ -15,6 +15,7 @@ import { chooseEnding, endingCounters, counterFor, endingById } from './endings.
 import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance } from './train.js';
 import { craftRecipes, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange } from './upgrades.js';
+import { maxLamps } from './lamps.js';
 import { automations, fresh as freshAutomation, validAutomation, repairThresholds, defaultRepairBelow } from './automation.js';
 import { winChance, maxPieces, baseValue, validMultiple, validGambleLog } from './gamble.js';
 import { valueOf } from './trade.js';
@@ -31,7 +32,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 29;
+export const saveVersion = 30;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -95,6 +96,8 @@ export const migrations = {
       keep: (s.keep ?? []).filter(k => !removedKinds.some(r => k.endsWith(':' + r)))};
   },  // The repair automation's threshold, chosen in the menu.
   28: s => ({...s, repairBelow: defaultRepairBelow}),
+  // The lamps upgrade stops once every direction is lit.
+  29: s => ({...s, upgrades: {...s.upgrades, lamps: Math.min(maxLamps, s.upgrades.lamps)}}),
 
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
