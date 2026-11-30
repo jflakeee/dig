@@ -292,6 +292,10 @@ export function createView3d(canvas) {
   scene.add(lavaLight);
   const heatLight = new THREE.PointLight(theme.heat, 0, 4, 1.6);
   scene.add(heatLight);
+  // Light thrown back from a weapon's aim and hit: the stones around the
+  // target show in its red glow (present from the start, so no recompile).
+  const aimLight = new THREE.PointLight(0xff6048, 0, 3, 2);
+  scene.add(aimLight);
 
   // Terrain: one instanced mesh per stone variant, only cells that face open air.
   const stoneMaterial = new THREE.MeshStandardMaterial({roughness: 0.93, metalness: 0.02, flatShading: true});
@@ -721,6 +725,17 @@ export function createView3d(canvas) {
       o.scale.setScalar(t.size);
       o.position.set(...t.corner.map(v => v + t.size / 2));
     });
+    // The aim glows brighter as the shot nears; a laser hit flares for its beam.
+    const aim = s.aims?.[0], hit = (s.strikes ?? []).find(st => st.kind === 'mining_laser');
+    if (aim) {
+      aimLight.position.set(...aim.corner.map(v => v + aim.size / 2));
+      aimLight.intensity = 0.25 + 0.9 * aim.progress;
+      aimLight.distance = 1.8 + aim.size;
+    } else if (hit) {
+      aimLight.position.set(...hit.to);
+      aimLight.intensity = 1.4;
+      aimLight.distance = 2.6;
+    } else aimLight.intensity = 0;
     aimOutlines.forEach((o, i) => {
       const a = s.aims?.[i];
       o.visible = !!a;
