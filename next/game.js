@@ -2,7 +2,7 @@ import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance } from './world.js';
-import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach } from './upgrades.js';
+import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth } from './upgrades.js';
 import { readSave, commit, saveKey, decomposeQueue, maxWear, fabricationMs, ceramicPerRepair, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
@@ -1323,7 +1323,9 @@ function hud(now = false) {
   if (panel && save.front) {
     const cargo = el('cargo');
     // Hull, drill and energy live in the gauges; the menu keeps only what they don't show.
-    if (save.drillMax < 100) cargo.textContent = [cargo.textContent, '드릴 최대 내구도 ' + save.drillMax + '%'].filter(Boolean).join(' | ');
+    const grown = growth(save);
+    cargo.textContent = [cargo.textContent, save.drillMax < 100 ? '드릴 최대 내구도 ' + save.drillMax + '%' : '',
+      grown >= 1.005 ? '기체 크기 ×' + grown.toFixed(2) + ' (채굴 ' + num(save.blocksMined) + ')' : ''].filter(Boolean).join(' | ');
   }
   const condition = save?.drillCondition ?? 100;
   const ceramic = save?.ceramic ?? 0;
