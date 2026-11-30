@@ -100,7 +100,7 @@ function settleBids(s) {
 // from the hull and upward, at a speed fixed by the block. It stays in that
 // chunk's saved state until collected or until the chunk collapses.
 // Operations that break blocks from a distance (docs/dig-survivor-loop.md §2).
-export const remoteTypes = new Set(['strike']);
+export const remoteTypes = new Set(['strike', 'crumble']);
 // A piece left where it was mined: flung from a full machine, or simply
 // dropped beyond the collector's reach (it settles in place).
 function eject(session, where, id, what, fling = true) {
@@ -633,12 +633,12 @@ export async function commit(revision, operation, session) {
       throw Error('다른 탭에서 진행이 바뀌었습니다. 다시 열어 주세요.');
     // Several drills cut several cells in one stroke; each cell is still paid once.
     // A remote device's shot fires once (energy, wear) and then breaks its cells.
-    const cells = ['drill', 'strike'].includes(operation?.type) && operation.cells;
+    const cells = ['drill', 'strike', 'crumble'].includes(operation?.type) && operation.cells;
     if (cells !== undefined && cells !== false && (!Array.isArray(cells) || !cells.length || cells.length > 64))
       throw Error('채굴 기록이 바뀌었습니다.');
     const ops = !cells ? [operation] : operation.type === 'strike'
       ? [{type: 'fire-device', device: operation.device}, ...cells.map(cell => ({type: 'strike', cell}))]
-      : cells.map(cell => ({type: 'drill', cell}));
+      : cells.map(cell => ({type: operation.type, cell}));
     let changed = false;
     for (const op of ops) {
       if (op.type === 'drill' && s.drillCondition === 0) break;
@@ -661,7 +661,7 @@ function step(s, operation, session) {
       if (s.energy < cost) throw Error('에너지 부족 · 필요 ' + cost + ' (보유 ' + s.energy + ')');
       s.energy -= cost;
     }
-    if (['collect', 'drill', 'laser', 'strike'].includes(type)) {
+    if (['collect', 'drill', 'laser', 'strike', 'crumble'].includes(type)) {
       // The work key is the cell's chunk, generation and index. A cell already
       // excavated in the committed world returns the committed result unpaid.
       if (!vector(operation?.cell, Number.isSafeInteger) || !session) throw Error('채굴 기록이 바뀌었습니다.');
@@ -757,6 +757,9 @@ function step(s, operation, session) {
         break;
       }
       case 'strike':
+      case 'crumble':
+        // A loose lump breaks apart (docs/dig-genre-mechanics.md §3); like a
+        // remote strike, what falls beyond the collector's reach stays there.
         if (!s.front) throw Error('채굴 기록이 바뀌었습니다.');
         break;
       case 'set-layout': {
