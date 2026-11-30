@@ -32,7 +32,8 @@ test('upgrades widen the hold, the body and the cut', () => {
   assert.deepEqual(carFill({...s, rocks: 3200, minerals: {}}), [1, 800 / 1600, 0]);
   assert.ok(Math.abs(bodyRadius(s) - 0.92 * 1.4) < 1e-9);
   assert.equal(drillCount(s), 3);
-  assert.equal(cellsPerStroke(s), 6);
+  // Three drills, bore 1 (×2), body ×1.4 → cross-section ×1.96.
+  assert.equal(cellsPerStroke(s), 12);
   assert.equal(cellsPerStroke({}), 1);
 });
 
@@ -109,5 +110,39 @@ test('the machine grows with what it has mined, ever slower', async () => {
   assert.ok(Math.abs(at(7500) - 2) < 1e-9);
   assert.ok(at(1e6) > at(1e5));
   assert.ok(Math.abs(bodyRadius({blocksMined: 7500, upgrades: {body: 0}}) - 2 * baseRadius) < 1e-9);
-  assert.equal(cellsPerStroke({blocksMined: 7500, upgrades: {drills: 1, bore: 0}}), 4);
+  assert.equal(cellsPerStroke({blocksMined: 7500, upgrades: {drills: 1, bore: 0}}), 8);
+});
+
+test('a bigger body clears its wider tunnel as fast as the base body clears its own', () => {
+  // Cells to clear per metre grow with the cross-section; so does the cut.
+  for (const body of [0, 3, 6, 12]) {
+    const s = {upgrades: {body, drills: 0, bore: 0}};
+    const r = bodyRadius(s), perMetre = Math.PI * r * r;
+    const base = Math.PI * 0.92 * 0.92;
+    assert.ok(Math.abs(cellsPerStroke(s) / perMetre - 1 / base) / (1 / base) < 0.25, String(body));
+  }
+});
+
+test('a stroke wears the drill once however many cells it takes', async t => {
+  const data = mockStorage(t);
+  start(data, {drillCondition: 100});
+  const world = createWorld(true, () => 0);
+  const cells = [[0, 0, 3], [1, 0, 3], [0, 1, 3], [1, 1, 3], [0, 0, 4], [1, 0, 4]];
+  for (const c of cells) world.dig(...c);
+  const w = world.snapshot();
+  delete w.seed;
+  t.mock.method(Math, 'random', () => 0);
+  const s = await commit(readSave().revision, {type: 'drill', cell: cells[0], cells},
+    {pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: w});
+  assert.equal(s.blocksMined, 6);
+  assert.equal(s.drillCondition, 98);
+});
+
+test('only rock in the direction of motion stops the hull', async () => {
+  const { blockingCells } = await import('../next/world.js');
+  const around = [[0, 0, 2], [0, 0, -2], [2, 0, 0], [-2, 0, 0], [1, 0, 1]];
+  const ahead = blockingCells(around, [0.5, 0.5, 0.5], [0, 0, 1]);
+  assert.deepEqual(ahead, [[0, 0, 2], [1, 0, 1]]);
+  assert.deepEqual(blockingCells(around, [0.5, 0.5, 0.5], [0, 0, -1]), [[0, 0, -2]]);
+  assert.deepEqual(blockingCells(around, [0.5, 0.5, 0.5], [0, 0, 0]), []);
 });

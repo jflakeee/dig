@@ -55,6 +55,13 @@ export function savedAir(state, index) {
   return (atob(state.air).charCodeAt(index >> 3) & (1 << (index & 7))) !== 0;
 }
 export { roll };
+// Of the cells the hull overlaps, those that stop a move along `step`: only
+// cells in the direction of motion. The hull can always back away from rock,
+// so a body that grew in place (upgrade or growth) is not wedged by the rock
+// behind or beside it.
+export function blockingCells(cells, from, step) {
+  return cells.filter(c => c.reduce((sum, v, i) => sum + (v + 0.5 - from[i]) * step[i], 0) > 0);
+}
 export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed) {
   seed = (saved?.seed ?? seed ?? Math.random() * 4294967296) >>> 0;
   random ??= key => roll(seed, key);
