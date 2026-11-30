@@ -3,7 +3,7 @@ import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth } from './upgrades.js';
-import { readSave, commit, saveKey, decomposeQueue, maxWear, fabricationMs, ceramicPerRepair, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge } from './save.js';
+import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, ceramicPerRepair, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, drillInterval, sensorRange, anchorMass } from './equipment.js';
@@ -858,10 +858,10 @@ function showQuick() {
   el('quick-repair').hidden = condition >= save.drillMax || save.drillMax <= 0;
   el('quick-repair').textContent = ceramic >= ceramicPerRepair ? '드릴 수리 · 세라믹 1' : canFire ? '드릴 수리 · 세라믹 가열부터' : '드릴 수리 · 재료 부족';
   el('quick-repair').disabled = ceramic < ceramicPerRepair && !canFire;
-  const n = Math.min(decomposeQueue(save).length, Math.floor(save.energy / energyCost.decompose));
-  el('quick-decompose').textContent = n ? '전체 분해 · ' + n + '개' : decomposeQueue(save).length ? lowPower('decompose') : '분해할 화물 없음';
-  el('quick-decompose').disabled = !n;
-  el('quick-decompose').hidden = !decomposeQueue(save).length;
+  // Sell everything: every mineral not kept, at this cycle's offers.
+  const quote = sellAllQuote(save);
+  el('quick-sell').textContent = '전체 판매 · ' + credit(quote.credits);
+  el('quick-sell').hidden = !quote.count;
 }
 // One status gauge: fill 0..1, a short value, a warning tint and an optional
 // ceiling mark (the drill's shrinking maximum).
@@ -880,9 +880,10 @@ el('quick-repair').onclick = () => {
   }
   else write('fire-ceramic', () => message('세라믹 가열 완료 · 한 번 더 누르면 드릴을 수리합니다'));
 };
-el('quick-decompose').onclick = () => {
-  const before = save.decomposeCount;
-  write({type: 'decompose-all'}, () => message('전체 분해 · ' + (save.decomposeCount - before) + '개 · 보관 중인 종류는 제외'));
+el('quick-sell').onclick = () => {
+  const quote = sellAllQuote(save);
+  if (!quote.count) return;
+  write({type: 'sell-all', credits: quote.credits}, () => message('전체 판매 · 광물 ' + num(quote.count) + '개 · ' + credit(quote.credits) + ' · 보관 중인 종류는 제외', {hold: true}));
 };
 function showTrain() {
   const box = el('train');
