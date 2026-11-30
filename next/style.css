@@ -681,7 +681,7 @@ aside {
   border-color: var(--accent);
 }
 #actionbar.open #quick-repair,
-#actionbar.open #quick-decompose {
+#actionbar.open #quick-sell {
   visibility: hidden;
 }
 button:disabled {

@@ -214,6 +214,21 @@ function tradeTarget(s, op) {
   return {thing: piece, piece, origin: op.source === 's' ? 'specimens' : 'finds',
     key: op.source + ':' + piece.kind + ':' + (piece.element ?? piece.variant), take: () => list.splice(at, 1)};
 }
+// Selling every mineral in the hold that is not kept: how many pieces and
+// for how many credits, at this cycle's offers.
+export function sellAllQuote(s) {
+  let count = 0, credits = 0;
+  for (const id of Object.keys(variants)) {
+    if (s.keep?.includes('m:' + id)) continue;
+    for (const [variant, n] of Object.entries(variantCounts(s, id))) {
+      const price = n > 0 && sellPrice(s, {source: 'm', kind: id, variant});
+      if (!price) continue;
+      count += n;
+      credits += price * n;
+    }
+  }
+  return {count, credits};
+}
 export function sellPrice(s, op) {
   const t = tradeTarget(s, op);
   return t && sellQuote(s.marketSeed, marketCycle(s.marketTime), t.thing, t.key);
@@ -869,6 +884,22 @@ function step(s, operation, session) {
         s.credits += price;
         addTrace(s, t.thing);
         s.insight.trades++;
+        break;
+      }
+      case 'sell-all': {
+        // Every mineral in the hold that is not kept, at this cycle's offers.
+        // The quoted total must still hold; otherwise show the new one first.
+        const quote = s.front && sellAllQuote(s);
+        if (!quote?.count) throw Error('판매할 광물이 없습니다.');
+        if (quote.credits !== operation.credits) throw Error('시세가 바뀌었습니다. 새 가격을 확인해 주세요.');
+        for (const id of Object.keys(variants)) {
+          if (s.keep.includes('m:' + id)) continue;
+          let sold = false;
+          for (const [variant, n] of Object.entries(variantCounts(s, id)))
+            for (let i = 0; i < n; i++) { spendVariant(s, id, variant); sold = true; }
+          if (sold) { addTrace(s, {mineral: id}); s.insight.trades++; }
+        }
+        s.credits += quote.credits;
         break;
       }
       case 'buy': {
