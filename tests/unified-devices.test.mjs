@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { energyGain } from '../next/energy.js';
 import { test } from 'node:test';
 import { devices, pickTarget, laserCells, blastCells } from '../next/devices.js';
 import { craftRecipes } from '../next/craft.js';
@@ -51,7 +52,8 @@ test('a strike spends energy and wear once; far yields drop in place, near ones 
   const before = readSave();
   const s = await commit(before.revision, {type: 'strike', device: 'mining_laser', cells: [[0, 0, 2], [0, 0, 5]]},
     {pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: world.snapshot()});
-  assert.equal(s.energy, before.energy - devices.mining_laser.energy);
+  // The shot costs its energy; each broken block gives its dust back.
+  assert.equal(s.energy, before.energy - devices.mining_laser.energy + 2 * energyGain.strike);
   assert.equal(s.equipment.weapon.durability, 99);
   assert.equal(s.blocksMined, before.blocksMined + 2);
   // The cell 1.5 m out was drawn in; the one 4.5 m out lies settled where it was.

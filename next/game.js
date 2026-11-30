@@ -18,13 +18,17 @@ import { selfParts, recall, traderLook, lossNote, makerNote, finalMemory, deathE
 import { endingById, endings, epilogue, allEndingsSeen, playable, endingCount } from './endings.js';
 import { portalCost, researchProgress } from './portal.js';
 import { createDirector, settings as storySettings } from './story.js';
-import { energyCap, energyCost } from './energy.js';
+import { energyCap, energyCost, autoReserve, spare } from './energy.js';
 import { turn, upright, edgeRate, edge, turnKeys } from './look.js';
 import { periodicCell } from './periodic.js';
 import { setText, syncRows, syncLines, actionRow, syncOptions, syncChips, costRow, setAction, blocked } from './rows.js';
 import { parts, partIds, partsOf, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, partCount } from './parts.js';
 // Whether the buffer covers an operation's energy, and a short reason when not.
 const powered = type => (save?.energy ?? energyCap) >= (energyCost[type] ?? 0);
+// Automations and remote devices spend only above the reserve.
+const autoPowered = type => spare(save?.energy, energyCost[type] ?? 0);
+// Set while a fitted device waits for the reserve, shown in the HUD.
+let deviceWaiting = false;
 const lowPower = type => '에너지 부족 · 필요 ' + energyCost[type];
 import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, machineLength, wagonLength, crossingCars } from './train.js';
 let crossing = null;
@@ -642,11 +646,11 @@ function automate() {
     const price = op && sellPrice(save, op);
     if (price) { write({type: 'sell', ...op, price}, () => message('자동 판매 · ' + variantName(id, v) + ' · ' + credit(price))); return true; }
   }
-  if (isOn(save, 'decompose') && powered('decompose')) {
+  if (isOn(save, 'decompose') && autoPowered('decompose')) {
     const p = save.finds.find(q => ['household', 'artifact', 'alien'].includes(findById(q.kind).category) && findPiece(q.kind, q.variant));
     if (p) { write({type: 'decompose', find: p.kind, variant: p.variant}, () => message('자동 분해 · ' + pieceName(p))); return true; }
   }
-  if (isOn(save, 'analyze') && !save.researchJob && powered('research')) {
+  if (isOn(save, 'analyze') && !save.researchJob && autoPowered('research')) {
     const kind = save.finds.map(p => p.kind).find(k => studies[k] && !save.research.includes(k) &&
       Object.entries(studies[k].cost).every(([e, g]) => (save.elements[e] ?? 0) >= g));
     if (kind) { write({type: 'research', kind}, () => message('자동 분석 시작 · ' + findById(kind).name)); return true; }
@@ -711,8 +715,14 @@ function showPortal() {
 function showMounting() {
   const out = el('mounting');
   const busy = save?.front ? Object.entries(save.equipment ?? {}).map(([slot, p]) => [slot, p, mounting(save, slot)]).filter(([, , left]) => left > 0) : [];
-  out.hidden = !busy.length;
-  if (!busy.length) return;
+  out.hidden = !busy.length && !deviceWaiting;
+  if (!busy.length) {
+    if (!deviceWaiting) return;
+    const text = '원격 장치 대기 · 에너지 ' + autoReserve + ' 비축 중';
+    if (out.textContent !== text) out.textContent = text;
+    out.style.setProperty('--done', Math.min(1, save.energy / autoReserve).toFixed(3));
+    return;
+  }
   const [slot, p, left] = busy.sort((a, b) => b[2] - a[2])[0];
   const total = mountSeconds[p.kind] || left;
   const text = '장착 중 · ' + (slots[p.kind]?.label ?? slot) + ' ' + Math.ceil(left) + '초' + (busy.length > 1 ? ' 외 ' + (busy.length - 1) : '');
@@ -2140,6 +2150,7 @@ function strokeTargets(cells) {
   return out;
 }
 function fireDevices(dt) {
+  let waiting = false;
   strikes = strikes.filter(s => s.until > age);
   for (const b of bombs.filter(b => age >= b.at)) {
     bombs.splice(bombs.indexOf(b), 1);
@@ -2151,7 +2162,10 @@ function fireDevices(dt) {
     const piece = fittedAndWorking(save, slot), spec = piece && devices[piece.kind];
     if (!spec) { deviceClock[slot] = 0; continue; }
     deviceClock[slot] += dt;
-    if (deviceClock[slot] < spec.period || busy || save.energy < spec.energy) continue;
+    if (deviceClock[slot] < spec.period) continue;
+    // A device waits while the buffer is at the reserve; it fires again once it recovers.
+    if (!spare(save.energy, spec.energy)) { waiting = true; continue; }
+    if (busy) continue;
     deviceClock[slot] = 0;
     if (piece.kind === 'time_bomb') {
       // Left behind the machine; it goes off after its fuse.
@@ -2186,6 +2200,7 @@ function fireDevices(dt) {
     if (save.energy < spec.energy) continue;
     strike('micro_missile', blastCells(world.solid, f.target.map(v => v + 0.5), spec.radius), f.from, f.target.map(v => v + 0.5));
   }
+  deviceWaiting = waiting;
 }
 // Snake: a nearly full hold adds a wagon by itself, at most one every three
 // seconds, when the materials are there.
