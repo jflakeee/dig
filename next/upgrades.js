@@ -22,11 +22,15 @@ export function upgradeCost(s, id) {
   return Object.fromEntries(Object.entries(upgrades[id].cost).map(([k, n]) => [k, n * next]));
 }
 export const baseRadius = 0.92;
-export const bodyRadius = s => baseRadius * (1 + 0.2 * level(s, 'body'));
+// Katamari: the machine grows with everything it has mined, without end but
+// ever slower: ×1.25 at 500 blocks, ×1.5 at 1,500, ×2 at 7,500 (docs/dig-genre-mechanics.md §4).
+export const growth = s => 1 + 0.25 * Math.log2(1 + (s?.blocksMined ?? 0) / 500);
+export const bodyRadius = s => baseRadius * (1 + 0.2 * level(s, 'body')) * growth(s);
 export const drillCount = s => 1 + level(s, 'drills');
 export const drillSize = s => 1 + 0.35 * level(s, 'bore');
 // Blocks cut in one stroke: every drill takes one, plus one more per bore level.
-export const cellsPerStroke = s => drillCount(s) * (1 + level(s, 'bore'));
+// Bigger, it swallows more at once.
+export const cellsPerStroke = s => Math.round(drillCount(s) * (1 + level(s, 'bore')) * growth(s));
 // Cells drawn around the machine: 15, +3 for each lamp (the fitted work lamp
 // and each added one), at most 30 for the cost of drawing (docs/dig-genre-mechanics.md §1).
 export const viewReach = (s, lampFitted) => Math.min(30, 15 + 3 * (level(s, 'lamps') + (lampFitted ? 1 : 0)));

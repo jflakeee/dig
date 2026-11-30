@@ -100,3 +100,15 @@ test('each lamp widens the view by three cells, up to 30', async () => {
   assert.equal(viewReach({upgrades: {lamps: 3}}, true), 27);
   assert.equal(viewReach({upgrades: {lamps: 9}}, true), 30);
 });
+
+test('the machine grows with what it has mined, ever slower', async () => {
+  const { growth, bodyRadius, cellsPerStroke, baseRadius } = await import('../next/upgrades.js');
+  const at = n => growth({blocksMined: n});
+  assert.equal(at(0), 1);
+  assert.ok(Math.abs(at(500) - 1.25) < 1e-9);
+  assert.ok(Math.abs(at(1500) - 1.5) < 1e-9);
+  assert.ok(Math.abs(at(7500) - 2) < 1e-9);
+  assert.ok(at(1e6) > at(1e5));
+  assert.ok(Math.abs(bodyRadius({blocksMined: 7500, upgrades: {body: 0}}) - 2 * baseRadius) < 1e-9);
+  assert.equal(cellsPerStroke({blocksMined: 7500, upgrades: {drills: 1, bore: 0}}), 4);
+});
