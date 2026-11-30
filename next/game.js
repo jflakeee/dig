@@ -134,6 +134,8 @@ let age = 0,
   osc,
   gain;
 let contact = null, fracture = null, installedUntil = 0;
+// The block being drilled: its lowest corner, size and how far along the cut is.
+let mining = null;
 let lastRockGain = -Infinity;
 let nextHullRepair = 0;
 let nextAutomation = 0;
@@ -2312,7 +2314,9 @@ function tick(dt) {
     }
     timer += dt;
     // A large block takes as many times longer as it is cells across.
-    const size = bigBlock(world.solid, world.seed, target, blockOptions())?.k ?? 1;
+    const whole = bigBlock(world.solid, world.seed, target, blockOptions());
+    const size = whole?.k ?? 1;
+    mining = {corner: whole ? whole.cells[0] : target, size, progress: Math.min(1, timer / (drillInterval(save) * size))};
     if (timer >= drillInterval(save) * size) {
       timer = 0;
       // Every drill, and every bore level, cuts one more of the nearest blocks;
@@ -2331,6 +2335,7 @@ function tick(dt) {
   releaseChains();
   timer = 0;
   targetTag = '';
+  mining = null;
   // Nothing in the way, but blocks within reach ahead: the drills cut them
   // while the machine keeps moving.
   reachTimer += dt;
@@ -2411,6 +2416,7 @@ function frame(time) {
         working,
         dt: drawDt,
         blockOptions: save?.front ? blockOptions() : [1],
+        mining: save?.front && save.drillCondition !== 0 ? mining : null,
         viewReach: save?.front ? viewReach(save, !!fittedAndWorking(save, 'lamp')) : 15,
         sideLamps: save?.front ? level(save, 'lamps') : 0,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age})),
