@@ -8,7 +8,7 @@ import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, drillInterval, sensorRange, anchorMass } from './equipment.js';
 import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain } from './research.js';
-import { automations, automationIds, isOn } from './automation.js';
+import { automations, automationIds, isOn, nextThreshold } from './automation.js';
 import { arrivalReading } from './arrival.js';
 import { valueCollapse, collapseNotes, showsEndless } from './value.js';
 import { stages as insightStages, insightStage, traceKey } from './insight.js';
@@ -580,9 +580,18 @@ function showAutomation() {
     if (auto.unlocked.includes(id)) return 1;
     return !job && free >= a.credits && powered('automate') && Object.entries(a.elements).every(([e, g]) => (save.elements[e] ?? 0) >= g) ? 0 : 2;
   };
-  syncRows(el('automation-list'), readyFirst('automation', automationIds, automationRank).map(key => ({key})), () => {
+  syncRows(el('automation-list'), readyFirst('automation', automationIds, automationRank).map(key => ({key})), row => {
     const act = document.createElement('button');
     const li = costRow(act);
+    // The repair automation's threshold cycles 30 → 50 → 70 → 90%.
+    if (row.key === 'repair') {
+      const at = Object.assign(document.createElement('button'), {className: 'threshold', hidden: true});
+      at.onclick = () => {
+        const value = nextThreshold(save.repairBelow);
+        write({type: 'repair-threshold', value}, () => message('자동 드릴 수리 기준 · ' + value + '% 미만'));
+      };
+      li.insertBefore(at, act);
+    }
     act.onclick = () => {
       if (blocked(act, message)) return;
       const id = li.row.key;
@@ -600,7 +609,12 @@ function showAutomation() {
     const short = missing(chips);
     const state = done ? 'ready' : job ? 'busy' : short.length ? 'short' : 'ready';
     li.className = done || state === 'ready' ? 'ready' : '';
-    setText(li.firstChild, a.label + ' · ' + a.effect);
+    setText(li.firstChild, a.label + ' · ' + (id === 'repair' ? a.effect.replace('기준', (save.repairBelow ?? 50) + '%') : a.effect));
+    const at = li.querySelector('.threshold');
+    if (at) {
+      at.hidden = !done;
+      setText(at, '기준 ' + (save.repairBelow ?? 50) + '% ▸');
+    }
     syncChips(li.children[1], chips);
     setAction(li.lastChild, state, done ? (isOn(save, id) ? '켜짐 · 끄기' : '꺼짐 · 켜기') : job?.id === id ? '연구 중' : job ? '다른 연구 진행 중' :
       short.length ? short.join(', ') + ' 부족' : '연구', '부족 · ' + short.join(', '));
@@ -610,7 +624,7 @@ function showAutomation() {
 // Presses one automated button when its condition holds; true when it wrote.
 function automate() {
   if (isOn(save, 'capture') && save.captures?.length && !el('capture').hidden) { el('capture').click(); return true; }
-  if (isOn(save, 'repair') && (save.drillCondition ?? 100) < 50) {
+  if (isOn(save, 'repair') && (save.drillCondition ?? 100) < (save.repairBelow ?? 50)) {
     if ((save.ceramic ?? 0) >= repairCost(save)) { write('repair', () => message('자동 드릴 수리')); return true; }
     if (save.rocks >= ceramicRocks(save) && powered('fire-ceramic')) { write('fire-ceramic', () => message('자동 세라믹 가열')); return true; }
   }

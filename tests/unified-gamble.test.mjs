@@ -21,7 +21,7 @@ const start = (data, extra) => data.set(saveKey, JSON.stringify({...readSave(), 
 test('every category has targets with a base value', () => {
   for (const c of Object.keys(categories)) assert.ok(targets(c, mineralIds).length > 0 && targets(c, mineralIds).every(([, v]) => v > 0), c);
   assert.equal(baseValue('mineral', 'gold', mineralIds), 40);
-  assert.equal(baseValue('research', 'repair', mineralIds), 200);
+  assert.equal(baseValue('research', 'repair', mineralIds), 80);
 });
 
 test('the pledge takes free credits first, then the most plentiful minerals', t => {

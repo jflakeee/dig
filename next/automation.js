@@ -1,7 +1,7 @@
 // Automation studies (docs/dig-upgrades-camera-automation-trade-gamble.md 4).
 // Each unlocks a switch that presses one menu button on its own. Trial values.
 const table = [
-  ['repair', '자동 세라믹·드릴 수리', 200, {Si: 5}, 30, '드릴 내구도 50% 미만이면 세라믹을 굽고 수리'],
+  ['repair', '자동 세라믹·드릴 수리', 80, {Si: 2}, 15, '드릴 내구도가 기준 미만이면 세라믹을 굽고 수리'],
   ['wagon', '자동 화물칸 연결', 300, {Fe: 10}, 45, '적재 90% 이상이고 16 m 안쪽이면 화물칸 연결'],
   ['decompose', '자동 분해', 300, {C: 5}, 45, '생활물품과 지구 물건을 하나씩 분해'],
   ['analyze', '자동 분석', 400, {O: 5}, 60, '분석 대기 물질을 차례로 분석하고 기억막 판독'],
@@ -14,6 +14,10 @@ export const automations = Object.fromEntries(table.map(([id, label, credits, el
   [id, {id, label, credits, elements, seconds, effect}]));
 export const automationIds = Object.keys(automations);
 export const fresh = () => ({unlocked: [], off: [], job: null});
+// Drill condition below which the repair automation acts, chosen in the menu.
+export const repairThresholds = [30, 50, 70, 90];
+export const defaultRepairBelow = 50;
+export const nextThreshold = at => repairThresholds[(repairThresholds.indexOf(at) + 1) % repairThresholds.length];
 export const isOn = (s, id) => !!s?.automation?.unlocked.includes(id) && !s.automation.off.includes(id);
 export const validAutomation = a => !!a && Array.isArray(a.unlocked) && Array.isArray(a.off) &&
   a.unlocked.every(id => automations[id]) && new Set(a.unlocked).size === a.unlocked.length &&
