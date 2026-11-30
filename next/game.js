@@ -36,6 +36,7 @@ import { createView, portalMarker } from './view.js';
 import { createView3d, portalPull, exposedCells } from './view3d.js';
 import { devices, pickTarget, laserCells, blastCells } from './devices.js';
 import { layoutDirs, layoutShapes, layoutProbes, orderCells } from './layout.js';
+import { looseLumps } from './crumble.js';
 const el = (id) => document.getElementById(id);
 // The three.js renderer by default; the Canvas 2D ray tracer with ?renderer=2d
 // or when WebGL is unavailable.
@@ -1417,7 +1418,7 @@ loadWorld();
 hud();
 // A press that arrives while a save is running waits for it instead of being
 // lost; the world's own saves (mining, checkpoints) simply retry next frame.
-const worldOps = ['collect', 'drill', 'laser', 'strike', 'checkpoint', 'blast', 'pickup', 'collect-ejected', 'repair-hull', 'cross-chunk', 'transit', 'reboot'];
+const worldOps = ['collect', 'drill', 'laser', 'strike', 'crumble', 'checkpoint', 'blast', 'pickup', 'collect-ejected', 'repair-hull', 'cross-chunk', 'transit', 'reboot'];
 let queued = null;
 async function write(op, after) {
   if (fatal) return;
@@ -1429,7 +1430,7 @@ async function write(op, after) {
   hud();
   const type = op?.type ?? op;
   try {
-    let session = ['collect','drill','laser','strike','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','repair-hull','patch-hull'].includes(type)
+    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','repair-hull','patch-hull'].includes(type)
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
@@ -2113,9 +2114,25 @@ function growTrain() {
   lastGrowth = age;
   write({type: 'add-wagon', snake: true}, () => message('화물칸이 자라남 · ' + save.wagons.length + '량'));
 }
+// Territory: lumps a cut leaves loose break apart. They are found right
+// after the cut and broken on the next free save, so that save pays them
+// (a cell already open in the saved world would be paid nothing).
+const crumbling = [];
+function crumbleAround(cut) {
+  const queued = new Set(crumbling.map(c => c.join()));
+  crumbling.push(...looseLumps(world.solid, cut).filter(c => !queued.has(c.join())));
+}
+function flushCrumble() {
+  if (!crumbling.length || busy) return;
+  const cells = crumbling.splice(0, 64).filter(cell => world.dig(...cell));
+  if (!cells.length) return;
+  if (!reducedMotion) trauma = Math.min(1, trauma + 0.15);
+  write({type: 'crumble', cells}, () => message('덩어리 붕괴 · ' + cells.length + '칸'));
+}
 function strike(kind, cells, from, to) {
   const cut = cells.filter(cell => world.dig(...cell));
   if (!cut.length) return;
+  crumbleAround(cut);
   strikes.push({kind, from, to, until: age + (kind === 'mining_laser' ? 0.25 : 0.45)});
   if (kind !== 'mining_laser' && !reducedMotion) trauma = Math.min(1, trauma + 0.3);
   write({type: 'strike', device: kind, cells: cut.slice(0, 64)});
@@ -2126,6 +2143,7 @@ function tick(dt) {
   world.advance(dt);
   if (save?.front) fireDevices(dt);
   if (save?.front) growTrain();
+  if (save?.front) flushCrumble();
   const d = forward(yaw, pitch);
   if (!save.front) {
     if (busy) return;
@@ -2267,6 +2285,7 @@ function tick(dt) {
       // Every drill, and every bore level, cuts one more of the nearest blocks.
       const cut = blocks.slice(0, cellsPerStroke(save)).filter(cell => world.dig(...cell));
       if (!cut.length) return;
+      crumbleAround(cut);
       lastCut = age;
       write({type: 'drill', cell: cut[0], cells: cut}, () => {
         releaseChains();
@@ -2285,6 +2304,7 @@ function tick(dt) {
     reachTimer = 0;
     const cut = farther.sort(byProbe).slice(0, cellsPerStroke(save)).filter(cell => world.dig(...cell));
     if (cut.length) {
+      crumbleAround(cut);
       lastCut = age;
       write({type: 'drill', cell: cut[0], cells: cut});
     }
