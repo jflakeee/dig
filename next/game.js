@@ -2106,9 +2106,26 @@ function heatStone(hit, direction, elapsed, operation) {
 // at the best block in range every period, a bomb dropped behind that goes
 // off after its fuse. Shots are drawn for a moment; blasts shake the view.
 const deviceClock = {weapon: 0, dropper: 0};
+// Weapons outline their target for a moment before they fire.
+const aimSeconds = 0.5;
+const aims = [];
 let reachTimer = 0;
 const bombs = [];
 let strikes = [];
+// The blocks a cut will take, one entry per block (a large block once):
+// its lowest corner and size, for outlining. At most 24.
+function strokeTargets(cells) {
+  const seen = new Set(), out = [];
+  for (const cell of cells) {
+    const whole = bigBlock(world.solid, world.seed, cell, blockOptions());
+    const corner = whole ? whole.cells[0] : cell, key = corner.join() + ':' + (whole?.k ?? 1);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({corner, size: whole?.k ?? 1});
+    if (out.length >= 24) break;
+  }
+  return out;
+}
 function fireDevices(dt) {
   strikes = strikes.filter(s => s.until > age);
   for (const b of bombs.filter(b => age >= b.at)) {
@@ -2133,9 +2150,17 @@ function fireDevices(dt) {
     const isMineral = (x, y, z) => { const m = world.mineralAt(x, y, z); return !!m && (m.base !== 'rock' || !!m.companion); };
     const target = pickTarget(exposedCells(world, pos, Math.ceil(spec.range)), pos, spec.range, near, isMineral);
     if (!target) continue;
-    const cells = piece.kind === 'mining_laser' ? laserCells(world.solid, pos, target, spec.pierce, spec.range)
-      : blastCells(world.solid, target.map(v => v + 0.5), spec.radius);
-    strike(piece.kind, cells, pos.slice(), target.map(v => v + 0.5));
+    // A weapon locks on first: the target is outlined for a moment, then hit.
+    const whole = bigBlock(world.solid, world.seed, target, blockOptions());
+    aims.push({kind: piece.kind, target, corner: whole ? whole.cells[0] : target, size: whole?.k ?? 1, start: age, at: age + aimSeconds});
+  }
+  for (const aim of aims.filter(a => age >= a.at && !busy)) {
+    aims.splice(aims.indexOf(aim), 1);
+    const piece = fittedAndWorking(save, 'weapon'), spec = piece && devices[piece.kind];
+    if (piece?.kind !== aim.kind || !world.solid(...aim.target) || save.energy < spec.energy) continue;
+    const cells = aim.kind === 'mining_laser' ? laserCells(world.solid, pos, aim.target, spec.pierce, spec.range)
+      : blastCells(world.solid, aim.target.map(v => v + 0.5), spec.radius);
+    strike(aim.kind, cells, pos.slice(), aim.target.map(v => v + 0.5));
   }
 }
 // Snake: a nearly full hold adds a wagon by itself, at most one every three
@@ -2316,7 +2341,8 @@ function tick(dt) {
     // A large block takes as many times longer as it is cells across.
     const whole = bigBlock(world.solid, world.seed, target, blockOptions());
     const size = whole?.k ?? 1;
-    mining = {corner: whole ? whole.cells[0] : target, size, progress: Math.min(1, timer / (drillInterval(save) * size))};
+    // Every block this stroke will take is outlined, not only the first.
+    mining = {targets: strokeTargets(blocks.slice(0, cellsPerStroke(save))), progress: Math.min(1, timer / (drillInterval(save) * size))};
     if (timer >= drillInterval(save) * size) {
       timer = 0;
       // Every drill, and every bore level, cuts one more of the nearest blocks;
@@ -2339,6 +2365,10 @@ function tick(dt) {
   // Nothing in the way, but blocks within reach ahead: the drills cut them
   // while the machine keeps moving.
   reachTimer += dt;
+  // The next block within reach is outlined while the moving cut builds up.
+  if (farther.length && save.drillCondition !== 0) {
+    mining = {targets: strokeTargets(farther.slice().sort(byProbe).slice(0, cellsPerStroke(save))), progress: Math.min(1, reachTimer / drillInterval(save))};
+  }
   if (farther.length && save.drillCondition !== 0 && !busy && reachTimer >= drillInterval(save)) {
     reachTimer = 0;
     const cut = expandCut(world.solid, world.seed, farther.sort(byProbe).slice(0, cellsPerStroke(save)), blockOptions()).filter(cell => world.dig(...cell));
@@ -2417,6 +2447,7 @@ function frame(time) {
         dt: drawDt,
         blockOptions: save?.front ? blockOptions() : [1],
         mining: save?.front && save.drillCondition !== 0 ? mining : null,
+        aims: aims.map(a => ({corner: a.corner, size: a.size, progress: Math.min(1, (age - a.start) / aimSeconds)})),
         viewReach: save?.front ? viewReach(save, !!fittedAndWorking(save, 'lamp')) : 15,
         sideLamps: save?.front ? level(save, 'lamps') : 0,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age})),
