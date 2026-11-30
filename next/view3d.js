@@ -367,6 +367,17 @@ export function createView3d(canvas) {
     shadowDirty = true;
   }
 
+  // The block being drilled is outlined; the edge brightens as the cut nears
+  // its end. Slightly larger than the block so it never fights its faces.
+  const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.04, 1.04, 1.04)),
+    new THREE.LineBasicMaterial({color: 0xffc46b, transparent: true, fog: false, depthTest: false}));
+  // A faint glow inside the edges that grows with the cut.
+  outline.add(new THREE.Mesh(new THREE.BoxGeometry(1.02, 1.02, 1.02),
+    new THREE.MeshBasicMaterial({color: 0xffb35a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false})));
+  outline.visible = false;
+  outline.renderOrder = 2;
+  scene.add(outline);
+
   // Portals: a shader surface on the opening and a coloured glow.
   const portalMaterial = new THREE.ShaderMaterial({
     uniforms: {time: {value: 0}, era: {value: 0}},
@@ -651,6 +662,16 @@ export function createView3d(canvas) {
     beam.scale.setScalar(focus ? 0.7 : 1);
     beam.material.opacity = 0.05 * light[2];
 
+    const m = s.mining;
+    outline.visible = !!m;
+    if (m) {
+      outline.scale.setScalar(m.size);
+      outline.position.set(...m.corner.map(v => v + m.size / 2));
+      const pulse = s.reduced ? 1 : 0.85 + 0.15 * Math.sin(now * 9);
+      outline.material.opacity = (0.6 + 0.4 * m.progress) * pulse;
+      outline.material.color.setHSL(0.1 - 0.07 * m.progress, 1, 0.6 + 0.15 * m.progress);
+      outline.children[0].material.opacity = 0.05 + 0.18 * m.progress;
+    }
     showPortals(world, center);
     portalMaterial.uniforms.time.value = now;
     portalMaterial.uniforms.era.value = Math.floor(now / 3) % 3;
