@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { commit, readSave, saveKey } from '../next/save.js';
-import { energyCap, energyCost, addEnergy } from '../next/energy.js';
+import { energyCap, energyCost, addEnergy, energyGain, autoReserve, spare } from '../next/energy.js';
 import { createWorld } from '../next/world.js';
 
 function mockStorage(t) {
@@ -52,4 +52,13 @@ test('a version-18 save starts full and an impossible energy is rejected', t => 
   assert.equal(readSave().energy, energyCap);
   data.set(saveKey, JSON.stringify({...readSave(), energy: 101}));
   assert.throws(() => readSave(), /읽을 수 없습니다/);
+});
+
+test('automatic spending keeps a reserve; remote breaks and crumbling give dust', () => {
+  assert.equal(autoReserve, 20);
+  assert.ok(spare(25, 5));
+  assert.ok(!spare(24, 5));
+  assert.ok(!spare(0, 2));
+  assert.ok(spare(undefined, 2), 'a save before energy is full');
+  assert.deepEqual([energyGain.strike, energyGain.crumble], [0.5, 0.5]);
 });
