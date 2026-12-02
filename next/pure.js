@@ -5,6 +5,8 @@
 import { roll } from './roll.js';
 import { terrainKind } from './chunk-terrain.js';
 import { table, variantOf, blockYield } from './minerals.js';
+import { finds } from './finds.js';
+import { capsuleOnly } from './specimens.js';
 export const pureVeinChance = trips => Math.min(0.06, 0.02 + 0.005 * Math.max(0, trips ?? 0));
 // Each mineral's usual share of mined blocks (base or companion).
 export const usualShares = (() => {
@@ -47,4 +49,28 @@ export function yieldAt(seed, chunk, epoch, index, trips) {
   const vein = pureVein(seed, chunk, epoch, trips);
   return vein ? {base: vein.mineral, baseVariant: vein.variant, companion: null, companionVariant: null, pure: true}
     : blockYield(seed, chunk, epoch, index);
+}
+
+// Single-substance stores in warehouse chunks (docs/dig-pure-chunks.md §1):
+// 30% of warehouse chunks float one kind only, two thirds of them an everyday
+// item or Earth object (24–40), one third a capsule-only element (6–12).
+export const pureStoreChance = 0.3;
+// Everyday items and Earth objects that can fill a store: found ones, not the
+// stopped clock (its time is per piece) and nothing sensitive.
+export const storeKinds = finds.filter(f => ['household', 'artifact'].includes(f.category) && f.weight > 0 &&
+  !f.sensitive && f.id !== 'desk_clock').map(f => f.id);
+export function pureStore(seed, chunk, epoch) {
+  if (!Number.isSafeInteger(seed) || chunk.every(v => v === 0)) return null;
+  const id = chunk.join(',') + ':' + (epoch ?? 0);
+  if (terrainKind(roll(seed, id + ':kind')) !== 'warehouse' || roll(seed, id + ':pure') >= pureStoreChance) return null;
+  const pick = (list, key) => list[Math.min(list.length - 1, Math.floor(roll(seed, id + key) * list.length))];
+  if (roll(seed, id + ':pure-type') < 2 / 3)
+    return {type: 'stock', kind: pick(storeKinds, ':pure-kind'), count: 24 + Math.floor(roll(seed, id + ':pure-count') * 17)};
+  return {type: 'capsules', element: pick(capsuleOnly, ':pure-element'), count: 6 + Math.floor(roll(seed, id + ':pure-count') * 7)};
+}
+// The piece a store's item becomes when collected; its id is the item's work key.
+export function storedPiece(store, key) {
+  if (store.type === 'capsules') return {id: key, kind: 'capsule', element: store.element};
+  const f = finds.find(x => x.id === store.kind);
+  return {id: key, kind: store.kind, variant: f.variants[0].variant};
 }

@@ -1,4 +1,4 @@
-import { yieldAt } from './pure.js';
+import { yieldAt, pureStore, storedPiece } from './pure.js';
 import { roll } from './roll.js';
 import { cellOwner, savedAir } from './world.js';
 import { mineralIds, variants, defaultVariant, rockVariantAt, mineralPiece } from './minerals.js';
@@ -33,7 +33,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 31;
+export const saveVersion = 32;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -101,6 +101,8 @@ export const migrations = {
   29: s => ({...s, upgrades: {...s.upgrades, lamps: Math.min(maxLamps, s.upgrades.lamps)}}),
   // Minerals sold in the current market cycle, for the volume price drop.
   30: s => ({...s, sold: {cycle: -1, counts: {}}}),
+  // Single-substance chunks seen, for the discovery book: 'm:', 'f:' or 'c:' and the substance.
+  31: s => ({...s, pureLog: []}),
 
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
@@ -362,6 +364,10 @@ function expireCaptures(s, now) {
   }
   return lost;
 }
+// The discovery book's list of single-substance chunks seen.
+function notePure(s, key) {
+  if (!s.pureLog.includes(key) && s.pureLog.length < 300) s.pureLog.push(key);
+}
 function addSpecimen(s, piece) {
   if (findById(piece.kind)) {
     s.finds.push(piece);
@@ -457,6 +463,7 @@ const fresh = () => ({
   drillLayout: freshLayout(),
   repairBelow: defaultRepairBelow,
   sold: {cycle: -1, counts: {}},
+  pureLog: [],
   automation: freshAutomation(),
   gambleCount: 0,
   gambleLog: [],
@@ -520,7 +527,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) &&
+    validUpgrades(s.upgrades) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -604,8 +611,12 @@ function validSession(s) {
       (c.ejected === undefined || (Array.isArray(c.ejected) && c.ejected.every(validEjected))) &&
       (c.kind === undefined || (['rock','cave','empty','warehouse'].includes(c.kind) &&
         Number.isSafeInteger(c.seed) && c.seed >= 0 && c.seed <= 0xffffffff)) &&
-      (c.kind !== 'warehouse' || (Array.isArray(c.items) && c.items.length <= 9 && c.items.every(item =>
-        item && Number.isInteger(item.id) && item.id >= 0 && item.id < 9 && vector(item.point) &&
+      // A single-substance store floats up to 40 goods of its one kind (next/pure.js).
+      (c.store === undefined || (c.kind === 'warehouse' && c.store && ['stock', 'capsules'].includes(c.store.type) &&
+        Number.isInteger(c.store.count) && c.store.count >= 1 && c.store.count <= 40)) &&
+      (c.kind !== 'warehouse' || (Array.isArray(c.items) && c.items.length <= (c.store?.count ?? 9) && c.items.every(item =>
+        item && Number.isInteger(item.id) && item.id >= 0 && item.id < (c.store?.count ?? 9) && vector(item.point) &&
+        (item.stored === undefined || (item.stored === true && !!c.store)) &&
         (item.speed === undefined || vector(item.speed)) &&
         (item.cooldown === undefined || (Number.isFinite(item.cooldown) && item.cooldown >= 0)) &&
         (item.type === null || [0,1,2].includes(item.type))))) &&
@@ -1186,6 +1197,22 @@ function step(s, operation, session) {
         s.ending = null;
         s.cycles++;
         break;
+      case 'take-stored': {
+        // An item of a single-substance store: it lay in the saved world and is
+        // gone from the one sent now; it becomes its store's one kind.
+        const [cx, cy, cz] = Array.isArray(operation?.chunk) ? operation.chunk : [];
+        const at = w => w?.chunks?.find(c => c.x === cx && c.y === cy && c.z === cz);
+        const prior = at(s.session?.world), next = at(session?.world);
+        const had = prior?.items?.some(i => i.id === operation.id && i.stored);
+        const still = next?.items?.some(i => i.id === operation.id);
+        const seed = session?.world?.seed, epoch = prior?.epoch ?? 0;
+        const store = Number.isSafeInteger(seed) && pureStore(seed, [cx, cy, cz], epoch);
+        if (!s.front || !had || still || !store) throw Error('회수할 수 있는 물품이 없습니다.');
+        const key = 'store:' + [cx, cy, cz].join(',') + ':' + epoch + ':' + operation.id + '@' + seed;
+        addSpecimen(s, storedPiece(store, key));
+        notePure(s, store.type === 'capsules' ? 'c:' + store.element : 'f:' + store.kind);
+        break;
+      }
       case 'collect-ejected': {
         // The piece must lie in the saved world and be gone from the one sent now;
         // a full train still cannot take it back.
@@ -1207,6 +1234,7 @@ function step(s, operation, session) {
         throw Error('알 수 없는 저장 요청입니다.');
     }
     // One mining event pays its base and companion together, after validation.
+    if (found?.pure) notePure(s, 'm:' + found.base);
     if (found) s.blocksMined++;
     // Breaking the block recovers energy from its dust; past the cap it is lost.
     if (found && s.front && energyGain[type]) addEnergy(s, energyGain[type]);

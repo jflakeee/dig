@@ -245,7 +245,8 @@ function showDiscoveries() {
   const found = save?.mineralLog ?? [];
   const samples = save?.specimenLog ?? [];
   const items = save?.findLog ?? [];
-  book.hidden = !entries.length && !found.length && !samples.length && !items.length;
+  const pure = save?.pureLog ?? [];
+  book.hidden = !entries.length && !found.length && !samples.length && !items.length && !pure.length;
   if (!panel || book.hidden) {
     book.open = false;
     return;
@@ -255,7 +256,8 @@ function showDiscoveries() {
     ...samples.map(kind => '시료 · ' + (kind === 'capsule' ? '원소 표본 캡슐' : specimenById(kind).name)),
     ...items.map(kind => '물품 · ' + findById(kind).name + (kind === 'desk_clock' && save.clockLog?.length
       ? ' · 멈춘 시각 ' + save.clockLog.map(clockText).join(', ') : '')),
-    ...entries.map(({item,count}) => cargoNames[item] + ' · 누적 회수 ' + count + '개')];
+    ...entries.map(({item,count}) => cargoNames[item] + ' · 누적 회수 ' + count + '개'),
+    ...(pure.length ? ['단일 물질 청크 ' + pure.length + '종 · ' + pure.map(pureName).join(', ')] : [])];
   syncLines(list, lines);
 }
 // Owned sub-species as [mineral, variant, count], in catalog order.
@@ -1470,7 +1472,7 @@ loadWorld();
 hud();
 // A press that arrives while a save is running waits for it instead of being
 // lost; the world's own saves (mining, checkpoints) simply retry next frame.
-const worldOps = ['collect', 'drill', 'laser', 'strike', 'crumble', 'checkpoint', 'blast', 'pickup', 'collect-ejected', 'repair-hull', 'cross-chunk', 'transit', 'reboot'];
+const worldOps = ['collect', 'drill', 'laser', 'strike', 'crumble', 'checkpoint', 'blast', 'pickup', 'collect-ejected', 'take-stored', 'repair-hull', 'cross-chunk', 'transit', 'reboot'];
 let queued = null;
 async function write(op, after) {
   if (fatal) return;
@@ -1482,7 +1484,7 @@ async function write(op, after) {
   hud();
   const type = op?.type ?? op;
   try {
-    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','repair-hull','patch-hull'].includes(type)
+    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','take-stored','repair-hull','patch-hull'].includes(type)
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
@@ -2251,13 +2253,17 @@ function strike(kind, cells, from, to) {
 // and a story clue; the dust takes its colour while inside.
 let pureHere = null;
 const pureNoticed = new Set();
+// A store's one kind, as named in notices and the discovery book.
+const storeName = store => store.type === 'capsules' ? '원소 캡슐 ' + store.element : findById(store.kind).name;
+const pureName = key => key[0] === 'm' ? mineralName(key.slice(2)) : key[0] === 'c' ? '원소 캡슐 ' + key.slice(2) : findById(key.slice(2))?.name ?? key;
 function notePure() {
-  const vein = world.pureAt(pos), chunk = pos.map(v => Math.floor((Math.floor(v) + 15) / 32)).join();
+  const vein = world.pureAt(pos), store = world.storeAt(pos), chunk = pos.map(v => Math.floor((Math.floor(v) + 15) / 32)).join();
   pureHere = vein?.mineral ?? null;
-  if (!vein || pureNoticed.has(chunk)) return;
+  if ((!vein && !store) || pureNoticed.has(chunk)) return;
   pureNoticed.add(chunk);
   discoveryNoticeUntil = age + 3;
-  el('discovery-notice').textContent = '단일 물질 청크 · ' + mineralName(vein.mineral) + '(' + variantName(vein.mineral, vein.variant) + ')';
+  el('discovery-notice').textContent = '단일 물질 청크 · ' + (vein ? mineralName(vein.mineral) + '(' + variantName(vein.mineral, vein.variant) + ')'
+    : storeName(store) + ' ' + store.count + '개');
   story.emit('pure_chunk', (save.marketSeed ?? 0) + ':' + chunk);
 }
 function tick(dt) {
@@ -2458,7 +2464,11 @@ function tick(dt) {
   snagged = moved ? null : tried;
   if (moved && !busy) {
     const type = world.takeNearby(pos,velocity.map((v,i) => v+drift[i]));
-    if (type !== null) recoverCargo(type, cargoNames[type] + ' 회수');
+    if (type?.stored) {
+      const store = world.storeAt(pos);
+      write({type: 'take-stored', chunk: type.chunk, id: type.id}, () => message('회수 · ' + (store ? storeName(store) : '보관 물품')));
+    }
+    else if (type !== null) recoverCargo(type, cargoNames[type] + ' 회수');
     // With room again, flung pieces are gathered back on passing close by.
     else if (save.front && load(save) < capacity(save)) {
       // The collector draws in any drop within its range.

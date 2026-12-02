@@ -17,7 +17,7 @@ export function naturalSolid(c, x, y, z) {
   return Math.min(a*a+b*b, b*b+d*d, a*a+d*d) > r*r;
 }
 
-export function makeChunk(x, y, z, kind, seed) {
+export function makeChunk(x, y, z, kind, seed, store = null) {
   const chunk = {x,y,z,kind,seed,air:new Set(),remaining:Array(6).fill(1024),faces:[]};
   if (kind === 'rock') return chunk;
   if (kind === 'cave') {
@@ -34,9 +34,11 @@ export function makeChunk(x, y, z, kind, seed) {
       state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
       return n * side - 12 + 26 * (state / 4294967296);
     };
-    chunk.items = Array.from({length: 9}, (_,id) => ({
-      id, point: [coord(x), coord(y), coord(z)], type: null,
+    // A single-substance store floats its one kind instead of the usual nine goods.
+    chunk.items = Array.from({length: store?.count ?? 9}, (_,id) => ({
+      id, point: [coord(x), coord(y), coord(z)], type: null, ...(store ? {stored: true} : {}),
     }));
+    if (store) chunk.store = store;
   }
   return chunk;
 }

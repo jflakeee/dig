@@ -910,10 +910,11 @@ export function createView3d(canvas) {
       const type = identify(item, chunk);
       e.set(0, now * 0.35 + item.id, 0);
       matrix.compose(v3.set(...item.point), q.setFromEuler(e), scale.setScalar(1));
-      if (type === 0 && nr < 64) rings.setMatrixAt(nr++, matrix);
+      if (type === 0 && nr < 64 && !item.stored) rings.setMatrixAt(nr++, matrix);
       else if (nc < 64) {
         crates.setMatrixAt(nc, matrix);
-        crates.setColorAt(nc++, color.set(theme.items[type]));
+        // A single-substance store's goods share one colour: pale for items, cyan for capsules.
+        crates.setColorAt(nc++, item.stored ? color.set(chunk.store?.type === 'capsules' ? 0x7fe0ff : 0xd8d2c4) : color.set(theme.items[type]));
       }
     }
     crates.count = nc;
