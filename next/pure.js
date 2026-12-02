@@ -1,0 +1,50 @@
+// Single-substance chunks (docs/dig-pure-chunks.md): a rock chunk whose every
+// block is one mineral of one sub-species. Rolled apart from the terrain kind
+// (same key family, ':pure'), so terrain shapes of saved worlds never change.
+// More of them appear as the machine passes more portals. Trial values.
+import { roll } from './roll.js';
+import { terrainKind } from './chunk-terrain.js';
+import { table, variantOf, blockYield } from './minerals.js';
+export const pureVeinChance = trips => Math.min(0.06, 0.02 + 0.005 * Math.max(0, trips ?? 0));
+// Each mineral's usual share of mined blocks (base or companion).
+export const usualShares = (() => {
+  const rate = {};
+  for (const [w, base, entries] of table) {
+    const p = w / 10000;
+    if (base) rate[base] = (rate[base] ?? 0) + p;
+    for (const [id, ew] of entries) rate[id] = (rate[id] ?? 0) + p * ew / 10000;
+  }
+  return rate;
+})();
+// A pure vein picks its mineral by the square root of the usual share:
+// common ones still lead, rare ones turn up several times more often.
+export const pureWeights = (() => {
+  const roots = Object.entries(usualShares).map(([id, r]) => [id, Math.sqrt(r)]);
+  const total = roots.reduce((n, [, r]) => n + r, 0);
+  return roots.map(([id, r]) => [id, r / total]);
+})();
+const cache = new Map();
+// The vein of a chunk ([x, y, z] coordinate, generation) or null. The start
+// chunk never is one.
+export function pureVein(seed, chunk, epoch, trips) {
+  if (!Number.isSafeInteger(seed) || chunk.every(v => v === 0)) return null;
+  const id = chunk.join(',') + ':' + (epoch ?? 0);
+  const key = seed + '/' + id + '/' + Math.min(8, trips ?? 0);
+  if (cache.has(key)) return cache.get(key);
+  let vein = null;
+  if (terrainKind(roll(seed, id + ':kind')) === 'rock' && roll(seed, id + ':pure') < pureVeinChance(trips)) {
+    let sample = roll(seed, id + ':pure-mineral'), mineral = pureWeights.at(-1)[0];
+    for (const [m, w] of pureWeights) { if (sample < w) { mineral = m; break; } sample -= w; }
+    vein = {mineral, variant: variantOf(mineral, roll(seed, id + ':pure-variant'))};
+  }
+  if (cache.size > 2048) cache.clear();
+  cache.set(key, vein);
+  return vein;
+}
+// What a block yields, a pure vein overriding the usual roll: its one mineral
+// and sub-species, no companion.
+export function yieldAt(seed, chunk, epoch, index, trips) {
+  const vein = pureVein(seed, chunk, epoch, trips);
+  return vein ? {base: vein.mineral, baseVariant: vein.variant, companion: null, companionVariant: null, pure: true}
+    : blockYield(seed, chunk, epoch, index);
+}

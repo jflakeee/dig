@@ -250,6 +250,7 @@ export function createView3d(canvas) {
   scene.background = new THREE.Color(theme.void);
   // Exponential fog in a very dark dust colour: distance fades, never a wall.
   scene.fog = new THREE.FogExp2(0x07090a, baseFog);
+  const fogBase = new THREE.Color(0x07090a), fogTint = new THREE.Color();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60);
   scene.add(camera, new THREE.AmbientLight(0xb8c4d0, 0.02));
 
@@ -371,7 +372,9 @@ export function createView3d(canvas) {
       const tint = found ? mineralTint(found.base) : [1, 1, 1];
       const g = 0.82 + 0.36 * shade(x, y, z);
       color.setRGB(theme.stone[0] * g * 1.12 * tint[0], theme.stone[1] * g * 1.01 * tint[1], theme.stone[2] * g * 0.86 * tint[2]);
-      if (found) color.r = veinColor(color.r, Math.max(veinGlow[found.base] ?? 0, veinGlow[found.companion] ?? 0));
+      // In a pure vein every block is the same mineral; its glow is halved so the whole chunk does not blaze.
+      const glow = found ? Math.max(veinGlow[found.base] ?? 0, veinGlow[found.companion] ?? 0) : 0;
+      if (found) color.r = veinColor(color.r, found.pure ? Math.floor(glow / 2) : glow);
       terrain.add(stoneVariant(x, y, z), matrix, color);
     }
     // Open cells on the edge of the drawn sphere are filled with dark rubble,
@@ -749,6 +752,9 @@ export function createView3d(canvas) {
       scene.fog.density = baseFog * baseReach / reach;
       built.cell = '';
     }
+    // Inside a pure vein the dust takes a little (15%) of the mineral's colour.
+    const want = s.pure ? fogBase.clone().lerp(fogTint.setRGB(...mineralTint(s.pure).map(v => v * 0.25)), 0.15) : fogBase;
+    scene.fog.color.lerp(want, 1 - Math.exp(-2 * dt));
     const optionKey = (s.blockOptions ?? [1]).join();
     if (built.options !== optionKey) { built.options = optionKey; built.cell = ''; }
     if ((built.world !== world || built.version !== world.version || built.cell !== cell || built.minerals !== minerals) && now - built.at >= rebuildGap) {

@@ -50,14 +50,17 @@ export const categories = Object.keys(lines);
 export const eventCategory = {
   arrival: 'time_shift', trader_signal: 'other_miner', quote_observed: 'trade_echo',
   material_identified: 'future_material', life_found: 'adapted_life', memory_recognized: 'memory',
+  pure_chunk: 'time_shift',
 };
+// The line an event shows first when it is still unseen (docs/dig-pure-chunks.md §3).
+export const preferredLine = {pure_chunk: '이 칸엔 한 가지만 쌓여 있어. 누가 분류해 둔 것처럼.'};
 // The director picks one unseen line per accepted event, at most one queued,
 // with a global gap and a per-session cap. `store` holds seen keys and lines;
 // a failing store only loses dedupe across sessions, never blocks play.
 export function createDirector(store, rules = settings) {
   let state = {keys: [], lines: []};
   try { state = {...state, ...JSON.parse(store.get(storyKey) ?? '{}')}; } catch { /* keep the session copy */ }
-  let queued = null, lastShown = -Infinity, shown = 0;
+  let queued = null, prefer = null, lastShown = -Infinity, shown = 0;
   const persist = () => { try { store.set(storyKey, JSON.stringify(state)); } catch { /* session only */ } };
   return {
     // An event is accepted once per dedupe key; a full queue drops new ones.
@@ -69,14 +72,16 @@ export function createDirector(store, rules = settings) {
       state.keys.push(dedupe);
       persist();
       queued = category;
+      prefer = preferredLine[type] ?? null;
       return true;
     },
     // The line to show now, or null: never while `canShow` is false, before
     // the gap has passed, or past the session cap. Lines never repeat.
     next(now, canShow) {
       if (!queued || !canShow || shown >= rules.maxPerSession || now - lastShown < rules.minGap) return null;
-      const line = lines[queued].find(l => !state.lines.includes(l));
+      const line = prefer && !state.lines.includes(prefer) ? prefer : lines[queued].find(l => !state.lines.includes(l));
       queued = null;
+      prefer = null;
       if (!line) return null;
       state.lines.push(line);
       persist();
@@ -85,6 +90,6 @@ export function createDirector(store, rules = settings) {
       return line;
     },
     get pending() { return queued; },
-    reset() { state = {keys: [], lines: []}; queued = null; persist(); },
+    reset() { state = {keys: [], lines: []}; queued = null; prefer = null; persist(); },
   };
 }

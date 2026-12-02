@@ -1,5 +1,5 @@
+import { yieldAt, pureVein } from './pure.js';
 import { roll } from './roll.js';
-import { blockYield } from './minerals.js';
 import { arrivalHazard, senseHazard } from './hazards.js';
 import { simulate, hitHull, contactDamage } from './debris.js';
 import { terrainKind, makeChunk, naturalSolid, identify } from './chunk-terrain.js';
@@ -466,6 +466,18 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   }
   // Minerals a block will yield, for drawing. Pure: it never changes state.
   const yields = new Map();
+  // Portal trips so far: pure veins grow more common with them (next/pure.js).
+  let trips = 0;
+  function setTrips(n) {
+    if (n === trips) return;
+    trips = n;
+    yields.clear();
+  }
+  // The pure vein of the chunk holding a point, or null.
+  function pureAt(p) {
+    const chunk = chunkAt(...p.map(Math.floor), false);
+    return chunk ? pureVein(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, trips) : null;
+  }
   function mineralAt(x, y, z) {
     const chunk = chunkAt(x, y, z, false);
     if (!chunk) return null;
@@ -473,13 +485,13 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     let entry = yields.get(key);
     if (!entry || entry.epoch !== (chunk.epoch ?? 0)) {
       if (yields.size > 4096) yields.clear();
-      entry = {epoch: chunk.epoch ?? 0, value: blockYield(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, localIndex(x, y, z))};
+      entry = {epoch: chunk.epoch ?? 0, value: yieldAt(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, localIndex(x, y, z), trips)};
       yields.set(key, entry);
     }
     return entry.value;
   }
   return {
-    mineralAt,
+    mineralAt, setTrips, pureAt,
     seed,
     get elapsed() { return elapsed; },
     get hazard() { return chunks.get('0,0,0')?.hazard; },

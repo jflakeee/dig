@@ -50,6 +50,10 @@ export function valueOf(thing) {
   return {group: 'artifact', base: f.id === 'superheavy_vessel' ? 300 : settingValue[f.setting]};
 }
 // The offer the answering machine makes this cycle for selling one piece.
+// Selling much of one mineral in a market cycle lowers its price: units past
+// the 50th fetch 0.4% less each, down to 60% at the 150th (docs/dig-pure-chunks.md §4).
+export const volumeFree = 50;
+export const volumeFactor = unit => unit <= volumeFree ? 1 : Math.max(0.6, 1 - 0.004 * (unit - volumeFree));
 export function sellQuote(seed, cycle, thing, key) {
   const v = valueOf(thing);
   if (!v) return null;

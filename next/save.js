@@ -1,11 +1,12 @@
+import { yieldAt } from './pure.js';
 import { roll } from './roll.js';
 import { cellOwner, savedAir } from './world.js';
-import { blockYield, mineralIds, variants, defaultVariant, rockVariantAt, mineralPiece } from './minerals.js';
+import { mineralIds, variants, defaultVariant, rockVariantAt, mineralPiece } from './minerals.js';
 import { elementSymbols } from './elements.js';
 import { blockDiscovery, capsuleElement, specimenById, specimenUnits, specimenPiece, captureSeconds, capsuleForms } from './specimens.js';
 import { findById, findPiece } from './finds.js';
 import { decompose, decompositionFee } from './composition.js';
-import { marketCycle, sellQuote, marketStock, auctionEstimate, auctionOutcome, auctionSeconds, lotById, lotsFor, minimumBid, cycleSeconds as cycleSecondsOf } from './trade.js';
+import { marketCycle, sellQuote, marketStock, auctionEstimate, auctionOutcome, auctionSeconds, lotById, lotsFor, minimumBid, cycleSeconds as cycleSecondsOf, volumeFactor } from './trade.js';
 import { slotOf, mountSeconds, working } from './equipment.js';
 import { devices } from './devices.js';
 import { freshLayout, validLayout } from './layout.js';
@@ -32,7 +33,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 30;
+export const saveVersion = 31;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -98,6 +99,8 @@ export const migrations = {
   28: s => ({...s, repairBelow: defaultRepairBelow}),
   // The lamps upgrade stops once every direction is lit.
   29: s => ({...s, upgrades: {...s.upgrades, lamps: Math.min(maxLamps, s.upgrades.lamps)}}),
+  // Minerals sold in the current market cycle, for the volume price drop.
+  30: s => ({...s, sold: {cycle: -1, counts: {}}}),
 
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
@@ -237,20 +240,37 @@ function tradeTarget(s, op) {
 // for how many credits, at this cycle's offers.
 export function sellAllQuote(s) {
   let count = 0, credits = 0;
+  const counted = {};
   for (const id of Object.keys(variants)) {
     if (s.keep?.includes('m:' + id)) continue;
     for (const [variant, n] of Object.entries(variantCounts(s, id))) {
-      const price = n > 0 && sellPrice(s, {source: 'm', kind: id, variant});
-      if (!price) continue;
+      const op = {source: 'm', kind: id, variant}, t = n > 0 && tradeTarget(s, op);
+      const base = t && sellQuote(s.marketSeed, marketCycle(s.marketTime), t.thing, t.key);
+      if (!base) continue;
+      // Each unit at its own place in this cycle's volume (all sub-species of a mineral count together).
+      const before = soldThisCycle(s, id) + (counted[id] ?? 0);
+      for (let k = 1; k <= n; k++) credits += Math.max(1, Math.round(base * volumeFactor(before + k)));
+      counted[id] = (counted[id] ?? 0) + n;
       count += n;
-      credits += price * n;
     }
   }
   return {count, credits};
 }
+// Minerals sold so far this cycle: a count from an earlier cycle is zero.
+const validSold = v => !!v && Number.isSafeInteger(v.cycle) && v.cycle >= -1 && v.counts && typeof v.counts === 'object' &&
+  Object.entries(v.counts).every(([id, n]) => variants[id] && Number.isSafeInteger(n) && n > 0) && Object.keys(v).length === 2;
+export const soldThisCycle = (s, id) => s.sold?.cycle === marketCycle(s.marketTime) ? s.sold.counts[id] ?? 0 : 0;
+function countSold(s, id, n) {
+  const cycle = marketCycle(s.marketTime);
+  if (s.sold.cycle !== cycle) s.sold = {cycle, counts: {}};
+  s.sold.counts[id] = (s.sold.counts[id] ?? 0) + n;
+}
+// Price of the next unit; a mineral is cheaper the more of it went this cycle.
 export function sellPrice(s, op) {
   const t = tradeTarget(s, op);
-  return t && sellQuote(s.marketSeed, marketCycle(s.marketTime), t.thing, t.key);
+  const base = t && sellQuote(s.marketSeed, marketCycle(s.marketTime), t.thing, t.key);
+  if (!base || !t.thing.mineral) return base;
+  return Math.max(1, Math.round(base * volumeFactor(soldThisCycle(s, t.thing.mineral) + 1)));
 }
 // What decomposing the piece named by `operation` would yield, without
 // changing the save: input grams, the share lost and element grams out.
@@ -436,6 +456,7 @@ const fresh = () => ({
   upgrades: {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, lamps: 0, reach: 0},
   drillLayout: freshLayout(),
   repairBelow: defaultRepairBelow,
+  sold: {cycle: -1, counts: {}},
   automation: freshAutomation(),
   gambleCount: 0,
   gambleLog: [],
@@ -499,7 +520,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) &&
+    validUpgrades(s.upgrades) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -695,10 +716,11 @@ function step(s, operation, session) {
       // Before the first drill the laser only gathers ordinary rock.
       const seed = session.world.seed, epoch = next.epoch ?? 0;
       found = !Number.isSafeInteger(seed) ? {base: 'rock', companion: null}
-        : s.front ? blockYield(seed, chunk, epoch, index)
+        : s.front ? yieldAt(seed, chunk, epoch, index, s.trips ?? 0)
         : {base: 'rock', baseVariant: rockVariantAt(seed, chunk, epoch, index), companion: null};
       // The block's work key doubles as the id of whatever it uncovers.
-      if (s.front && Number.isSafeInteger(seed))
+      // A pure vein holds only its mineral: no extra discoveries.
+      if (s.front && Number.isSafeInteger(seed) && !found.pure)
         found.discovery = blockDiscovery(seed, chunk.join(',') + ':' + epoch + ':cell' + index);
       found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0);
       found.where = {chunk, epoch, cell: operation.cell, seed: seed ?? 0};
@@ -888,10 +910,11 @@ function step(s, operation, session) {
       case 'sell': {
         // The confirmed price must still be this cycle's offer; otherwise show the new one first.
         const t = s.front && tradeTarget(s, operation);
-        const price = t && sellQuote(s.marketSeed, marketCycle(s.marketTime), t.thing, t.key);
+        const price = t && sellPrice(s, operation);
         if (!price) throw Error('판매할 물품이 없습니다.');
         if (price !== operation.price) throw Error('시세가 바뀌었습니다. 새 가격을 확인해 주세요.');
         t.take();
+        if (t.thing.mineral) countSold(s, t.thing.mineral, 1);
         s.credits += price;
         addTrace(s, t.thing);
         s.insight.trades++;
@@ -906,9 +929,10 @@ function step(s, operation, session) {
         for (const id of Object.keys(variants)) {
           if (s.keep.includes('m:' + id)) continue;
           let sold = false;
+          let units = 0;
           for (const [variant, n] of Object.entries(variantCounts(s, id)))
-            for (let i = 0; i < n; i++) { spendVariant(s, id, variant); sold = true; }
-          if (sold) { addTrace(s, {mineral: id}); s.insight.trades++; }
+            for (let i = 0; i < n; i++) { spendVariant(s, id, variant); sold = true; units++; }
+          if (sold) { addTrace(s, {mineral: id}); s.insight.trades++; countSold(s, id, units); }
         }
         s.credits += quote.credits;
         break;
