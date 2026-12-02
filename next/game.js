@@ -2247,10 +2247,25 @@ function strike(kind, cells, from, to) {
   if (kind !== 'mining_laser' && !reducedMotion) trauma = Math.min(1, trauma + 0.3);
   write({type: 'strike', device: kind, cells: cut.slice(0, 64)});
 }
+// Entering a pure vein (docs/dig-pure-chunks.md §3): a notice once per chunk
+// and a story clue; the dust takes its colour while inside.
+let pureHere = null;
+const pureNoticed = new Set();
+function notePure() {
+  const vein = world.pureAt(pos), chunk = pos.map(v => Math.floor((Math.floor(v) + 15) / 32)).join();
+  pureHere = vein?.mineral ?? null;
+  if (!vein || pureNoticed.has(chunk)) return;
+  pureNoticed.add(chunk);
+  discoveryNoticeUntil = age + 3;
+  el('discovery-notice').textContent = '단일 물질 청크 · ' + mineralName(vein.mineral) + '(' + variantName(vein.mineral, vein.variant) + ')';
+  story.emit('pure_chunk', (save.marketSeed ?? 0) + ':' + chunk);
+}
 function tick(dt) {
   if (fatal || document.hidden) return;
   age += dt;
   world.advance(dt);
+  world.setTrips(save?.trips ?? 0);
+  if (save?.front) notePure();
   if (save?.front) fireDevices(dt);
   if (save?.front) growTrain();
   if (save?.front) flushCrumble();
@@ -2501,6 +2516,7 @@ function frame(time) {
         aims: aims.map(a => ({corner: a.corner, size: a.size, progress: Math.min(1, (age - a.start) / aimSeconds)})),
         viewReach: save?.front ? viewReach(save) : 15,
         sideLamps: save?.front ? level(save, 'lamps') : 0,
+        pure: pureHere,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age, since: age - b.placed})),
         flights: flights.map(f => ({id: f.id, to: f.target.map(v => v + 0.5), t: (age - f.start) / flightSeconds})),
         weapons: weaponPoses(),
