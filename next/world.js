@@ -1,4 +1,4 @@
-import { yieldAt, pureVein } from './pure.js';
+import { yieldAt, pureVein, pureStore } from './pure.js';
 import { roll } from './roll.js';
 import { arrivalHazard, senseHazard } from './hazards.js';
 import { simulate, hitHull, contactDamage } from './debris.js';
@@ -91,7 +91,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       const epoch = generations.get(key) ?? 0;
       const id = key + ':' + epoch;
       const kind = terrainKind(terrainRandom(id + ':kind'));
-      cached = makeChunk(cx, cy, cz, kind, kind === 'rock' ? 0 : Math.floor(terrainRandom(id + ':seed') * 0x100000000));
+      cached = makeChunk(cx, cy, cz, kind, kind === 'rock' ? 0 : Math.floor(terrainRandom(id + ':seed') * 0x100000000),
+        kind === 'warehouse' ? pureStore(seed, [cx, cy, cz], epoch) : null);
       cached.epoch = epoch;
       // The guaranteed tutorial entrance stands alone in its chunk.
       if (!(tutorial && !cx && !cy && !cz)) schedulePortal(cached, [cx, cy, cz], id + ':portal:');
@@ -312,9 +313,12 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   }
   function takeNearby(pos, velocity = [0,0,0]) {
     for (const {chunk,item} of warehouseItems()) {
-      if (Math.hypot(...item.point.map((v,i) => v-pos[i])) > 1.3 || item.cooldown > 0) continue;
+      // A store's goods are light and taken on touch: no impact cooldown.
+      if (Math.hypot(...item.point.map((v,i) => v-pos[i])) > 1.3 || (item.cooldown > 0 && !item.stored)) continue;
       if (Math.hypot(...velocity.map((v,i) => v-(item.speed?.[i] ?? 0))) > 2.5) continue;
       chunk.items.splice(chunk.items.indexOf(item),1);
+      // A store's item is saved as its own piece, not as legacy cargo.
+      if (item.stored) return {stored: true, chunk: [chunk.x, chunk.y, chunk.z], epoch: chunk.epoch ?? 0, id: item.id};
       return identify(item,chunk);
     }
     return null;
@@ -478,6 +482,10 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     const chunk = chunkAt(...p.map(Math.floor), false);
     return chunk ? pureVein(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, trips) : null;
   }
+  // The single-substance store of the chunk holding a point, or null.
+  function storeAt(p) {
+    return chunkAt(...p.map(Math.floor), false)?.store ?? null;
+  }
   function mineralAt(x, y, z) {
     const chunk = chunkAt(x, y, z, false);
     if (!chunk) return null;
@@ -491,7 +499,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     return entry.value;
   }
   return {
-    mineralAt, setTrips, pureAt,
+    mineralAt, setTrips, pureAt, storeAt,
     seed,
     get elapsed() { return elapsed; },
     get hazard() { return chunks.get('0,0,0')?.hazard; },

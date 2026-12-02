@@ -75,6 +75,7 @@ test('drilling a pure vein pays its mineral and finds nothing else', async t => 
   const got = v.mineral === 'rock' ? s.rocks : s.minerals[v.mineral];
   assert.equal(got, 4);
   assert.deepEqual([s.specimens, s.finds, s.captures, s.selfParts], [[], [], [], []]);
+  assert.deepEqual(s.pureLog, ['m:' + v.mineral]);
 });
 
 test('selling much of one mineral in a cycle lowers its price, back next cycle', async t => {
@@ -117,4 +118,74 @@ test('entering a pure vein shows its own clue first', () => {
   assert.equal(d.next(1000, true), preferredLine.pure_chunk);
   assert.ok(d.emit('pure_chunk', 'b'));
   assert.notEqual(d.next(5000, true), preferredLine.pure_chunk);
+});
+
+test('a third of warehouse chunks keep one kind: items 24–40 or capsules 6–12', async () => {
+  const { pureStore, storeKinds, pureStoreChance } = await import('../next/pure.js');
+  const { capsuleOnly } = await import('../next/specimens.js');
+  const { makeChunk } = await import('../next/chunk-terrain.js');
+  let warehouses = 0, stores = 0, stock = 0;
+  for (let n = 0; n < 40000; n++) {
+    const c = chunkAt(n);
+    const isWarehouse = terrainKind(roll(5, c.join(',') + ':0:kind')) === 'warehouse';
+    const st = pureStore(5, c, 0);
+    if (isWarehouse) warehouses++;
+    if (!st) continue;
+    assert.ok(isWarehouse);
+    stores++;
+    if (st.type === 'stock') { stock++; assert.ok(storeKinds.includes(st.kind) && st.count >= 24 && st.count <= 40); }
+    else assert.ok(capsuleOnly.includes(st.element) && st.count >= 6 && st.count <= 12);
+    assert.deepEqual(st, pureStore(5, c, 0));
+  }
+  assert.ok(Math.abs(stores / warehouses - pureStoreChance) < 0.05, String(stores / warehouses));
+  assert.ok(Math.abs(stock / stores - 2 / 3) < 0.08, String(stock / stores));
+  assert.equal(pureStore(5, [0, 0, 0], 0), null);
+  const chunk = makeChunk(1, 0, 0, 'warehouse', 9, {type: 'stock', kind: 'spoon', count: 30});
+  assert.equal(chunk.items.length, 30);
+  assert.ok(chunk.items.every(i => i.stored));
+  assert.equal(makeChunk(1, 0, 0, 'warehouse', 9).items.length, 9);
+});
+
+test('a store item taken in the world becomes its kind once; vein and store enter the book', async t => {
+  const { pureStore } = await import('../next/pure.js');
+  const data = mockStorage(t);
+  let seed = 0, chunk = null;
+  for (; !chunk; seed++) for (let n = 0; n < 200 && !chunk; n++) if (pureStore(seed, chunkAt(n), 0)?.type === 'capsules') chunk = chunkAt(n);
+  seed--;
+  const store = pureStore(seed, chunk, 0);
+  const terrain = key => roll(seed, key);
+  const world = createWorld(true, () => 0, undefined, undefined, undefined, terrain, seed);
+  world.stream(chunk.map(v => v * 32 + 1));
+  world.mineralAt(...chunk.map(v => v * 32 + 1));
+  const c = world.snapshot().chunks.find(x => x.x === chunk[0] && x.y === chunk[1] && x.z === chunk[2]);
+  assert.equal(c.items.length, store.count);
+  const session = w => ({pos: chunk.map(v => v * 32 + 1), velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: w});
+  const before = world.snapshot();
+  data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1'], session: session(before)}));
+  const after = structuredClone(before);
+  const ac = after.chunks.find(x => x.x === chunk[0] && x.y === chunk[1] && x.z === chunk[2]);
+  ac.items = ac.items.filter(i => i.id !== 0);
+  let s = await commit(readSave().revision, {type: 'take-stored', chunk, id: 0}, session(after));
+  assert.deepEqual(s.specimens.map(p => [p.kind, p.element]), [['capsule', store.element]]);
+  assert.deepEqual(s.pureLog, ['c:' + store.element]);
+  await assert.rejects(commit(s.revision, {type: 'take-stored', chunk, id: 0}, session(after)), /회수할 수 있는/);
+  await assert.rejects(commit(s.revision, {type: 'take-stored', chunk, id: 1}, session(after)), /회수할 수 있는/);
+  // A version-31 save starts with an empty book entry.
+  const {pureLog, ...old} = readSave();
+  data.set(saveKey, JSON.stringify({...old, version: 31}));
+  assert.deepEqual(readSave().pureLog, []);
+});
+
+test('a saved world keeps a store of up to 40 goods; more is rejected', async t => {
+  const { makeChunk } = await import('../next/chunk-terrain.js');
+  const data = mockStorage(t);
+  const world = createWorld(true, () => 0, undefined, undefined, undefined, undefined, 1).snapshot();
+  const chunk = makeChunk(1, 0, 0, 'warehouse', 9, {type: 'stock', kind: 'spoon', count: 40});
+  const store = {...chunk, air: []};
+  const session = w => ({pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: w});
+  data.set(saveKey, JSON.stringify({...readSave(), session: session({...world, chunks: [...world.chunks, store]})}));
+  assert.equal(readSave().session.world.chunks.at(-1).items.length, 40);
+  const tooMany = {...store, items: [...store.items, {...store.items[0], id: 40}]};
+  data.set(saveKey, JSON.stringify({...readSave(), session: session({...world, chunks: [...world.chunks, tooMany]})}));
+  assert.throws(() => readSave(), /읽을 수 없습니다/);
 });
