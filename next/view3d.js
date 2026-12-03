@@ -2,7 +2,7 @@
 // Canvas 2D ray tracer (view.js) drew, with real lights: the work lamps are
 // spotlights on the machine and the core beam casts shadows. Stones use the
 // same fractured shapes the rays and the laser hit (rock-shapes.js). Dust,
-// the laser, sparks, chains and the cockpit drill stay on a 2D overlay.
+// the laser, sparks and chains stay on a 2D overlay; the drills are 3D in every view.
 // Called with the same state object as view.js; game logic is untouched.
 import { mountPose, recoil, flash, missilePoint, bombPoint } from './turret.js';
 import { lampDirections, lampAngle, lampWorld, maxLamps } from './lamps.js';
@@ -482,7 +482,7 @@ export function createView3d(canvas) {
     color: theme.hull, metalness: 0.55, roughness: 0.22, transparent: true, opacity: 0.32, depthWrite: false, clearcoat: 1}));
   const rim = new THREE.Mesh(new THREE.TorusGeometry(1, 0.018, 6, 64), new THREE.MeshStandardMaterial({color: 0xc7d0ca, metalness: 0.8, roughness: 0.3}));
   const drillGeometry = new THREE.ConeGeometry(0.24, 0.55, 7).rotateX(Math.PI / 2).translate(0, 0, 0.275);
-  const drillMaterial = new THREE.MeshStandardMaterial({color: theme.drill, metalness: 0.9, roughness: 0.32});
+  const drillMaterial = new THREE.MeshStandardMaterial({color: theme.drill, metalness: 0.7, roughness: 0.34, emissive: 0x2a2d2a, depthTest: false});
   // A faint studio reflection on the machine's metal only; the scene and the rock
   // get none. Made the first time the machine is seen from outside, not at load.
   let machineEnv = null;
@@ -494,7 +494,7 @@ export function createView3d(canvas) {
       m.needsUpdate = true;
     }
   }
-  const brokenMaterial = new THREE.MeshStandardMaterial({color: 0x4a3b33, metalness: 0.5, roughness: 0.7});
+  const brokenMaterial = new THREE.MeshStandardMaterial({color: 0x4a3b33, metalness: 0.5, roughness: 0.7, depthTest: false});
   const drills = [];
   scene.add(hull, rim);
   // Remote devices on the hull (next/turret.js): a laser turret or missile pod
@@ -850,7 +850,7 @@ export function createView3d(canvas) {
 
     // Machine and drills from outside; drills orbit off the centre and spin while cutting.
     hull.visible = rim.visible = outside;
-    if (outside && !machineEnv) reflectMachine();
+    if ((outside || (body?.drills ?? 0) > 0) && !machineEnv) reflectMachine();
     if (outside) {
       hull.position.set(...center);
       hull.scale.setScalar(body.radius);
@@ -872,17 +872,25 @@ export function createView3d(canvas) {
       drills.push(m);
     }
     drills.forEach((m, k) => {
-      m.visible = outside && k < drawn;
+      // The same 3D drills from the cockpit as from outside (no 2D drill any more).
+      m.visible = k < drawn;
       if (!m.visible) return;
       const angle = (k / drawn) * Math.PI * 2 + 0.6 + motion.orbit;
-      const ring = body.radius * 0.62;
+      // From the cockpit the ring draws in and sits a little low, inside the
+      // narrower view ahead; from outside it spreads around the nose.
+      const ring = body.radius * (outside ? 0.62 : 0.16);
       const kick = s.reduced ? 0 : 0.07 * body.size * cutPulse;
-      const base = center.map((n, i) => n + d[i] * (body.radius * 0.75 + kick) + (right[i] * Math.cos(angle) + up[i] * Math.sin(angle)) * ring);
+      const drop = outside ? 0 : body.radius * 0.42;
+      // The base sits inside the hull so the tip just reaches its surface.
+      const base = center.map((n, i) => n + d[i] * (body.radius * 0.45 + kick) - up[i] * drop + (right[i] * Math.cos(angle) + up[i] * Math.sin(angle)) * ring);
       m.position.set(...base);
       m.lookAt(base[0] + d[0], base[1] + d[1], base[2] + d[2]);
       m.rotateZ(motion.spin);
-      m.scale.setScalar(body.size);
+      m.scale.setScalar(body.size * (outside ? 1 : 0.45));
       m.material = s.mounted ? drillMaterial : brokenMaterial;
+      // The drills press into the rock they cut, which would hide them: they
+      // are drawn over it, inside the see-through hull, in every view.
+      m.renderOrder = 10;
     });
     showWeapons(s, center, d, up, right, outside, dt, now);
 
@@ -1174,22 +1182,6 @@ export function createView3d(canvas) {
       ctx.beginPath();
       ctx.arc(...tip, c.reach >= 1 ? 2.2 : 1.4, 0, Math.PI * 2);
       ctx.fill();
-    }
-    // From the cockpit the drill sits low on the screen, as before.
-    if (s.mounted && !outside) {
-      const cx = w * 0.54, cy = h * 0.98, length = Math.min(w, h) * 0.25;
-      ctx.fillStyle = '#353a39';
-      ctx.beginPath();
-      ctx.moveTo(cx - length * 0.81, h);
-      ctx.lineTo(cx - length * 0.25, cy - length);
-      ctx.lineTo(cx + length * 0.52, h);
-      ctx.fill();
-      ctx.save();
-      ctx.clip();
-      const spin = working ? Math.sin(now * 19) * 2 : 0;
-      for (let j = 0; j < 8; j++)
-        line(cx - length, cy - length + (j * length) / 7 + spin, cx + length, cy - length + ((j + 3) * length) / 7 + spin, '#83857a', 2);
-      ctx.restore();
     }
   }
 }
