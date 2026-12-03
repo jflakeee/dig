@@ -1507,13 +1507,20 @@ function hud(now = false) {
   }
 }
 
+// The drill-mounted notice shows for 3 s. The time is kept for this tab so a
+// page reloaded just as the drill went on still shows it.
+const mountedKey = 'dig-mounted-at';
+function noteMounted(at) {
+  installedUntil = at + 3000;
+  try { sessionStorage.setItem(mountedKey, String(at)); } catch { /* the notice just shows here */ }
+}
 function syncSave(force = false) {
   const latest = readSave();
   if (!force && latest.revision === save?.revision) return;
   const mounted = !save?.front && latest.front;
   save = latest;
   loadWorld();
-  if (mounted) installedUntil = Date.now()+3000;
+  if (mounted) noteMounted(Date.now());
   if (!save.front) closeMenu({render: false});
 }
 try {
@@ -1523,6 +1530,11 @@ try {
   message(e.message);
 }
 loadWorld();
+// loadWorld clears notices; a drill mounted just before a reload keeps its own.
+try {
+  const at = Number(sessionStorage.getItem(mountedKey));
+  if (save?.front && at && Date.now() - at < 3000) installedUntil = at + 3000;
+} catch { /* no carried notice */ }
 hud();
 // A press that arrives while a save is running waits for it instead of being
 // lost; the world's own saves (mining, checkpoints) simply retry next frame.
@@ -1638,7 +1650,7 @@ async function write(op, after) {
     for (const a of before.auctions ?? []) tradeNames.set(a.id, pieceName(a.piece));
     const settled = (save.tradeLog ?? []).filter(entry => !(before.tradeLog ?? []).includes(entry));
     if (settled.length) message(settled.map(tradeLogText).join(' · '));
-    if (type === 'craft') installedUntil = Date.now()+3000;
+    if (type === 'craft') noteMounted(Date.now());
     checkpointAge = 0;
     if (saveFailures && worldOps.includes(type)) message('저장 복구 · 운행을 다시 시작합니다');
     saveFailures = 0;
