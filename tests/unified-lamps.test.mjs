@@ -20,7 +20,7 @@ test('the upgrade stops once every direction is lit', () => {
   assert.equal(upgrades.lamps.max, maxLamps);
   assert.equal(upgradeCost({upgrades: {lamps: maxLamps}}, 'lamps'), null);
   assert.ok(upgradeCost({upgrades: {lamps: maxLamps - 1}}, 'lamps'));
-  const u = {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, reach: 0, lamps: maxLamps};
+  const u = {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, reach: 0, lamps: maxLamps, glow: 0};
   assert.ok(validUpgrades(u));
   assert.ok(!validUpgrades({...u, lamps: maxLamps + 1}));
   assert.equal(viewReach({upgrades: {lamps: maxLamps}}), 30);
@@ -45,4 +45,20 @@ test('a version-29 save with more lamps than directions keeps nine', async t => 
   const clean = readSave();
   data.set(saveKey, JSON.stringify({...clean, version: 29, upgrades: {...clean.upgrades, lamps: 20}}));
   assert.deepEqual([readSave().version, readSave().upgrades.lamps], [saveVersion, maxLamps]);
+});
+
+test('lamp brightness climbs until the whole chunk is lit, then stops', async () => {
+  const { glowLight, glowMax, chunkDiagonal } = await import('../next/lamps.js');
+  const { upgrades, upgradeCost } = await import('../next/upgrades.js');
+  assert.equal(upgrades.glow.max, glowMax);
+  assert.equal(upgradeCost({upgrades: {glow: glowMax}}, 'glow'), null);
+  const levels = Array.from({length: glowMax + 1}, (_, g) => glowLight(g));
+  for (let g = 1; g <= glowMax; g++) {
+    assert.ok(levels[g].intensity > levels[g - 1].intensity && levels[g].fill > levels[g - 1].fill && levels[g].fog < levels[g - 1].fog);
+  }
+  // Even with the shortest view (15 cells) the top level's work lamp reaches past a chunk's diagonal.
+  assert.ok(15 + 8 + levels[glowMax].distance >= chunkDiagonal);
+  assert.ok(15 + 8 + levels[glowMax - 1].distance < chunkDiagonal + 5);
+  assert.deepEqual(glowLight(99), levels[glowMax]);
+  assert.equal(levels[0].fill, 0.02, 'level 0 is the old faint fill');
 });

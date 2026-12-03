@@ -2608,6 +2608,7 @@ function frame(time) {
         aims: aims.map(a => ({corner: a.corner, size: a.size, progress: Math.min(1, (age - a.start) / aimSeconds)})),
         viewReach: save?.front ? viewReach(save) : 15,
         sideLamps: save?.front ? level(save, 'lamps') : 0,
+        glow: save?.front ? level(save, 'glow') : 0,
         pure: pureHere,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age, since: age - b.placed})),
         flights: flights.map(f => ({id: f.id, to: f.target.map(v => v + 0.5), t: (age - f.start) / flightSeconds})),
