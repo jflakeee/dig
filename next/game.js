@@ -4,7 +4,7 @@ import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth } from './upgrades.js';
-import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps } from './save.js';
+import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, drillInterval, sensorRange, anchorMass } from './equipment.js';
@@ -506,6 +506,8 @@ const shortLabel = (short, onlyElements) => short.join(', ') + ' 부족' + (only
 function ask(text, yes) {
   const box = el('ask');
   el('ask-text').textContent = text;
+  el('ask-yes').textContent = '분해 후 진행';
+  el('ask-no').textContent = '취소';
   box.hidden = false;
   el('ask-yes').onclick = () => { box.hidden = true; yes(); };
   el('ask-no').onclick = () => { box.hidden = true; message('취소했습니다'); };
@@ -1528,6 +1530,29 @@ try {
 } catch (e) {
   fatal = true;
   message(e.message);
+  offerRepair();
+}
+// An unreadable save: name the one part that breaks it and offer to put just
+// that part back to its start (the original is kept as a backup), or copy
+// the raw record to send in. Nothing changes without the player's choice.
+function offerRepair() {
+  const found = diagnoseSave();
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(localStorage.getItem(saveKey) ?? ''); message('저장 기록을 복사했습니다'); }
+    catch { message('복사하지 못했습니다'); }
+  };
+  el('ask-text').textContent = found
+    ? '저장 기록 중 「' + found.name + '」 부분을 읽을 수 없습니다.\n그 부분만 처음 상태로 되돌리면 나머지 진행(광물·연구·강화 등)은 그대로 이어집니다. 원본은 백업해 둡니다.'
+    : '저장 기록을 읽을 수 없습니다. 원본은 그대로 보존되어 있습니다.\n저장 기록을 복사해 보내 주시면 원인을 확인할 수 있습니다.';
+  el('ask-yes').textContent = found ? '그 부분만 되돌리고 계속' : '저장 기록 복사';
+  el('ask-no').textContent = found ? '저장 기록 복사' : '닫기';
+  el('ask-yes').onclick = () => {
+    if (!found) return copy();
+    repairSave(found);
+    location.reload();
+  };
+  el('ask-no').onclick = () => found ? copy() : (el('ask').hidden = true);
+  el('ask').hidden = false;
 }
 loadWorld();
 // loadWorld clears notices; a drill mounted just before a reload keeps its own.
