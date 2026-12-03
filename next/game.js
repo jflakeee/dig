@@ -44,7 +44,12 @@ import { devices, pickTarget, laserCells, blastCells } from './devices.js';
 import { layoutDirs, layoutShapes, layoutProbes, orderCells } from './layout.js';
 import { looseLumps } from './crumble.js';
 import { sizeOptions, bigBlock, expandCut } from './blocks.js';
-const blockOptions = () => sizeOptions(bodyRadius(save) / baseRadius);
+// Block sizes per region: the scale its chunk was first seen with, else the
+// body's scale now (a chunk not loaded yet will take it when it appears).
+const blockOptions = () => {
+  const now = bodyRadius(save) / baseRadius;
+  return corner => sizeOptions(world.scaleAt(corner) ?? now);
+};
 const el = (id) => document.getElementById(id);
 // The three.js renderer by default; the Canvas 2D ray tracer with ?renderer=2d
 // or when WebGL is unavailable.
@@ -2313,7 +2318,8 @@ function weaponPoses() {
   });
 }
 function strike(kind, cells, from, to) {
-  const cut = expandCut(world.solid, world.seed, cells, blockOptions()).filter(cell => world.dig(...cell));
+  // One strike saves at most 64 cells; a larger block waits for the drills.
+  const cut = expandCut(world.solid, world.seed, cells, blockOptions(), 64).filter(cell => world.dig(...cell));
   if (!cut.length) return;
   crumbleAround(cut);
   strikes.push({kind, from, to, start: age, until: age + (kind === 'mining_laser' ? 0.25 : 0.45)});

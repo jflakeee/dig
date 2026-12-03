@@ -1,3 +1,4 @@
+import { maxCut } from './blocks.js';
 import { yieldAt, pureStore, storedPiece } from './pure.js';
 import { roll } from './roll.js';
 import { cellOwner, savedAir } from './world.js';
@@ -659,6 +660,7 @@ function validSession(s) {
         Array.isArray(c.debris.parts) && c.debris.parts.every(p => p && vector(p.point) && vector(p.speed) &&
         Number.isFinite(p.mass) && p.mass > 0))) &&
       (c.starterRocks === undefined || typeof c.starterRocks === 'boolean') &&
+      (c.scale === undefined || (Number.isFinite(c.scale) && c.scale >= 0.5 && c.scale <= 100)) &&
       (c.ejected === undefined || (Array.isArray(c.ejected) && c.ejected.every(validEjected))) &&
       (c.kind === undefined || (['rock','cave','empty','warehouse'].includes(c.kind) &&
         Number.isSafeInteger(c.seed) && c.seed >= 0 && c.seed <= 0xffffffff)) &&
@@ -737,7 +739,7 @@ export async function commit(revision, operation, session) {
     // Several drills cut several cells in one stroke; each cell is still paid once.
     // A remote device's shot fires once (energy, wear) and then breaks its cells.
     const cells = ['drill', 'strike', 'crumble'].includes(operation?.type) && operation.cells;
-    if (cells !== undefined && cells !== false && (!Array.isArray(cells) || !cells.length || cells.length > 64))
+    if (cells !== undefined && cells !== false && (!Array.isArray(cells) || !cells.length || cells.length > maxCut))
       throw Error('채굴 기록이 바뀌었습니다.');
     const ops = !cells ? [operation] : operation.type === 'strike'
       ? [{type: 'fire-device', device: operation.device}, ...cells.map(cell => ({type: 'strike', cell}))]

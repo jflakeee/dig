@@ -6,10 +6,19 @@
 import { roll } from './roll.js';
 export const regionSide = 12;
 const shares = [0.5, 0.3, 0.2];
-// The three sizes (cells a side) for the machine's scale: body radius over base.
-export const sizeOptions = scale => scale < 1.5 ? [1, 2, 3] : [2, 3, 4];
+// The three sizes (cells a side) for the machine's scale (body radius over
+// base): consecutive steps of a ladder of sizes that tile a 12-cell region,
+// so a group never straddles two regions. A bigger body meets bigger blocks.
+export const sizeLadder = [1, 2, 3, 4, 6];
+export const sizeOptions = scale => scale < 1.5 ? [1, 2, 3] : scale < 2.25 ? [2, 3, 4] : [3, 4, 6];
+// The largest cut one save takes: a 6×6×6 block.
+export const maxCut = 256;
+// `options` is the size list, or a function of the region's lowest corner
+// giving it: each chunk keeps the sizes of the body that first exposed it
+// (docs/dig-genre-mechanics.md §5), so growing never resizes what is in view.
 export function blockSize(seed, cell, options) {
   const region = cell.map(v => Math.floor(v / regionSide));
+  if (typeof options === 'function') options = options(region.map(v => v * regionSide));
   const sample = roll(seed ?? 0, 'block-size:' + region.join(','));
   let edge = 0;
   for (let i = 0; i < options.length; i++) {
@@ -35,7 +44,7 @@ export function bigBlock(solid, seed, cell, options) {
   return cells.every(c => solid(...c)) ? {k, cells} : null;
 }
 // Cells a cut takes: each chosen cell, or its whole large block; at most `cap`.
-export function expandCut(solid, seed, cells, options, cap = 64) {
+export function expandCut(solid, seed, cells, options, cap = maxCut) {
   const seen = new Set(), out = [];
   for (const cell of cells) {
     const group = bigBlock(solid, seed, cell, options)?.cells ?? [cell];
