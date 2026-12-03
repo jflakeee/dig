@@ -4,7 +4,7 @@ import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth } from './upgrades.js';
-import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge } from './save.js';
+import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, drillInterval, sensorRange, anchorMass } from './equipment.js';
@@ -492,6 +492,48 @@ const mineralChips = cost => Object.entries(cost).map(([id, n]) => ({label: mine
 const elementChips = cost => Object.entries(cost).map(([e, g]) => ({label: e, have: save.elements[e] ?? 0, need: g, unit: ' g'}));
 const energyChip = need => ({label: '에너지', have: save.energy, need});
 const missing = chips => chips.filter(c => c.need !== undefined && c.have < c.need).map(c => c.label);
+// Element grams short of a cost, as [symbol, grams] pairs.
+const elementShort = cost => Object.entries(cost).filter(([e, g]) => (save.elements[e] ?? 0) < g);
+// A short element is no longer a dead end: the action offers to decompose
+// what covers it first (docs: auto-decompose before research).
+const shortLabel = (short, onlyElements) => short.join(', ') + ' 부족' + (onlyElements ? ' · 분해로 채우기' : '');
+// The confirm bar: one question, proceed or cancel.
+function ask(text, yes) {
+  const box = el('ask');
+  el('ask-text').textContent = text;
+  box.hidden = false;
+  el('ask-yes').onclick = () => { box.hidden = true; yes(); };
+  el('ask-no').onclick = () => { box.hidden = true; message('취소했습니다'); };
+  el('ask-yes').focus();
+}
+// What a planned decomposition takes, grouped: "화강암 2개 · 철광 1개".
+function planText(ops) {
+  const counts = new Map();
+  for (const op of ops) {
+    const name = op.mineral ? variantName(op.mineral, op.variant) : op.find ? findById(op.find).name
+      : op.part ? parts[op.part]?.name ?? '부품' : op.kind === 'capsule' ? '원소 캡슐 ' + op.element : specimenById(op.kind)?.name ?? op.kind;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts].map(([name, n]) => name + ' ' + n + '개').join(' · ');
+}
+// Runs `action` once `cost`'s element grams are there. When some are short,
+// plans the decompositions that cover them within the energy the action
+// leaves, asks the player, then decomposes and acts.
+function withElements(cost, actionEnergy, what, action) {
+  const short = elementShort(cost);
+  if (!short.length) return action();
+  const steps = Math.max(0, Math.floor((save.energy - actionEnergy) / energyCost.decompose));
+  const plan = planDecompose(save, cost, steps);
+  if (!plan.ops.length || plan.short.length) {
+    const energyBound = plan.ops.length >= steps && steps < maxPlanSteps;
+    message(short.map(([e]) => e).join(', ') + ' 부족 · ' + (energyBound ? '분해할 에너지가 모자랍니다' : '분해로 얻을 수 있는 물품이 없습니다'));
+    return;
+  }
+  const gained = short.map(([e, g]) => e + ' +' + massText(plan.gained[e] ?? 0, e) + ' (필요 ' + massText(g - (save.elements[e] ?? 0), e) + ')').join(' · ');
+  ask(what + '에 필요한 원소가 부족합니다.\n분해: ' + planText(plan.ops) + '\n얻는 원소: ' + gained +
+    '\n에너지 ' + plan.ops.length * energyCost.decompose + ' 사용 · 분해 후 바로 진행합니다.', () =>
+    write({type: 'decompose-plan', ops: plan.ops}, () => action()));
+}
 // Ready items first: what can be made or studied now sits at the top, then
 // the rest, then what is done, each in catalog order. The order is taken
 // when the menu, a tab or a section opens and then held, so a row never
@@ -520,9 +562,13 @@ function showTopics() {
     const act = document.createElement('button');
     const li = costRow(act);
     act.onclick = () => {
+      const id = li.row.key, t = topics[id];
+      const start = () => write({type: 'study-topic', id}, () => message('연구 시작 · ' + t.label));
+      // Short only of element grams: offer to decompose for them.
+      if (!save.topics.job && !studied(save, id) && (!t.needs || studied(save, t.needs)) && save.energy >= t.energy && elementShort(t.elements).length)
+        return withElements(t.elements, t.energy, t.label + ' 연구', start);
       if (blocked(act, message)) return;
-      const id = li.row.key;
-      write({type: 'study-topic', id}, () => message('연구 시작 · ' + topics[id].label));
+      start();
     };
     return li;
   }, (li, {key: id}) => {
@@ -535,7 +581,7 @@ function showTopics() {
     setText(li.firstChild, t.label + ' · ' + t.unlock);
     syncChips(li.children[1], chips);
     setAction(act, state, done ? '완료' : job?.id === id ? '연구 중' : job ? '다른 연구 진행 중' : locked ? topics[t.needs].label + ' 먼저' :
-      short.length ? short.join(', ') + ' 부족' : '연구',
+      short.length ? shortLabel(short, short.every(l => t.elements[l])) : '연구',
       locked ? topics[t.needs].label + ' 연구를 먼저 마쳐야 합니다' : '부족 · ' + short.join(', '));
   });
 }
@@ -602,8 +648,12 @@ function showAutomation() {
       li.insertBefore(at, act);
     }
     act.onclick = () => {
+      const id = li.row.key, a = automations[id];
+      const free = save.credits - reservedCredits(save);
+      if (!save.automation.unlocked.includes(id) && !save.automation.job && free >= a.credits && powered('automate') && elementShort(a.elements).length)
+        return withElements(a.elements, energyCost.automate, a.label + ' 연구',
+          () => write({type: 'automate', id}, () => message('자동화 연구 시작 · ' + a.label)));
       if (blocked(act, message)) return;
-      const id = li.row.key;
       if (!save.automation.unlocked.includes(id))
         write({type: 'automate', id}, () => message('자동화 연구 시작 · ' + automations[id].label));
       else {
@@ -626,7 +676,7 @@ function showAutomation() {
     }
     syncChips(li.children[1], chips);
     setAction(li.lastChild, state, done ? (isOn(save, id) ? '켜짐 · 끄기' : '꺼짐 · 켜기') : job?.id === id ? '연구 중' : job ? '다른 연구 진행 중' :
-      short.length ? short.join(', ') + ' 부족' : '연구', '부족 · ' + short.join(', '));
+      short.length ? shortLabel(short, short.every(l => a.elements[l])) : '연구', '부족 · ' + short.join(', '));
     if (done) li.lastChild.setAttribute('aria-pressed', String(isOn(save, id)));
   });
 }
@@ -709,8 +759,8 @@ function showPortal() {
     : '필요 ' + credit(portalCost.credits) + ' · ' + Object.entries(portalCost.elements).map(([e, g]) => e + ' ' + g + ' g').join(' · ') +
       (save.portalBuilt ? '\n이 모든 것은 내가 포탈을 만들면서 시작되었다.' : '');
   el('build-portal').hidden = !p.done;
-  el('build-portal').disabled = poor || short.length > 0 || !powered('build-portal');
-  el('build-portal').textContent = short.length ? '원소 부족 · ' + short.map(([e]) => e).join(', ') : poor ? '크레딧 부족' : !powered('build-portal') ? lowPower('build-portal') : (save.portalBuilt ? '포탈 다시 제작' : '포탈 제작') + ' · 에너지 ' + energyCost['build-portal'];
+  el('build-portal').disabled = poor || !powered('build-portal');
+  el('build-portal').textContent = short.length ? '원소 부족 · ' + short.map(([e]) => e).join(', ') + ' · 분해로 채우기' : poor ? '크레딧 부족' : !powered('build-portal') ? lowPower('build-portal') : (save.portalBuilt ? '포탈 다시 제작' : '포탈 제작') + ' · 에너지 ' + energyCost['build-portal'];
 }
 // The gravity sensor reads the field of the chunk the machine is in: whether
 // there is one, how strong, and which way relative to the machine's heading.
@@ -805,8 +855,8 @@ function showResearch() {
     : study ? '필요 원소 ' + Object.entries(study.cost).map(([e, g]) => e + ' ' + g + ' g (보유 ' + massText(save.elements[e] ?? 0, e) + ')').join(' · ') +
       '\n소요 ' + study.seconds + '초 · 완료하면 관측 특성과 안전 상태를 기록하고 경매 등록이 열립니다'
     : '분석할 미지 물질이 없습니다.';
-  el('research-start').disabled = !!job || !study || short.length > 0 || !powered('research');
-  el('research-start').textContent = short?.length ? '원소 부족 · ' + short.map(([e]) => e).join(', ') : !powered('research') ? lowPower('research') : '분석 시작 · 에너지 ' + energyCost.research;
+  el('research-start').disabled = !!job || !study || !powered('research');
+  el('research-start').textContent = short?.length ? '원소 부족 · ' + short.map(([e]) => e).join(', ') + ' · 분해로 채우기' : !powered('research') ? lowPower('research') : '분석 시작 · 에너지 ' + energyCost.research;
   const films = save.finds.filter(p => p.kind === 'memory_film').length;
   el('read-film').hidden = !save.research.includes('memory_film') || !films || save.memoryLog.length >= fragments.length;
   el('read-film').textContent = '기억막 판독 · ' + films + '장';
@@ -1687,7 +1737,9 @@ el('sell-source').onchange = () => hud(true);
 el('research-source').onchange = () => hud(true);
 el('research-start').onclick = () => {
   const kind = el('research-source').value;
-  if (kind) write({type: 'research', kind}, () => message('분석 시작 · ' + findById(kind).name));
+  if (!kind) return;
+  withElements(studies[kind].cost, energyCost.research, findById(kind).name + ' 분석',
+    () => write({type: 'research', kind}, () => message('분석 시작 · ' + findById(kind).name)));
 };
 el('read-film').onclick = () => write({type: 'read-film'}, () => {
   // The fragment appears apart from ordinary messages and fades after a while.
@@ -1712,10 +1764,11 @@ function setMultiple(n) {
 el('gamble-less').onclick = () => setMultiple(Number(el('gamble-multiple').value) - 1);
 el('gamble-more').onclick = () => setMultiple(Number(el('gamble-multiple').value) + 1);
 for (const b of document.querySelectorAll('.presets [data-multiple]')) b.onclick = () => setMultiple(Number(b.dataset.multiple));
-el('build-portal').onclick = () => write({type: 'build-portal'}, () => {
-  message('포탈 제작 완료');
-  setTimeout(() => playEnding('portal'), 1200);
-});
+el('build-portal').onclick = () => withElements(portalCost.elements, energyCost['build-portal'], '포탈 제작',
+  () => write({type: 'build-portal'}, () => {
+    message('포탈 제작 완료');
+    setTimeout(() => playEnding('portal'), 1200);
+  }));
 el('gamble-draw').onclick = () => {
   const c = gambleChoice();
   if (!c.ok) return;

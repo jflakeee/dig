@@ -40,6 +40,11 @@
       <div id="transit-fade" aria-hidden="true"></div>
       <div id="train-strip" role="img" hidden></div>
       <output id="story-line" class="fades" aria-live="polite"></output>
+      <!-- One confirmation at a time: decompose for a shortfall, then act. -->
+      <div id="ask" role="alertdialog" aria-labelledby="ask-text" hidden>
+        <p id="ask-text"></p>
+        <div><button id="ask-no">취소</button> <button id="ask-yes">분해 후 진행</button></div>
+      </div>
       <footer id="alerts">
         <output id="hazard-alert" aria-live="off" hidden></output>
         <button id="stabilize" hidden>저충격 밀봉 회수</button>
