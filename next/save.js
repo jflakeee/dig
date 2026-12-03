@@ -34,7 +34,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 32;
+export const saveVersion = 33;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -104,6 +104,8 @@ export const migrations = {
   30: s => ({...s, sold: {cycle: -1, counts: {}}}),
   // Single-substance chunks seen, for the discovery book: 'm:', 'f:' or 'c:' and the substance.
   31: s => ({...s, pureLog: []}),
+  // The lamp brightness upgrade.
+  32: s => ({...s, upgrades: {...s.upgrades, glow: 0}}),
 
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
@@ -511,7 +513,7 @@ const fresh = () => ({
   leftBehind: 0,
   bids: [],
   endingsSeen: [],
-  upgrades: {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, lamps: 0, reach: 0},
+  upgrades: {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, lamps: 0, reach: 0, glow: 0},
   drillLayout: freshLayout(),
   repairBelow: defaultRepairBelow,
   sold: {cycle: -1, counts: {}},

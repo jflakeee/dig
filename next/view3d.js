@@ -5,7 +5,7 @@
 // the laser, sparks and chains stay on a 2D overlay; the drills are 3D in every view.
 // Called with the same state object as view.js; game logic is untouched.
 import { mountPose, recoil, flash, missilePoint, bombPoint } from './turret.js';
-import { lampDirections, lampAngle, lampWorld, maxLamps } from './lamps.js';
+import { lampDirections, lampAngle, lampWorld, maxLamps, glowLight } from './lamps.js';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -253,7 +253,8 @@ export function createView3d(canvas) {
   scene.fog = new THREE.FogExp2(0x07090a, baseFog);
   const fogBase = new THREE.Color(0x07090a), fogTint = new THREE.Color();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60);
-  scene.add(camera, new THREE.AmbientLight(0xb8c4d0, 0.02));
+  const fillLight = new THREE.AmbientLight(0xb8c4d0, 0.02);
+  scene.add(camera, fillLight);
 
   // The work lamp: one wide spotlight that casts shadows, so nothing behind rock
   // is lit. A cookie keeps the old look: a bright core beam inside dimmer
@@ -778,9 +779,10 @@ export function createView3d(canvas) {
     const wantReach = Math.max(baseReach, Math.min(maxReach, s.viewReach ?? baseReach));
     if (wantReach !== reach) {
       reach = wantReach;
-      scene.fog.density = baseFog * baseReach / reach;
       built.cell = '';
     }
+    // The brightness upgrade thins the dust further.
+    scene.fog.density = baseFog * baseReach / reach * glowLight(s.glow).fog;
     // Inside a pure vein the dust takes a little (15%) of the mineral's colour.
     const want = s.pure ? fogBase.clone().lerp(fogTint.setRGB(...mineralTint(s.pure).map(v => v * 0.25)), 0.15) : fogBase;
     scene.fog.color.lerp(want, 1 - Math.exp(-2 * dt));
@@ -794,9 +796,12 @@ export function createView3d(canvas) {
     // The lamp rides on the machine and follows the view; a focusing lamp narrows it and reaches further.
     workLamp.position.set(center[0] + up[0] * 0.3, center[1] + up[1] * 0.3, center[2] + up[2] * 0.3);
     workLamp.target.position.set(...center.map((n, i) => n + d[i] * 4));
-    workLamp.intensity = (light[0] * 0.25 + light[1] * 0.25 + light[2] * 0.5) * (focus ? 70 : 42);
+    // Brightness upgrade: brighter, further lamps, thinner dust and a fill light.
+    const glow = glowLight(s.glow);
+    fillLight.intensity = glow.fill * (light[0] * 0.5 + light[2] * 0.5);
+    workLamp.intensity = (light[0] * 0.25 + light[1] * 0.25 + light[2] * 0.5) * (focus ? 70 : 42) * glow.intensity;
     workLamp.angle = focus ? 0.5 : 0.75;
-    workLamp.distance = focus ? reach + 14 : reach + 8;
+    workLamp.distance = (focus ? reach + 14 : reach + 8) + glow.distance;
     // Added lamps, in the order the upgrade adds them.
     // Cones overlap near the hull, so each lamp dims as more are added
     // (1/√n): the space stays dark beyond them instead of washing out.
@@ -805,8 +810,8 @@ export function createView3d(canvas) {
     sideLamps.forEach((lamp, i) => {
       lamp.position.copy(workLamp.position);
       lamp.target.position.set(...center.map((n, k) => n + sides[i][k] * 4));
-      lamp.intensity = i < lit ? (light[0] * 0.5 + light[2] * 0.5) * each : 0;
-      lamp.distance = reach + 6;
+      lamp.intensity = i < lit ? (light[0] * 0.5 + light[2] * 0.5) * each * glow.intensity : 0;
+      lamp.distance = reach + 6 + glow.distance;
     });
     beam.position.copy(workLamp.position);
     beam.lookAt(workLamp.target.position);

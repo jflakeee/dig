@@ -29,3 +29,19 @@ export function darkShare(count, samples = 4000) {
   }
   return dark / samples;
 }
+
+// Lamp brightness (upgrade "조명 밝기"): every level makes the lamps brighter
+// and reach 5 m further, thins the dust and raises a soft fill light. At the
+// top level the light reaches past the far corner of a 32-cell chunk from
+// anywhere in it, and the fill lights the whole chunk; there it stops.
+export const glowMax = 8;
+export const chunkDiagonal = 32 * Math.sqrt(3);
+export function glowLight(level) {
+  const g = Math.max(0, Math.min(glowMax, level ?? 0)), k = g / glowMax;
+  return {
+    intensity: 1 + 0.05 * g,     // lamp intensity factor: little, so near rock never washes out
+    distance: 5 * g,             // metres added to every lamp's reach
+    fill: 0.02 + 0.3 * k * k,    // ambient fill, from the old faint 0.02
+    fog: 1 - 0.07 * g,           // dust density factor
+  };
+}

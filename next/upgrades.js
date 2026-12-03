@@ -1,4 +1,4 @@
-import { maxLamps } from './lamps.js';
+import { maxLamps, glowMax } from './lamps.js';
 // Upgrades bought with minerals (docs/dig-upgrades-camera-automation-trade-gamble.md 2).
 // The next level costs the base cost times that level; no upgrade has a top
 // (docs/dig-genre-mechanics.md §1) except the lamps, which stop once no
@@ -10,6 +10,7 @@ export const upgrades = {
   bore: {label: '드릴 확대', max: Infinity, cost: {iron: 3, graphite: 2, rock: 6}, effect: '드릴 크기 +35% · 드릴당 블록 +1'},
   collector: {label: '흡입기 강화', max: Infinity, cost: {copper_ore: 3, nickel_ore: 1, rock: 8}, effect: '드롭 흡입 거리 +1 m'},
   lamps: {label: '조명 추가', max: maxLamps, cost: {quartz: 2, copper_ore: 2, rock: 6}, effect: '보조 조명 +1 (좌·우·상·하 → 좌상·우상·우하·좌하 → 후, 9개면 빈 곳 없음) · 시야 +3칸 (최대 30칸)'},
+  glow: {label: '조명 밝기', max: glowMax, cost: {quartz: 3, copper_ore: 2, coal: 4}, effect: '조명 밝기·거리 +5 m · 먼지 옅어짐 (' + glowMax + '단계면 청크 전체가 밝음)'},
   reach: {label: '채굴 사거리', max: Infinity, cost: {iron: 4, graphite: 1, rock: 8}, effect: '드릴이 닿는 거리 +0.5 m · 전진 중에도 앞 블록 채굴'},
 };
 export const upgradeIds = Object.keys(upgrades);
