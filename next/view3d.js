@@ -716,6 +716,8 @@ export function createView3d(canvas) {
   const motion = {world: null, back: 0, outside: false, orbit: 0, orbitSpeed: 0.25, spin: 0, spinSpeed: 0};
   const damp = (from, to, lambda, dt) => THREE.MathUtils.damp(from, to, lambda, dt);
   render.setQuality = setQuality;
+  // Where the camera stands now (behind the machine from outside), for screen guides.
+  render.eye = () => camera.position.toArray();
   render.quality = () => ({choice: quality.choice, tier: quality.tier});
   return render;
   function render(s, now) {

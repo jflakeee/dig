@@ -58,7 +58,8 @@ test('sensor projects ahead and points toward off-screen portals on both axes', 
         mark.y > 0 &&
         mark.y < 844,
     );
-    if (target[0]) assert.equal(Math.sign(mark.x - 195), Math.sign(target[0]));
+    // Facing +z, world +x lies on the screen's left (screen right is forward × up).
+    if (target[0]) assert.equal(Math.sign(mark.x - 195), -Math.sign(target[0]));
     if (target[1]) assert.equal(Math.sign(mark.y - 422), -Math.sign(target[1]));
   }
 });

@@ -1491,7 +1491,7 @@ function hud(now = false) {
   if (!marker.hidden) {
     const mark = portalMarker(
       mouth,
-      pos,
+      render.eye?.() ?? pos,
       yaw,
       pitch,
       canvas.clientWidth,
@@ -2220,6 +2220,10 @@ let flightCount = 0;
 const lastShot = {weapon: -Infinity, dropper: -Infinity};
 // The blocks a cut will take, one entry per block (a large block once):
 // its lowest corner and size, for outlining. At most 24.
+// Only blocks with an open face are drawn; a cell buried behind others would
+// show its outline over the rock in front with no block of its own.
+const exposed = cell => [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+  .some(([a, b, c]) => !world.solid(cell[0] + a, cell[1] + b, cell[2] + c));
 function strokeTargets(cells) {
   const seen = new Set(), out = [];
   for (const cell of cells) {
@@ -2227,6 +2231,7 @@ function strokeTargets(cells) {
     const corner = whole ? whole.cells[0] : cell, key = corner.join() + ':' + (whole?.k ?? 1);
     if (seen.has(key)) continue;
     seen.add(key);
+    if (!(whole ? whole.cells : [cell]).some(exposed)) continue;
     out.push({corner, size: whole?.k ?? 1});
     if (out.length >= 24) break;
   }
