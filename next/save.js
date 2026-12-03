@@ -684,22 +684,19 @@ function validSession(s) {
         (f.cause === undefined || ['initial','mined','debris','random'].includes(f.cause)) &&
         Number.isFinite(f.radius) && f.radius > 0 && Number.isFinite(f.strength) && f.strength > 0));
 }
-export function readSave() {
-  const raw = localStorage.getItem(saveKey);
-  if (raw === null) return fresh();
-  let s;
-  try {
-    s = JSON.parse(raw);
-  } catch {
-    throw Error(unreadable);
-  }
+// Runs the migrations up to the current version; throws when one is missing.
+function migrate(s) {
   if (Number.isSafeInteger(s?.version) && s.version > saveVersion)
     throw Error('더 새로운 버전에서 만든 저장입니다. 원본을 보존했습니다.');
   while (Number.isSafeInteger(s?.version) && s.version >= 1 && s.version < saveVersion) {
     if (!migrations[s.version]) throw Error(unreadable);
     s = {...migrations[s.version](s), version: s.version + 1};
   }
-  if (
+  return s;
+}
+// Whether a migrated save holds together.
+function invalid(s) {
+  return (
     !s ||
     s.version !== saveVersion ||
     !Number.isSafeInteger(s.revision) ||
@@ -727,9 +724,48 @@ export function readSave() {
     (s.trips !== undefined && (!Number.isSafeInteger(s.trips) || s.trips < 0)) ||
     typeof s.transited !== 'boolean' ||
     (s.transited && !s.front)
-  )
+  );
+}
+export function readSave() {
+  const raw = localStorage.getItem(saveKey);
+  if (raw === null) return fresh();
+  let s;
+  try {
+    s = JSON.parse(raw);
+  } catch {
     throw Error(unreadable);
+  }
+  s = migrate(s);
+  if (invalid(s)) throw Error(unreadable);
   return s;
+}
+// An unreadable save: which single part, put back to its starting value,
+// makes the rest load again. The world in play is tried first (it is the
+// largest and is rebuilt on the spot), then every other part. Returns
+// {key, repaired} or null when no single part explains it.
+export const partNames = {session: '현재 세계(위치·지형)', upgrades: '강화', equipment: '장착 장비', finds: '보관 물품',
+  specimens: '시료', captures: '포집 대기', auctions: '경매', bids: '입찰', sold: '이번 주기 판매 기록', pureLog: '단일 물질 도감',
+  automation: '자동화', topics: '연구 주제', parts: '부품', keep: '보관 표시', elements: '원소', minerals: '광물',
+  variants: '광물 세부종', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
+export function diagnoseSave() {
+  const raw = localStorage.getItem(saveKey);
+  if (raw === null) return null;
+  let s;
+  try { s = migrate(JSON.parse(raw)); } catch { return null; }
+  if (!s || typeof s !== 'object' || !invalid(s)) return null;
+  const base = fresh();
+  const keys = ['session', ...Object.keys(base).filter(k => k !== 'session' && k !== 'revision' && k !== 'version')];
+  for (const key of keys) {
+    const repaired = {...s, [key]: structuredClone(base[key])};
+    if (key === 'session') repaired.transited = false;
+    try { if (!invalid(repaired)) return {key, name: partNames[key] ?? key, repaired}; } catch { /* keep looking */ }
+  }
+  return null;
+}
+// Applies a diagnosis after keeping the original under a backup key.
+export function repairSave(found) {
+  try { localStorage.setItem(saveKey + '-backup', localStorage.getItem(saveKey)); } catch { /* no room for a copy */ }
+  localStorage.setItem(saveKey, JSON.stringify(found.repaired));
 }
 export async function commit(revision, operation, session) {
   if (!navigator.locks)
