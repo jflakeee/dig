@@ -1238,3 +1238,28 @@ section .item-detail button {
   background: linear-gradient(90deg, #8fded744 calc(var(--done, 0) * 100%), #0b1113cc calc(var(--done, 0) * 100%));
   border: 1px solid #8fded766;
 }
+
+/* Confirmation bar for decomposing before an action; above the sheet. */
+#ask {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left));
+  right: max(16px, env(safe-area-inset-right));
+  top: calc(var(--top, 16px) + 8px);
+  z-index: 20;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 24px #000a;
+}
+#ask[hidden] { display: none; }
+#ask p {
+  margin: 0 0 10px;
+  white-space: pre-line;
+  font-size: 14px;
+  line-height: 1.45;
+}
+#ask div { display: flex; gap: var(--gap); justify-content: flex-end; }
+#ask button { min-height: 44px; padding: 0 14px; }
+#ask-yes { border-color: var(--accent); color: var(--accent); }

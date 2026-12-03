@@ -303,6 +303,57 @@ function decomposeOne(s, operation) {
 export const keepKey = key => /^(m|f|s|p):[a-z_]+$/.test(key);
 export const keyOf = {mineral: id => 'm:' + id, find: kind => 'f:' + kind, specimen: kind => 's:' + kind, part: id => 'p:' + id};
 // What "decompose everything" would take, one operation a piece, kept kinds left out.
+// Decomposing to cover a shortfall of element grams (`need`: symbol → grams
+// wanted in total) before research, an automation study or the portal. Greedy:
+// each step decomposes the distinct piece that covers most of what is still
+// missing, the cheaper one when they tie. Kept kinds, unknown materials and
+// alien finds are never used. At most `steps` decompositions (the energy left
+// after the action). Returns {ops, short, gained}; `short` lists what stays
+// missing (empty when the plan covers everything).
+export const maxPlanSteps = 60;
+function planCandidates(s) {
+  const kept = new Set(s.keep ?? []), out = [];
+  for (const [id, n] of Object.entries(s.parts ?? {})) if (n > 0 && !kept.has('p:' + id)) out.push({part: id});
+  const seen = new Set();
+  for (const p of s.finds) {
+    const f = findById(p.kind);
+    if (kept.has('f:' + p.kind) || ['unknown', 'alien'].includes(f?.category) || seen.has('f' + p.kind + p.variant)) continue;
+    seen.add('f' + p.kind + p.variant);
+    if (findPiece(p.kind, p.variant)) out.push({find: p.kind, variant: p.variant});
+  }
+  for (const p of s.specimens) {
+    const k = p.kind === 'capsule' ? 'c' + p.element : 's' + p.kind + p.variant;
+    if (kept.has('s:' + p.kind) || seen.has(k)) continue;
+    seen.add(k);
+    out.push(p.kind === 'capsule' ? {kind: 'capsule', element: p.element} : {kind: p.kind, variant: p.variant});
+  }
+  for (const id of mineralIds) if (!kept.has('m:' + id))
+    for (const [v, n] of Object.entries(variantCounts(s, id))) if (n > 0) out.push({mineral: id, variant: v});
+  return out;
+}
+const pieceValue = op => (op.mineral ? valueOf({mineral: op.mineral}) : op.find ? valueOf({kind: op.find, variant: op.variant})
+  : op.kind ? valueOf({kind: op.kind, element: op.element, variant: op.variant}) : null)?.base ?? 10;
+export function planDecompose(s, need, steps = maxPlanSteps) {
+  const sim = structuredClone(s), ops = [];
+  const missing = () => Object.entries(need).map(([e, g]) => [e, g - (sim.elements[e] ?? 0)]).filter(([, d]) => d > 1e-9);
+  for (let short = missing(); short.length; short = missing()) {
+    if (ops.length >= Math.min(steps, maxPlanSteps)) return {ops, short, gained: gainedOf(s, sim)};
+    let best = null;
+    for (const op of planCandidates(sim)) {
+      const r = decompositionPreview(sim, op);
+      if (!r) continue;
+      const cover = short.reduce((n, [e, d]) => n + Math.min(r.out[e] ?? 0, d) / d, 0);
+      if (cover <= 0) continue;
+      const score = cover / (1 + pieceValue(op) / 100);
+      if (!best || score > best.score) best = {op, score};
+    }
+    if (!best) return {ops, short, gained: gainedOf(s, sim)};
+    decomposeOne(sim, best.op);
+    ops.push(best.op);
+  }
+  return {ops, short: [], gained: gainedOf(s, sim)};
+}
+const gainedOf = (s, sim) => Object.fromEntries(Object.entries(sim.elements).map(([e, g]) => [e, g - (s.elements[e] ?? 0)]).filter(([, g]) => g > 1e-9));
 export function decomposeQueue(s) {
   const kept = new Set(s.keep ?? []), ops = [];
   for (const [id, n] of Object.entries(s.parts ?? {})) if (!kept.has('p:' + id)) for (let i = 0; i < n; i++) ops.push({part: id});
@@ -897,6 +948,18 @@ function step(s, operation, session) {
       case 'decompose':
         if (!decomposeOne(s, operation)) throw Error('분해할 원료가 없습니다.');
         break;
+      case 'decompose-plan': {
+        // Several decompositions at once, confirmed by the player to cover a
+        // shortfall; all or nothing, each paying its energy.
+        const list = operation?.ops;
+        if (!s.front || !Array.isArray(list) || !list.length || list.length > maxPlanSteps) throw Error('분해 계획을 실행할 수 없습니다.');
+        for (const op of list) {
+          if (s.energy < energyCost.decompose) throw Error('에너지 부족 · 필요 ' + energyCost.decompose * list.length);
+          if (!op || typeof op !== 'object' || !decomposeOne(s, op)) throw Error('분해할 원료가 바뀌었습니다. 다시 확인해 주세요.');
+          s.energy -= energyCost.decompose;
+        }
+        break;
+      }
       case 'decompose-all': {
         // Everything not kept, as far as the energy buffer goes: parts, items,
         // specimens, then minerals. Kept kinds are never touched.
