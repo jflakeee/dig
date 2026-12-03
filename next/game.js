@@ -2012,11 +2012,19 @@ el('confirm-reset').onclick = () => {
 };
 // Camera distance: a factor of the default that shows the machine and every
 // drill. Mouse wheel on PC, two-finger pinch on touch. Kept on this device.
+// Zooming in stops at a fixed distance, not a share of the default: a bigger
+// body or longer drills widen the default view, yet the camera can still come
+// as close as at the start, so small blocks stay easy to see.
+// Metres: the nearest the camera comes, the start's 0.4 × (0.92 × 2.4 + 1.2).
+const cameraNearest = 1.4;
 const zoomKey = 'dig-camera-zoom';
 let zoom = 1;
-try { zoom = Math.min(3, Math.max(0.4, Number(localStorage.getItem(zoomKey)) || 1)); } catch { /* storage may be blocked */ }
+try { zoom = Math.min(3, Math.max(0.01, Number(localStorage.getItem(zoomKey)) || 1)); } catch { /* storage may be blocked */ }
+const fitDistance = () => save?.front ? bodyRadius(save) * 2.4 + drillSize(save) * 1.2 : 1;
+const zoomFloor = () => Math.min(0.4, cameraNearest / fitDistance());
+const cameraZoom = () => Math.min(3, Math.max(zoomFloor(), zoom));
 function setZoom(value) {
-  zoom = Math.min(3, Math.max(0.4, value));
+  zoom = Math.min(3, Math.max(zoomFloor(), value));
   try { localStorage.setItem(zoomKey, String(zoom)); } catch { /* storage may be blocked */ }
 }
 const touches = new Map();
@@ -2610,7 +2618,7 @@ function frame(time) {
         portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered, bodyRadius(save) / baseRadius) : 0,
         // Once a drill is mounted the camera stands back far enough for all drills.
         body: save?.front ? {radius: bodyRadius(save), drills: drillCount(save), size: drillSize(save),
-          distance: (bodyRadius(save) * 2.4 + drillSize(save) * 1.2) * zoom} : null,
+          distance: fitDistance() * cameraZoom()} : null,
       },
       time / 1000,
     );
