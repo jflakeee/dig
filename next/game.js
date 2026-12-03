@@ -1513,7 +1513,7 @@ function syncSave(force = false) {
   const mounted = !save?.front && latest.front;
   save = latest;
   loadWorld();
-  if (mounted) installedUntil = Date.now()+1600;
+  if (mounted) installedUntil = Date.now()+3000;
   if (!save.front) closeMenu({render: false});
 }
 try {
@@ -1638,7 +1638,7 @@ async function write(op, after) {
     for (const a of before.auctions ?? []) tradeNames.set(a.id, pieceName(a.piece));
     const settled = (save.tradeLog ?? []).filter(entry => !(before.tradeLog ?? []).includes(entry));
     if (settled.length) message(settled.map(tradeLogText).join(' · '));
-    if (type === 'craft') installedUntil = Date.now()+1600;
+    if (type === 'craft') installedUntil = Date.now()+3000;
     checkpointAge = 0;
     if (saveFailures && worldOps.includes(type)) message('저장 복구 · 운행을 다시 시작합니다');
     saveFailures = 0;
