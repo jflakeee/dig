@@ -1,3 +1,4 @@
+import { clueSteps, withWarehouseLine } from './pure.js';
 import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
@@ -301,7 +302,8 @@ function showDecomposer() {
   const result = choice && decompositionPreview(save, decomposeOperation(choice[0]));
   // The loss is shown but never explained: the machine keeps no record of where it goes.
   el('decompose-preview').textContent = result ? choice[1].replace(/ · \d+개$/, '') + ' 1개 · ' + massText(result.grams) +
-    ' → 회수 ' + massText(result.kept) + ' · 손실 ' + massText(result.grams - result.kept) + ' (' + lossNote(recall(save)) + ')\n' + yieldText(result.out)
+    ' → 회수 ' + massText(result.kept) + ' · 손실 ' + massText(result.grams - result.kept) + ' (' + lossNote(recall(save)) + ')' +
+    (age < sortingUntil ? '\n교환 상대: 분류 중' : '') + '\n' + yieldText(result.out)
     : '분해할 원료가 없습니다.';
   el('decompose').disabled = !result || !powered('decompose');
   // An everyday item can instead be taken apart into reusable parts, losing nothing.
@@ -819,9 +821,21 @@ function showResearch() {
 // Ending sequence: an animation per ending with its lines shown in turn.
 // Mining keeps running underneath; the player can skip at any time.
 let endingRun = null;
+// Once, from six kinds of single-substance chunks on, decomposing shows for
+// 3 s that the exchange is busy sorting. Seen once per browser, never saved.
+let sortingUntil = -Infinity;
+const sortingKey = 'dig4-sorting-seen';
+function noteSorting() {
+  if ((save?.pureLog?.length ?? 0) < clueSteps.exchange) return;
+  try { if (localStorage.getItem(sortingKey)) return; localStorage.setItem(sortingKey, '1'); } catch { /* show anyway */ }
+  sortingUntil = age + 3;
+  setTimeout(() => showMenu(), 3100);
+}
 function playEnding(id) {
-  const ending = playable(id);
-  if (!ending) return;
+  const found = playable(id);
+  if (!found) return;
+  // From ten kinds of single-substance chunks on, every ending gains one closing line.
+  const ending = {...found, lines: withWarehouseLine(found.lines, save?.pureLog)};
   const box = el('ending'), canvas = el('ending-canvas'), line = el('ending-line'), title = el('ending-title');
   const ctx = canvas.getContext('2d');
   const still = reducedMotion;
@@ -1540,6 +1554,10 @@ async function write(op, after) {
     }
     // Finished events that may raise a story clue; the director decides whether one shows.
     if (type === 'transit') story.emit('arrival', save.trips);
+    // The warehouse clue track: kinds of single-substance chunks seen (docs/dig-pure-chunks.md §8).
+    for (const step of [clueSteps.murmur, clueSteps.last])
+      if ((save.pureLog?.length ?? 0) >= step && (before.pureLog?.length ?? 0) < step) story.emit('pure_count', step);
+    if (type === 'decompose' || type === 'decompose-all') noteSorting();
     for (const kind of save.research.filter(k => !before.research?.includes(k))) story.emit('material_identified', kind);
     if ((save.memoryLog?.length ?? 0) > (before.memoryLog?.length ?? 0)) story.emit('memory_recognized', 'film' + save.memoryLog.length);
     for (const id of (save.selfParts ?? []).filter(id => !before.selfParts?.includes(id))) story.emit('memory_recognized', 'part:' + id);

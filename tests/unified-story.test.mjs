@@ -7,7 +7,7 @@ const memoryStore = () => { const m = new Map(); return {get: k => m.get(k) ?? n
 test('each of six categories holds short lines, none repeated', () => {
   assert.equal(categories.length, 6);
   const all = categories.flatMap(c => lines[c]);
-  assert.ok(categories.every(c => lines[c].length >= 3 && lines[c].length <= 5));
+  assert.ok(categories.every(c => lines[c].length >= 3 && lines[c].length <= 6));
   assert.equal(new Set(all).size, all.length);
   assert.ok(all.every(l => l.length <= 40));
 });

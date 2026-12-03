@@ -16,6 +16,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { identify } from './chunk-terrain.js';
 import { stoneCount, stoneVariant, stonePlanes } from './rock-shapes.js';
 import { mineralTint } from './minerals.js';
+import { isSeam, seamReach } from './pure.js';
 import { forward } from './world.js';
 import { blockSize, groupOf } from './blocks.js';
 import { createDust } from './dust.js';
@@ -344,7 +345,7 @@ export function createView3d(canvas) {
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   }
-  function rebuild(world, around, minerals, options = [1]) {
+  function rebuild(world, around, minerals, options = [1], machine = around) {
     terrain.begin();
     const cells = exposedCells(world, around, reach);
     // Large blocks are drawn once, as one stone k times the size, in the
@@ -374,8 +375,12 @@ export function createView3d(canvas) {
       color.setRGB(theme.stone[0] * g * 1.12 * tint[0], theme.stone[1] * g * 1.01 * tint[1], theme.stone[2] * g * 0.86 * tint[2]);
       // In a pure vein every block is the same mineral; its glow is halved so the whole chunk does not blaze.
       const glow = found ? Math.max(veinGlow[found.base] ?? 0, veinGlow[found.companion] ?? 0) : 0;
+      // Shelves: up close, every fourth layer of a pure vein is a darker, smooth seam (docs/dig-pure-chunks.md §7).
+      const seam = found?.pure && Math.hypot(x + 0.5 - machine[0], y + 0.5 - machine[1], z + 0.5 - machine[2]) <= seamReach &&
+        isSeam(world.pureAt([x, y, z]), [x, y, z]);
+      if (seam) color.multiplyScalar(0.92);
       if (found) color.r = veinColor(color.r, found.pure ? Math.floor(glow / 2) : glow);
-      terrain.add(stoneVariant(x, y, z), matrix, color);
+      terrain.add(seam ? 0 : stoneVariant(x, y, z), matrix, color);
     }
     // Open cells on the edge of the drawn sphere are filled with dark rubble,
     // so gaps between stones show more stones, not the void or far portals.
@@ -759,7 +764,7 @@ export function createView3d(canvas) {
     if (built.options !== optionKey) { built.options = optionKey; built.cell = ''; }
     if ((built.world !== world || built.version !== world.version || built.cell !== cell || built.minerals !== minerals) && now - built.at >= rebuildGap) {
       const t0 = performance.now();
-      rebuild(world, pos, minerals, s.blockOptions);
+      rebuild(world, pos, minerals, s.blockOptions, center);
       if (perf) { perf.rebuild = Math.max(perf.rebuild, performance.now() - t0); perf.rebuilds++; }
       built = {version: world.version, cell, at: now, world, minerals, options: optionKey};
     }

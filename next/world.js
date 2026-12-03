@@ -1,4 +1,4 @@
-import { yieldAt, pureVein, pureStore } from './pure.js';
+import { yieldAt, pureVein, pureStore, gridPoint } from './pure.js';
 import { roll } from './roll.js';
 import { arrivalHazard, senseHazard } from './hazards.js';
 import { simulate, hitHull, contactDamage } from './debris.js';
@@ -379,8 +379,11 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
         item.speed ??= [0,0,0];
         const mass = 1 + ((chunk.seed + item.id*17) % 5);
         const field = gravity(item.point,active);
+        // A store's goods drift to their grid place and stop there over about 30 s.
+        const place = item.stored ? gridPoint([chunk.x, chunk.y, chunk.z], item.id, chunk.store?.count ?? 1) : null;
         for (let i=0; i<3; i++) {
-          item.speed[i] = (item.speed[i] + 0.05*field[i])*0.999;
+          if (place) item.speed[i] = (item.speed[i] + 0.004*(place[i]-item.point[i]))*0.97;
+          else item.speed[i] = (item.speed[i] + 0.05*field[i])*0.999;
           const point = item.point.slice();
           point[i] += 0.05*item.speed[i];
           if (solid(...point.map(Math.floor))) item.speed[i] *= -0.25;

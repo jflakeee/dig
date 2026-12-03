@@ -189,3 +189,38 @@ test('a saved world keeps a store of up to 40 goods; more is rejected', async t 
   data.set(saveKey, JSON.stringify({...readSave(), session: session({...world, chunks: [...world.chunks, tooMany]})}));
   assert.throws(() => readSave(), /읽을 수 없습니다/);
 });
+
+test('pure veins show shelves every fourth layer along their axis', async () => {
+  const { isSeam } = await import('../next/pure.js');
+  let c = null;
+  for (let n = 0; !c; n++) if (pureVein(3, chunkAt(n), 0, 0)) c = chunkAt(n);
+  const v = pureVein(3, c, 0, 0);
+  assert.ok([0, 1, 2].includes(v.axis));
+  const base = c.map(n => n * 32 - 15);
+  const seams = Array.from({length: 32}, (_, k) => isSeam(v, base.map((b, i) => i === v.axis ? b + k : b)));
+  assert.equal(seams.filter(Boolean).length, 8);
+  assert.ok(seams[0] && !seams[1] && !seams[2] && !seams[3] && seams[4]);
+  assert.equal(isSeam(null, [0, 0, 0]), false);
+});
+
+test('store goods settle on a grid inside their chunk', async () => {
+  const { gridPoint } = await import('../next/pure.js');
+  const points = Array.from({length: 34}, (_, id) => gridPoint([0, 0, 1], id, 34));
+  assert.equal(new Set(points.map(p => p.join())).size, 34);
+  for (const p of points) assert.ok(p.every((v, i) => Math.floor((Math.floor(v) + 15) / 32) === [0, 0, 1][i]), String(p));
+});
+
+test('the clue track: lines at 3 and 10 kinds, a closing line from 10 on', async () => {
+  const { clueSteps, withWarehouseLine, endingLine } = await import('../next/pure.js');
+  assert.deepEqual(clueSteps, {murmur: 3, exchange: 6, last: 10});
+  const ending = ['a', 'b'];
+  assert.deepEqual(withWarehouseLine(ending, Array(9).fill('m:x')), ending);
+  assert.deepEqual(withWarehouseLine(ending, Array(10).fill('m:x')), ['a', 'b', endingLine]);
+  assert.deepEqual(withWarehouseLine(ending, undefined), ending);
+  const store = new Map();
+  const d = createDirector({get: k => store.get(k) ?? null, set: (k, v) => store.set(k, v)});
+  assert.ok(d.emit('pure_count', 3));
+  assert.equal(d.next(1000, true), preferredLine['pure_count:3']);
+  assert.ok(d.emit('pure_count', 10));
+  assert.equal(d.next(5000, true), preferredLine['pure_count:10']);
+});

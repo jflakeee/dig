@@ -37,7 +37,7 @@ export function pureVein(seed, chunk, epoch, trips) {
   if (terrainKind(roll(seed, id + ':kind')) === 'rock' && roll(seed, id + ':pure') < pureVeinChance(trips)) {
     let sample = roll(seed, id + ':pure-mineral'), mineral = pureWeights.at(-1)[0];
     for (const [m, w] of pureWeights) { if (sample < w) { mineral = m; break; } sample -= w; }
-    vein = {mineral, variant: variantOf(mineral, roll(seed, id + ':pure-variant'))};
+    vein = {mineral, variant: variantOf(mineral, roll(seed, id + ':pure-variant')), axis: Math.floor(roll(seed, id + ':pure-axis') * 3)};
   }
   if (cache.size > 2048) cache.clear();
   cache.set(key, vein);
@@ -74,3 +74,21 @@ export function storedPiece(store, key) {
   const f = finds.find(x => x.id === store.kind);
   return {id: key, kind: store.kind, variant: f.variants[0].variant};
 }
+
+// Shelves (docs/dig-pure-chunks.md §7): along the vein's axis every fourth
+// layer is a seam, drawn darker and smooth, and only within `seamReach` cells
+// of the machine. Nothing else about the block changes.
+export const seamReach = 6;
+export const isSeam = (vein, cell) => !!vein && ((cell[vein.axis] + 15) & 3) === 0;
+// A store's goods settle on a grid around the chunk's centre: item `id` of
+// `count`, 2.5 m apart.
+export function gridPoint(chunk, id, count) {
+  const side = Math.ceil(Math.cbrt(count)), spacing = 2.5, half = (side - 1) / 2;
+  const at = [id % side, Math.floor(id / side) % side, Math.floor(id / side / side)];
+  return chunk.map((c, i) => c * 32 + 1 + (at[i] - half) * spacing);
+}
+// The warehouse clue track (§8): what the number of single-substance kinds
+// seen unlocks. The added ending line follows any ending from ten kinds on.
+export const clueSteps = {murmur: 3, exchange: 6, last: 10};
+export const endingLine = '창고는 오늘도 조금 더 정돈되었다.';
+export const withWarehouseLine = (lines, pureLog) => (pureLog?.length ?? 0) >= clueSteps.last ? [...lines, endingLine] : lines;
