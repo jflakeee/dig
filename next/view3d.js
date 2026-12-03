@@ -496,6 +496,18 @@ export function createView3d(canvas) {
   }
   const brokenMaterial = new THREE.MeshStandardMaterial({color: 0x4a3b33, metalness: 0.5, roughness: 0.7, depthTest: false});
   const drills = [];
+  // Microgravity: a see-through arrow floating at the centre of the view,
+  // pointing the field's real direction; drawn over everything, faintly.
+  const microArrow = new THREE.Group();
+  const arrowLook = new THREE.MeshBasicMaterial({color: 0x8fded7, transparent: true, opacity: 0.4, depthTest: false, depthWrite: false, toneMapped: false});
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 12).translate(0, 0.25, 0), arrowLook);
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.22, 16).translate(0, 0.61, 0), arrowLook);
+  microArrow.add(shaft, head);
+  microArrow.renderOrder = 20;
+  shaft.renderOrder = head.renderOrder = 20;
+  microArrow.visible = false;
+  scene.add(microArrow);
+  const yAxis = new THREE.Vector3(0, 1, 0), fieldDir = new THREE.Vector3();
   scene.add(hull, rim);
   // Remote devices on the hull (next/turret.js): a laser turret or missile pod
   // on top, a bomb hatch at the back. Built per kind on first sight, in
@@ -739,6 +751,18 @@ export function createView3d(canvas) {
     camera.position.set(...pos);
     camera.up.set(...up);
     camera.lookAt(pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]);
+    // The microgravity arrow, centred 2.2 m ahead of the camera, its middle on
+    // the line of sight; it slides gently the way the field pulls.
+    const mf = s.micro;
+    microArrow.visible = !!mf;
+    if (mf) {
+      fieldDir.set(...mf.dir).normalize();
+      microArrow.quaternion.setFromUnitVectors(yAxis, fieldDir);
+      const size = 0.8 + 0.6 * Math.min(1, mf.strength), slide = s.reduced ? 0 : 0.08 * Math.sin(now * 3);
+      microArrow.scale.setScalar(size);
+      microArrow.position.set(...pos.map((v, i) => v + d[i] * 2.2 - fieldDir.getComponent(i) * (0.36 * size - slide)));
+      arrowLook.opacity = (mf.forming ? 0.5 : 0.38) * (s.reduced ? 1 : 0.85 + 0.15 * Math.sin(now * 3));
+    }
     // Hits shake the view: rotation grows with trauma squared, up to about 1.5°.
     // Reduced motion keeps the camera still.
     if (s.trauma > 0 && !s.reduced) {

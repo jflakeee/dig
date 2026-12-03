@@ -1200,30 +1200,7 @@ section .item-detail button {
   }
 }
 
-/* Microgravity direction: an arrow turned on screen, or a ring when the
-   field points ahead (solid) or behind (dashed). */
-.micro-arrow {
-  display: inline-block;
-  width: 18px;
-  height: 18px;
-  margin-left: 8px;
-  vertical-align: middle;
-  background: linear-gradient(currentColor, currentColor) left center / 12px 2px no-repeat;
-  clip-path: polygon(0 44%, 62% 44%, 62% 20%, 100% 50%, 62% 80%, 62% 56%, 0 56%);
-  background-color: currentColor;
-}
-.micro-arrow.ahead,
-.micro-arrow.behind {
-  clip-path: none;
-  background: none;
-  border: 2px solid currentColor;
-  border-radius: 50%;
-  width: 14px;
-  height: 14px;
-}
-.micro-arrow.behind {
-  border-style: dashed;
-}
+/* The microgravity direction is a 3D arrow in the view (view3d.js). */
 
 /* A piece mounting: its name and seconds left over a filling bar. */
 #mounting {

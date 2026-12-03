@@ -792,31 +792,16 @@ function showMicro() {
   // A portal forming here reads first: as microgravity that keeps growing.
   const f = save?.front ? world.forming(pos) ?? world.microgravity(pos) : null;
   let text = '';
-  // The direction is an arrow only: the field's direction seen from the
-  // camera, turned on screen; pointing mostly ahead or behind it becomes a
-  // ring (solid ahead, dashed behind).
-  let arrow = null;
-  if (f) {
-    const d = forward(yaw, pitch), right = [Math.cos(yaw), 0, -Math.sin(yaw)];
-    const up = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
-    const dot = v => v.reduce((n, x, i) => n + x * f.dir[i], 0);
-    const x = dot(right), y = dot(up), z = dot(d), side = Math.hypot(x, y);
-    arrow = {angle: Math.atan2(-y, x), along: side < 0.5 ? (z > 0 ? 'ahead' : 'behind') : ''};
-    text = '미세중력 감지 · 세기 ' + f.strength.toFixed(2) + (f.forming ? ' · 점점 강해짐' : f.varied ? ' · 위치마다 변함' : '');
-  }
+  // The direction is shown by a see-through 3D arrow at the centre of the
+  // view, pointing the field's real way (view3d.js); the text stays here.
+  microField = f ? {dir: f.dir, strength: f.strength, forming: !!f.forming} : null;
+  if (f) text = '미세중력 감지 · 세기 ' + f.strength.toFixed(2) + (f.forming ? ' · 점점 강해짐' : f.varied ? ' · 위치마다 변함' : '');
   const out = el('micro');
   if (!out.textContent && text) announce('미세중력 감지');
-  if (out.firstChild?.textContent !== text) {
-    out.replaceChildren(document.createElement('span'), Object.assign(document.createElement('i'), {className: 'micro-arrow'}));
-    out.firstChild.textContent = text;
-  }
-  if (arrow) {
-    const mark = out.lastChild;
-    mark.className = 'micro-arrow' + (arrow.along ? ' ' + arrow.along : '');
-    mark.style.transform = arrow.along ? '' : 'rotate(' + arrow.angle.toFixed(3) + 'rad)';
-  }
+  if (out.textContent !== text) out.textContent = text;
   out.hidden = !text;
 }
+let microField = null;
 // The trade screen counts as observed once it has been open and readable for
 // three seconds; then the signal and this cycle's quotes may raise a clue.
 // Clues show only when nothing else is speaking: not in the intro, with the
@@ -2615,6 +2600,7 @@ function frame(time) {
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age, since: age - b.placed})),
         flights: flights.map(f => ({id: f.id, to: f.target.map(v => v + 0.5), t: (age - f.start) / flightSeconds})),
         weapons: weaponPoses(),
+        micro: microField,
         portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered, bodyRadius(save) / baseRadius) : 0,
         // Once a drill is mounted the camera stands back far enough for all drills.
         body: save?.front ? {radius: bodyRadius(save), drills: drillCount(save), size: drillSize(save),
