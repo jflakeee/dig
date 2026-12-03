@@ -146,3 +146,19 @@ test('only rock in the direction of motion stops the hull', async () => {
   assert.deepEqual(blockingCells(around, [0.5, 0.5, 0.5], [0, 0, -1]), [[0, 0, -2]]);
   assert.deepEqual(blockingCells(around, [0.5, 0.5, 0.5], [0, 0, 0]), []);
 });
+
+test('one stroke may save a whole 6×6×6 block', async t => {
+  const data = mockStorage(t);
+  start(data, {});
+  const world = createWorld(true, () => 0);
+  const cells = [];
+  for (let x = 0; x < 6; x++) for (let y = 0; y < 6; y++) for (let z = 3; z < 9; z++) cells.push([x, y, z]);
+  for (const c of cells) world.dig(...c);
+  const w = world.snapshot();
+  delete w.seed;
+  const s = await commit(readSave().revision, {type: 'drill', cell: cells[0], cells},
+    {pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: w});
+  assert.equal(s.blocksMined, 216);
+  await assert.rejects(commit(s.revision, {type: 'drill', cell: cells[0], cells: Array(257).fill(cells[0])},
+    {pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: w}), /채굴 기록/);
+});

@@ -76,6 +76,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   };
   // Bumped whenever a cell is opened or a chunk is dropped, so a renderer knows to rebuild.
   let version = 0;
+  let body = radius;
   let cached,
     center = [0, 0, 0],
     hasMouth = true;
@@ -94,6 +95,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       cached = makeChunk(cx, cy, cz, kind, kind === 'rock' ? 0 : Math.floor(terrainRandom(id + ':seed') * 0x100000000),
         kind === 'warehouse' ? pureStore(seed, [cx, cy, cz], epoch) : null);
       cached.epoch = epoch;
+      // The body's scale when this chunk first appeared fixes its block sizes.
+      cached.scale = Math.round(body / radius * 100) / 100;
       // The guaranteed tutorial entrance stands alone in its chunk.
       if (!(tutorial && !cx && !cy && !cz)) schedulePortal(cached, [cx, cy, cz], id + ':portal:');
       let draw = 0;
@@ -353,8 +356,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     }
     return null;
   }
-  // The machine's radius grows with the body upgrade; contacts reach with it.
-  let body = radius;
+  // The machine's radius grows with the body upgrade; contacts reach with it
+  // (declared near the top: new chunks record it).
   const reach = () => 1.3 * body / radius;
   function setBody(r) { body = r; }
   // A portal's working radius grows with the machine (docs/dig-genre-mechanics.md §6).
@@ -481,6 +484,10 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     yields.clear();
   }
   // The pure vein of the chunk holding a point, or null.
+  // The block scale of the chunk holding a cell (null while it is not loaded).
+  function scaleAt(cell) {
+    return chunkAt(...cell, false)?.scale ?? null;
+  }
   function pureAt(p) {
     const chunk = chunkAt(...p.map(Math.floor), false);
     return chunk ? pureVein(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, trips) : null;
@@ -502,7 +509,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     return entry.value;
   }
   return {
-    mineralAt, setTrips, pureAt, storeAt,
+    mineralAt, setTrips, pureAt, storeAt, scaleAt,
     seed,
     get elapsed() { return elapsed; },
     get hazard() { return chunks.get('0,0,0')?.hazard; },

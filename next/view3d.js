@@ -760,13 +760,11 @@ export function createView3d(canvas) {
     // Inside a pure vein the dust takes a little (15%) of the mineral's colour.
     const want = s.pure ? fogBase.clone().lerp(fogTint.setRGB(...mineralTint(s.pure).map(v => v * 0.25)), 0.15) : fogBase;
     scene.fog.color.lerp(want, 1 - Math.exp(-2 * dt));
-    const optionKey = (s.blockOptions ?? [1]).join();
-    if (built.options !== optionKey) { built.options = optionKey; built.cell = ''; }
     if ((built.world !== world || built.version !== world.version || built.cell !== cell || built.minerals !== minerals) && now - built.at >= rebuildGap) {
       const t0 = performance.now();
       rebuild(world, pos, minerals, s.blockOptions, center);
       if (perf) { perf.rebuild = Math.max(perf.rebuild, performance.now() - t0); perf.rebuilds++; }
-      built = {version: world.version, cell, at: now, world, minerals, options: optionKey};
+      built = {version: world.version, cell, at: now, world, minerals};
     }
 
     // The lamp rides on the machine and follows the view; a focusing lamp narrows it and reaches further.
