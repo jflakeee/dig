@@ -1240,3 +1240,19 @@ section .item-detail button {
 #ask div { display: flex; gap: var(--gap); justify-content: flex-end; }
 #ask button { min-height: 44px; padding: 0 14px; }
 #ask-yes { border-color: var(--accent); color: var(--accent); }
+
+/* Share code entry in the settings. */
+#share-prompt { display: grid; gap: var(--gap); margin-top: var(--gap); }
+#share-prompt label { color: var(--ink-dim); font-size: 13px; }
+#share-input {
+  width: 100%;
+  min-height: 72px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 12px/1.4 ui-monospace, monospace;
+  word-break: break-all;
+  resize: vertical;
+}

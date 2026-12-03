@@ -739,6 +739,48 @@ export function readSave() {
   if (invalid(s)) throw Error(unreadable);
   return s;
 }
+// Share codes (docs/PROJECT_MEMORY.md, 공유 복원): progress another person can
+// play from -- inventory, research, records, wagons -- without the world in
+// play, which is rebuilt. Not secret, only made unreadable at a glance:
+// JSON, deflated where the browser can, base64url, with a version prefix.
+const sharePrefix = 'DIG1';
+// btoa takes a binary string; built in pieces so a large save does not overflow the call stack.
+const toBase64 = bytes => {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+const fromBase64 = text => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+async function pipe(bytes, stream) {
+  const out = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+  return new Uint8Array(await out.arrayBuffer());
+}
+export async function shareCode(s) {
+  const progress = {...s, session: null, transited: false, revision: 0};
+  const bytes = new TextEncoder().encode(JSON.stringify(progress));
+  const packed = typeof CompressionStream === 'function';
+  const body = packed ? await pipe(bytes, new CompressionStream('deflate-raw')) : bytes;
+  return sharePrefix + '.' + (packed ? 'z' : 'r') + '.' + toBase64(body);
+}
+// The save a code holds, checked like any save; throws when it cannot be read.
+export async function readShareCode(code) {
+  const bad = Error('공유 코드를 읽을 수 없습니다.');
+  const [prefix, kind, data] = String(code ?? '').trim().split('.');
+  if (prefix !== sharePrefix || !['z', 'r'].includes(kind) || !data) throw bad;
+  let s;
+  try {
+    const bytes = fromBase64(data);
+    const plain = kind === 'z' ? await pipe(bytes, new DecompressionStream('deflate-raw')) : bytes;
+    s = migrate(JSON.parse(new TextDecoder().decode(plain)));
+  } catch { throw bad; }
+  if (!s || invalid(s)) throw bad;
+  return {...s, session: null, transited: false};
+}
+// Replaces this browser's progress with a code's (the caller backs it up first).
+export function restoreShare(s) {
+  const current = (() => { try { return JSON.parse(localStorage.getItem(saveKey))?.revision ?? 0; } catch { return 0; } })();
+  localStorage.setItem(saveKey, JSON.stringify({...s, revision: current + 1}));
+}
 // An unreadable save: which single part, put back to its starting value,
 // makes the rest load again. The world in play is tried first (it is the
 // largest and is rebuilt on the spot), then every other part. Returns

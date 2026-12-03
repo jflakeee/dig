@@ -4,7 +4,7 @@ import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth } from './upgrades.js';
-import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave } from './save.js';
+import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, drillInterval, sensorRange, anchorMass } from './equipment.js';
@@ -503,11 +503,11 @@ const elementShort = cost => Object.entries(cost).filter(([e, g]) => (save.eleme
 // what covers it first (docs: auto-decompose before research).
 const shortLabel = (short, onlyElements) => short.join(', ') + ' 부족' + (onlyElements ? ' · 분해로 채우기' : '');
 // The confirm bar: one question, proceed or cancel.
-function ask(text, yes) {
+function ask(text, yes, labels = {yes: '분해 후 진행', no: '취소'}) {
   const box = el('ask');
   el('ask-text').textContent = text;
-  el('ask-yes').textContent = '분해 후 진행';
-  el('ask-no').textContent = '취소';
+  el('ask-yes').textContent = labels.yes;
+  el('ask-no').textContent = labels.no;
   box.hidden = false;
   el('ask-yes').onclick = () => { box.hidden = true; yes(); };
   el('ask-no').onclick = () => { box.hidden = true; message('취소했습니다'); };
@@ -2018,6 +2018,31 @@ document.addEventListener('click', e => {
   if (!panel || el('panel').contains(e.target) || el('menu').contains(e.target) || el('alerts').contains(e.target)) return;
   closeMenu();
 }, {capture: true});
+// Share codes: progress another person can play from (the world in play is
+// rebuilt). Restoring first copies this browser's progress to the clipboard;
+// if that copy fails, nothing is replaced.
+el('share-copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(await shareCode(save));
+    message('진행 공유 코드를 복사했습니다');
+  } catch { message('복사하지 못했습니다'); }
+};
+el('share-open').onclick = () => {
+  el('share-prompt').hidden = !el('share-prompt').hidden;
+  if (!el('share-prompt').hidden) el('share-input').focus();
+};
+el('share-restore').onclick = async () => {
+  let shared;
+  try { shared = await readShareCode(el('share-input').value); }
+  catch (e) { message(e.message); return; }
+  const stats = '광물 ' + num(load(shared)) + ' · 크레딧 ' + num(shared.credits ?? 0) + ' · 채굴 ' + num(shared.blocksMined ?? 0) + '블록';
+  ask('공유 코드의 진행으로 바꿉니다 (' + stats + ').\n지금 진행은 먼저 클립보드에 공유 코드로 백업합니다. 백업 복사가 안 되면 바꾸지 않습니다.', async () => {
+    try { await navigator.clipboard.writeText(await shareCode(save)); }
+    catch { message('백업을 복사하지 못해 지금 진행을 유지합니다'); return; }
+    restoreShare(shared);
+    location.reload();
+  }, {yes: '백업 후 복원', no: '취소'});
+};
 el('reset').onclick = () => {
   el('reset').hidden = true;
   el('reset-prompt').hidden = false;
