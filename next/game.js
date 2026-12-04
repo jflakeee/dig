@@ -1,3 +1,4 @@
+import { formatNumber, setNotation, notation } from './numbers.js';
 import { clueSteps, withWarehouseLine } from './pure.js';
 import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
@@ -108,6 +109,18 @@ el('reserve-setting').onclick = () => {
   showReserve();
 };
 showReserve();
+// Number notation: Korean units (만·억·조) or every digit, kept on this device.
+const notationKey = 'dig-number-notation';
+try { setNotation(localStorage.getItem(notationKey) ?? 'units'); } catch { /* storage may be blocked */ }
+const showNotation = () => { el('number-setting').textContent = '숫자 표기 · ' + (notation() === 'units' ? '만·억' : '전체 숫자'); };
+el('number-setting').onclick = () => {
+  setNotation(notation() === 'units' ? 'full' : 'units');
+  try { localStorage.setItem(notationKey, notation()); } catch { /* storage may be blocked */ }
+  showNotation();
+  recentAt = goalAt = null;
+  hud(true);
+};
+showNotation();
 // Camera trauma from hits (decays over time) and the moment of the last cut.
 let trauma = 0, lastCut = -Infinity;
 let canvas = el('scene');
@@ -360,7 +373,7 @@ function showElementGrid(log) {
 }
 // Drone trade with machines of other times. Prices hold for one market cycle.
 // Every count the player compares is grouped the Korean way (1,234).
-const num = n => Number(n).toLocaleString('ko-KR');
+const num = n => formatNumber(n);
 const credit = n => num(n) + ' ' + currency;
 const pieceName = p => p.mineral ? variantName(p.mineral, p.variant) + ' ' + (p.count ?? 1) + '개 묶음' : p.kind === 'capsule' || specimenById(p.kind) ? specimenLabel(p.kind, p.variant, p.element, p.form) : findLabel(p);
 function tradeOperation(value) {

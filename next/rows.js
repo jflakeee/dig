@@ -4,6 +4,7 @@
 // for as long as its key lives: only text and attributes change, and an
 // element moves only when the order really changes. Handlers read the row's
 // current data from `node.row`, never from a value captured when made.
+import { formatNumber } from './numbers.js';
 export const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 export function syncRows(list, rows, make, update) {
   const old = new Map();
@@ -80,7 +81,7 @@ export function syncChips(box, chips) {
     const info = c.need === undefined, short = !info && c.have < c.need;
     s.className = 'chip' + (info ? ' info' : short ? ' short' : '');
     const unit = c.unit ?? '';
-    const n = v => Math.floor(v).toLocaleString('ko-KR');
+    const n = v => formatNumber(Math.floor(v));
     setText(s, info ? c.label : c.label + ' ' + n(Math.min(c.have, c.need)) + '/' + n(c.need) + unit +
       (short ? ' · ' + n(Math.ceil(c.need - c.have)) + unit + ' 부족' : ''));
   });
