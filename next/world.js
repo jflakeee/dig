@@ -62,6 +62,8 @@ export { roll };
 export function blockingCells(cells, from, step) {
   return cells.filter(c => c.reduce((sum, v, i) => sum + (v + 0.5 - from[i]) * step[i], 0) > 0);
 }
+// Metres within which a single-substance store's goods are drawn to the machine.
+export const storeDraw = 8;
 export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed) {
   seed = (saved?.seed ?? seed ?? Math.random() * 4294967296) >>> 0;
   random ??= key => roll(seed, key);
@@ -314,11 +316,13 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       for (const item of chunk.items ?? []) entries.push({chunk,item});
     return entries;
   }
-  function takeNearby(pos, velocity = [0,0,0]) {
+  // Floating goods within `reach` of the centre are taken. The reach must lie
+  // outside the hull, or the hull pushes goods away before they get close.
+  function takeNearby(pos, velocity = [0,0,0], reach = 1.3) {
     for (const {chunk,item} of warehouseItems()) {
-      // A store's goods are light and taken on touch: no impact cooldown.
-      if (Math.hypot(...item.point.map((v,i) => v-pos[i])) > 1.3 || (item.cooldown > 0 && !item.stored)) continue;
-      if (Math.hypot(...velocity.map((v,i) => v-(item.speed?.[i] ?? 0))) > 2.5) continue;
+      // A store's goods are light and drawn in: no impact cooldown, any speed.
+      if (Math.hypot(...item.point.map((v,i) => v-pos[i])) > reach || (item.cooldown > 0 && !item.stored)) continue;
+      if (!item.stored && Math.hypot(...velocity.map((v,i) => v-(item.speed?.[i] ?? 0))) > 2.5) continue;
       chunk.items.splice(chunk.items.indexOf(item),1);
       // A store's item is saved as its own piece, not as legacy cargo.
       if (item.stored) return {stored: true, chunk: [chunk.x, chunk.y, chunk.z], epoch: chunk.epoch ?? 0, id: item.id};
@@ -382,10 +386,14 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
         item.speed ??= [0,0,0];
         const mass = 1 + ((chunk.seed + item.id*17) % 5);
         const field = gravity(item.point,active);
-        // A store's goods drift to their grid place and stop there over about 30 s.
-        const place = item.stored ? gridPoint([chunk.x, chunk.y, chunk.z], item.id, chunk.store?.count ?? 1) : null;
+        // A store's goods drift to their grid place and stop there over about
+        // 30 s; within `storeDraw` of the machine they are drawn to it instead,
+        // so driving through a store collects it.
+        const near = item.stored && Math.hypot(...item.point.map((v,i) => v-pos[i])) < storeDraw;
+        const place = item.stored ? (near ? pos : gridPoint([chunk.x, chunk.y, chunk.z], item.id, chunk.store?.count ?? 1)) : null;
         for (let i=0; i<3; i++) {
-          if (place) item.speed[i] = (item.speed[i] + 0.004*(place[i]-item.point[i]))*0.97;
+          if (near) item.speed[i] = (item.speed[i] + 0.06*(place[i]-item.point[i]))*0.9;
+          else if (place) item.speed[i] = (item.speed[i] + 0.004*(place[i]-item.point[i]))*0.97;
           else item.speed[i] = (item.speed[i] + 0.05*field[i])*0.999;
           const point = item.point.slice();
           point[i] += 0.05*item.speed[i];
