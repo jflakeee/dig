@@ -29,13 +29,13 @@ try {
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k))?.session, key);
 
   // A laser fitted now mounts for its seconds of game time, then fires.
-  await edit(`s.equipment.weapon = {id: 'smoke-laser', kind: 'mining_laser', variant: 'standard', durability: 100,
+  await edit(`s.mounts = Array(6).fill(null); s.mounts[0] = {id: 'smoke-laser', kind: 'mining_laser', variant: 'standard', durability: 100,
     readyAt: s.marketTime + 5}; s.findLog.push('mining_laser');
     s.topics = {done: ['mineral_assay', 'part_structure', 'drill_direction', 'drill_shape'], job: null};`);
   await page.reload();
   await page.locator('#mounting').filter({hasText: '장착 중'}).waitFor({timeout: 20000});
   await page.locator('#mounting').waitFor({state: 'hidden', timeout: 30000});
-  await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).equipment.weapon.durability < 100, key, {timeout: 60000});
+  await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).mounts[0].durability < 100, key, {timeout: 60000});
   const fired = await read();
   assert.ok(fired.blocksMined > 0);
 

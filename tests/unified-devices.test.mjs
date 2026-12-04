@@ -46,7 +46,7 @@ test('the laser burns its first three solid cells along the line; a blast takes 
 test('a strike spends energy and wear once; far yields drop in place, near ones are collected', async t => {
   const data = mockStorage(t);
   const laser = {id: 'L', kind: 'mining_laser', variant: 'standard', durability: 100};
-  data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1'], equipment: {weapon: laser}}));
+  data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1'], mounts: [laser, null, null, null, null, null]}));
   const world = createWorld(true, () => 0, undefined, undefined, undefined, undefined, 1);
   for (const z of [2, 5]) world.dig(0, 0, z);
   const before = readSave();
@@ -54,7 +54,7 @@ test('a strike spends energy and wear once; far yields drop in place, near ones 
     {pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: world.snapshot()});
   // The shot costs its energy; each broken block gives its dust back.
   assert.equal(s.energy, before.energy - devices.mining_laser.energy + 2 * energyGain.strike);
-  assert.equal(s.equipment.weapon.durability, 99);
+  assert.equal(s.mounts[0].durability, 99);
   assert.equal(s.blocksMined, before.blocksMined + 2);
   // The cell 1.5 m out was drawn in; the one 4.5 m out lies settled where it was.
   const dropped = s.session.world.chunks.flatMap(c => c.ejected ?? []);
@@ -72,10 +72,10 @@ test('a strike needs a fitted, mounted device and its energy', async t => {
   data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1']}));
   await assert.rejects(commit(readSave().revision, op, session), /원격 장치/);
   data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1'], marketTime: 0,
-    equipment: {weapon: {id: 'L', kind: 'mining_laser', variant: 'standard', durability: 100, readyAt: 9}}}));
+    mounts: [{id: 'L', kind: 'mining_laser', variant: 'standard', durability: 100, readyAt: 9}, null, null, null, null, null]}));
   await assert.rejects(commit(readSave().revision, op, session), /원격 장치/);
   data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1'], energy: 1,
-    equipment: {weapon: {id: 'L', kind: 'mining_laser', variant: 'standard', durability: 100}}}));
+    mounts: [{id: 'L', kind: 'mining_laser', variant: 'standard', durability: 100}, null, null, null, null, null]}));
   await assert.rejects(commit(readSave().revision, op, session), /에너지 부족/);
 });
 
@@ -90,11 +90,11 @@ test('a flare spends its energy and wear when fired and breaks nothing', async t
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)}});
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{locks:{request:async(k,f)=>f()}}});
   const flare = {id: 'F', kind: 'flare', variant: 'standard', durability: 100};
-  data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1'], equipment: {flare}, findLog: ['flare']}));
+  data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1'], mounts: [flare, null, null, null, null, null], findLog: ['flare']}));
   const before = readSave();
   const s = await commit(before.revision, {type: 'fire-device', device: 'flare'});
   assert.equal(s.energy, before.energy - devices.flare.energy);
-  assert.equal(s.equipment.flare.durability, 99);
+  assert.equal(s.mounts[0].durability, 99);
   assert.equal(s.blocksMined, before.blocksMined);
   assert.ok(devices.flare.life > 0 && devices.flare.range > 0);
 });

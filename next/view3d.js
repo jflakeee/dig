@@ -956,23 +956,24 @@ export function createView3d(canvas) {
       scene.add(m);
       drills.push(m);
     }
-    // Mount points on the sphere (next/mounts.js), turned with the orbit. Drills
-    // take the front ones, the dropper the back one, the weapons and lamps the
-    // ones after the drills.
+    // Mount points on the sphere (next/mounts.js), turned with the orbit.
+    // Devices sit on their saved mounts; drills take the free ones nearest the
+    // front, lamp heads the free ones after the drills.
     const dirs = mountDirections(mountCount(body?.scale ?? 1));
     const mountAt = k => toWorld(orbitAbout(dirs[Math.min(k, dirs.length - 1)], motion.orbit), right, up, d);
-    let nextMount = drawn;
     const weaponMounts = {};
-    for (const wp of s.weapons ?? []) weaponMounts[wp.kind] = mountAt(wp.kind === 'time_bomb' ? dirs.length - 1 : nextMount++);
+    for (const wp of s.weapons ?? []) weaponMounts[wp.slot] = mountAt(wp.slot);
+    const open = dirs.map((_, i) => i).filter(i => !(i in weaponMounts));
+    const nextMount = drawn;
     drills.forEach((m, k) => {
       // The same 3D drills from the cockpit as from outside (no 2D drill any more).
       m.visible = k < drawn;
       if (!m.visible) return;
       // More drills than mounts (old saves) draw only as many as fit.
-      if (outside && k >= dirs.length) { m.visible = false; return; }
+      if (outside && k >= open.length) { m.visible = false; return; }
       if (outside) {
         // On its mount, pointing out of the sphere; it pushes out while cutting.
-        const out = mountAt(k);
+        const out = mountAt(open[k]);
         const kick = s.reduced ? 0 : 0.07 * body.size * cutPulse;
         const base = center.map((n, i) => n + out[i] * (body.radius * 0.92 + kick));
         m.position.set(...base);
@@ -1000,7 +1001,7 @@ export function createView3d(canvas) {
       // are drawn over it, inside the see-through hull, in every view.
       m.renderOrder = 10;
     });
-    const lamps = outside ? Math.max(0, Math.min(maxLamps, s.sideLamps ?? 0, dirs.length - nextMount)) : 0;
+    const lamps = outside ? Math.max(0, Math.min(maxLamps, s.sideLamps ?? 0, open.length - nextMount)) : 0;
     while (lampHeads.length < lamps) {
       const m = new THREE.Mesh(lampHeadGeometry, lampHeadMaterial);
       scene.add(m);
@@ -1009,7 +1010,7 @@ export function createView3d(canvas) {
     lampHeads.forEach((m, k) => {
       m.visible = k < lamps;
       if (!m.visible) return;
-      const out = mountAt(nextMount + k);
+      const out = mountAt(open[nextMount + k]);
       const base = center.map((n, i) => n + out[i] * body.radius * 0.95);
       m.position.set(...base);
       m.lookAt(base[0] + out[0], base[1] + out[1], base[2] + out[2]);
@@ -1132,13 +1133,14 @@ export function createView3d(canvas) {
   // Remote devices: mounting, turning to the aim, recoil and flash; the laser
   // beam, missiles in flight and dropped bombs.
   function showWeapons(s, center, d, up, right, outside, dt, now, mounts = {}) {
-    const fitted = new Map((s.weapons ?? []).map(wp => [wp.kind, wp]));
+    // One turret per mount and kind; a turret whose mount emptied hides.
+    const fitted = new Map((s.weapons ?? []).filter(wp => wp.kind !== 'flare').map(wp => [wp.slot + ':' + wp.kind, wp]));
     muzzleAt.weapon = muzzleAt.dropper = null;
     const radius = s.body?.radius ?? 0;
-    for (const kind of ['mining_laser', 'micro_missile', 'time_bomb']) {
-      const wp = fitted.get(kind);
-      if (wp && !turrets[kind]) turrets[kind] = makeTurret(kind);
-      const t = turrets[kind];
+    for (const key of new Set([...Object.keys(turrets), ...fitted.keys()])) {
+      const wp = fitted.get(key), kind = key.split(':')[1];
+      if (wp && !turrets[key]) turrets[key] = makeTurret(kind);
+      const t = turrets[key];
       if (!t) continue;
       t.root.visible = !!wp && outside && radius > 0;
       if (!t.root.visible) continue;
@@ -1148,7 +1150,7 @@ export function createView3d(canvas) {
       // the hatch low on the back left. It rises out of the hull while mounting.
       const out = (back ? [d, up, right].map((v, k) => v.map(n => n * [-0.75, -0.45, -0.45][k]))
         : [up, right, d].map((v, k) => v.map(n => n * [0.72, 0.62, -0.3][k]))).reduce((a, b) => a.map((n, i) => n + b[i]));
-      const len = Math.hypot(...out), dir = mounts[kind] ?? out.map(n => n / len);
+      const len = Math.hypot(...out), dir = mounts[wp.slot] ?? out.map(n => n / len);
       const sink = (1 - pose.rise) * 0.5;
       t.root.position.set(...center.map((n, i) => n + dir[i] * radius * (0.95 - sink)));
       t.root.scale.setScalar(radius * 1.5 * (0.4 + 0.6 * pose.rise));
