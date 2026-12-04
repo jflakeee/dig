@@ -22,7 +22,10 @@ test('the next level costs the base times that level, with no top', () => {
   assert.deepEqual(upgradeCost({upgrades: {wagon: 2}}, 'wagon'), {iron: 9, rock: 24});
   // Every upgrade keeps going (docs/dig-genre-mechanics.md §1), dearer each level.
   assert.deepEqual(upgradeCost({upgrades: {drills: 3}}, 'drills'), {iron: 20, wolframite: 4, rock: 40});
-  assert.deepEqual(upgradeCost({upgrades: {body: 99}}, 'body'), {iron: 400, copper_ore: 200, rock: 1000});
+  // Past level 10 each level costs 12% more again.
+  assert.deepEqual(upgradeCost({upgrades: {body: 9}}, 'body'), {iron: 40, copper_ore: 20, rock: 100});
+  assert.deepEqual(upgradeCost({upgrades: {body: 10}}, 'body'), {iron: Math.ceil(4 * 11 * 1.12), copper_ore: Math.ceil(2 * 11 * 1.12), rock: Math.ceil(10 * 11 * 1.12)});
+  assert.equal(upgradeCost({upgrades: {body: 29}}, 'body').rock, Math.ceil(10 * 30 * 1.12 ** 20));
 });
 
 test('upgrades widen the hold, the body and the cut', () => {
@@ -161,4 +164,14 @@ test('one stroke may save a whole 6×6×6 block', async t => {
   assert.equal(s.blocksMined, 216);
   await assert.rejects(commit(s.revision, {type: 'drill', cell: cells[0], cells: Array(257).fill(cells[0])},
     {pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: w}), /채굴 기록/);
+});
+
+test('the cost curve: linear to level 10, then 12% steeper per level; capped upgrades stay linear', async () => {
+  const { costScale } = await import('../next/upgrades.js');
+  assert.deepEqual([1, 5, 10].map(n => costScale(n, false)), [1, 5, 10]);
+  assert.ok(Math.abs(costScale(30, false) / 30 - 1.12 ** 20) < 1e-9);
+  assert.ok(costScale(30, false) > 280 && costScale(30, false) < 300, 'about 289 times the base at level 30');
+  assert.equal(costScale(30, true), 30);
+  // The next level always costs more than the last.
+  for (let n = 2; n < 60; n++) assert.ok(costScale(n, false) > costScale(n - 1, false));
 });

@@ -2418,7 +2418,8 @@ function tick(dt) {
     if (save.rocks >= 3) {
       contact = null;
       if (!save.craftReadyAt) write('begin-craft');
-      else if (Date.now() >= save.craftReadyAt) write('craft');
+      // The notice is noted before the save: a reload in between still shows it.
+      else if (Date.now() >= save.craftReadyAt) { noteMounted(Date.now()); write('craft'); }
       return;
     }
     const hit = laserHit(d);
