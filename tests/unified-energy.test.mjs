@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { commit, readSave, saveKey } from '../next/save.js';
-import { energyCap, energyCost, addEnergy, energyGain, autoReserve, spare } from '../next/energy.js';
+import { energyCap, energyCost, addEnergy, energyGain, autoReserve, spare, reserveChoices } from '../next/energy.js';
 import { createWorld } from '../next/world.js';
 
 function mockStorage(t) {
@@ -61,4 +61,11 @@ test('automatic spending keeps a reserve; remote breaks and crumbling give dust'
   assert.ok(!spare(0, 2));
   assert.ok(spare(undefined, 2), 'a save before energy is full');
   assert.deepEqual([energyGain.strike, energyGain.crumble], [0.5, 0.5]);
+});
+
+test('the reserve can be chosen: 0, 20, 40 or 60', () => {
+  assert.deepEqual(reserveChoices, [0, 20, 40, 60]);
+  assert.ok(spare(5, 5, 0));
+  assert.ok(!spare(45, 5, 60));
+  assert.ok(spare(65, 5, 60));
 });

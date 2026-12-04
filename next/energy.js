@@ -12,7 +12,9 @@ export const energyGain = {drill: 0.5, laser: 2, strike: 0.5, crumble: 0.5};
 // Automatic spending (remote devices, automations) leaves this much, so the
 // buffer recovers and the player's own actions stay possible.
 export const autoReserve = 20;
-export const spare = (energy, cost) => (energy ?? energyCap) - cost >= autoReserve;
+// The reserve is a per-device setting: 0, 20, 40 or 60.
+export const reserveChoices = [0, 20, 40, 60];
+export const spare = (energy, cost, reserve = autoReserve) => (energy ?? energyCap) - cost >= reserve;
 // Gains past the cap are lost; the stored value stays a multiple of 0.5.
 export const addEnergy = (s, n) => { s.energy = Math.min(energyCap, Math.round(((s.energy ?? energyCap) + n) * 2) / 2); };
 export const validEnergy = e => Number.isFinite(e) && e >= 0 && e <= energyCap && Number.isInteger(e * 2);

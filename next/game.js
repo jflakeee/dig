@@ -19,7 +19,7 @@ import { selfParts, recall, traderLook, lossNote, makerNote, finalMemory, deathE
 import { endingById, endings, epilogue, allEndingsSeen, playable, endingCount } from './endings.js';
 import { portalCost, researchProgress } from './portal.js';
 import { createDirector, settings as storySettings } from './story.js';
-import { energyCap, energyCost, autoReserve, spare } from './energy.js';
+import { energyCap, energyCost, autoReserve, spare, reserveChoices } from './energy.js';
 import { turn, upright, edgeRate, edge, turnKeys } from './look.js';
 import { periodicCell } from './periodic.js';
 import { setText, syncRows, syncLines, actionRow, syncOptions, syncChips, costRow, setAction, blocked } from './rows.js';
@@ -27,7 +27,7 @@ import { parts, partIds, partsOf, mechanical, shardsPerCeramic, plateHull, parts
 // Whether the buffer covers an operation's energy, and a short reason when not.
 const powered = type => (save?.energy ?? energyCap) >= (energyCost[type] ?? 0);
 // Automations and remote devices spend only above the reserve.
-const autoPowered = type => spare(save?.energy, energyCost[type] ?? 0);
+const autoPowered = type => spare(save?.energy, energyCost[type] ?? 0, energyReserve);
 // Set while a fitted device waits for the reserve, shown in the HUD.
 let deviceWaiting = false;
 const lowPower = type => '에너지 부족 · 필요 ' + energyCost[type];
@@ -97,6 +97,17 @@ el('motion-setting').onclick = () => {
   applyMotion();
 };
 applyMotion();
+// Energy the automations and remote devices leave untouched (kept on this device).
+const reserveKey = 'dig-energy-reserve';
+let energyReserve = autoReserve;
+try { const v = Number(localStorage.getItem(reserveKey)); if (reserveChoices.includes(v) && localStorage.getItem(reserveKey) !== null) energyReserve = v; } catch { /* storage may be blocked */ }
+const showReserve = () => { el('reserve-setting').textContent = '자동 소비 에너지 비축 · ' + energyReserve; };
+el('reserve-setting').onclick = () => {
+  energyReserve = reserveChoices[(reserveChoices.indexOf(energyReserve) + 1) % reserveChoices.length];
+  try { localStorage.setItem(reserveKey, String(energyReserve)); } catch { /* storage may be blocked */ }
+  showReserve();
+};
+showReserve();
 // Camera trauma from hits (decays over time) and the moment of the last cut.
 let trauma = 0, lastCut = -Infinity;
 let canvas = el('scene');
@@ -688,6 +699,8 @@ function showAutomation() {
   });
 }
 // Presses one automated button when its condition holds; true when it wrote.
+// Units of each mineral auto-sell leaves for crafting and upgrades.
+const sellKeep = 20;
 function automate() {
   if (isOn(save, 'capture') && save.captures?.length && !el('capture').hidden) { el('capture').click(); return true; }
   if (isOn(save, 'repair') && (save.drillCondition ?? 100) < (save.repairBelow ?? 50)) {
@@ -700,9 +713,11 @@ function automate() {
     write({type: 'add-wagon'}, () => message('자동 화물칸 연결'));
     return true;
   }
+  // Auto-sell skips kept kinds and leaves `sellKeep` of each mineral for crafting.
   if (isOn(save, 'sell') && full) {
-    const id = mineralIds.reduce((a, b) => owned(save, b) > owned(save, a) ? b : a);
-    const v = Object.entries(variantCounts(save, id)).find(([, n]) => n > 0)?.[0];
+    const sellable = mineralIds.filter(m => !save.keep?.includes('m:' + m) && owned(save, m) > sellKeep);
+    const id = sellable.length ? sellable.reduce((a, b) => owned(save, b) > owned(save, a) ? b : a) : null;
+    const v = id && Object.entries(variantCounts(save, id)).find(([, n]) => n > 0)?.[0];
     const op = v && {source: 'm', kind: id, variant: v};
     const price = op && sellPrice(save, op);
     if (price) { write({type: 'sell', ...op, price}, () => message('자동 판매 · ' + variantName(id, v) + ' · ' + credit(price))); return true; }
@@ -779,9 +794,9 @@ function showMounting() {
   out.hidden = !busy.length && !deviceWaiting;
   if (!busy.length) {
     if (!deviceWaiting) return;
-    const text = '원격 장치 대기 · 에너지 ' + autoReserve + ' 비축 중';
+    const text = '원격 장치 대기 · 에너지 ' + energyReserve + ' 비축 중';
     if (out.textContent !== text) out.textContent = text;
-    out.style.setProperty('--done', Math.min(1, save.energy / autoReserve).toFixed(3));
+    out.style.setProperty('--done', Math.min(1, save.energy / Math.max(1, energyReserve)).toFixed(3));
     return;
   }
   const [slot, p, left] = busy.sort((a, b) => b[2] - a[2])[0];
@@ -2305,7 +2320,7 @@ function fireDevices(dt) {
     deviceClock[slot] += dt;
     if (deviceClock[slot] < spec.period) continue;
     // A device waits while the buffer is at the reserve; it fires again once it recovers.
-    if (!spare(save.energy, spec.energy)) { waiting = true; continue; }
+    if (!spare(save.energy, spec.energy, energyReserve)) { waiting = true; continue; }
     if (busy) continue;
     deviceClock[slot] = 0;
     if (piece.kind === 'flare') {
@@ -2497,9 +2512,9 @@ function tick(dt) {
     write({type: 'cross-chunk'});
     return;
   }
-  // Researched automations press their buttons, about once a second.
+  // Researched automations press their buttons, twice a second.
   if (age >= nextAutomation) {
-    nextAutomation = age + 1;
+    nextAutomation = age + 0.5;
     if (automate()) return;
   }
   // The hull mends itself from collected minerals, about once a second.
