@@ -166,6 +166,24 @@ export function edgeRubble(around, reach) {
 
 // How far the camera can pull back from `center` (against heading `d`)
 // before meeting a portal's opening, from either side; Infinity when none.
+// The circle a hull of `radius` at `center` cuts in the face of the nearest
+// portal it overlaps (its opening within reach), or null: centre on the face,
+// radius, the face's axis, and how deep the hull sits in it (1 = centred).
+export function portalCrossing(portals, center, radius, radiusOf = p => p.radius) {
+  if (!(radius > 0)) return null;
+  let best = null;
+  for (const p of portals) {
+    const gap = center[p.axis] - p.point[p.axis];
+    if (Math.abs(gap) >= radius) continue;
+    const lateral = Math.hypot(...[0, 1, 2].filter(i => i !== p.axis).map(i => center[i] - p.point[i]));
+    if (lateral > radiusOf(p) + radius) continue;
+    if (!best || Math.abs(gap) < Math.abs(best.gap)) best = {p, gap};
+  }
+  if (!best) return null;
+  const at = center.slice();
+  at[best.p.axis] = best.p.point[best.p.axis];
+  return {at, r: Math.sqrt(radius * radius - best.gap * best.gap), axis: best.p.axis, depth: 1 - Math.abs(best.gap) / radius};
+}
 export function portalBehind(portals, center, d, limit, radiusOf) {
   let best = Infinity;
   for (const p of portals) {
@@ -441,6 +459,16 @@ export function createView3d(canvas) {
   const portalMeshes = new Map();
   const portalGlow = [new THREE.PointLight(0x9adfd0, 0, 10, 1.5), new THREE.PointLight(0x9adfd0, 0, 10, 1.5)];
   scene.add(...portalGlow);
+  // The hull's cut through the nearest portal face it overlaps, if any.
+  function showCrossing(world, center, radius) {
+    const cut = portalCrossing(world.portals(), center, radius, p => world.portalRadius ? world.portalRadius(p) : p.radius);
+    crossing.visible = !!cut;
+    if (!cut) return;
+    crossing.position.set(...cut.at);
+    crossing.quaternion.setFromUnitVectors(zAxis, axisNormals[cut.axis]);
+    crossing.scale.setScalar(cut.r);
+    crossRing.material.opacity = 0.5 + 0.4 * cut.depth;
+  }
   function showPortals(world, center) {
     const list = world.portals();
     const live = new Set(list);
@@ -509,6 +537,18 @@ export function createView3d(canvas) {
   microArrow.visible = false;
   scene.add(microArrow);
   const yAxis = new THREE.Vector3(0, 1, 0), fieldDir = new THREE.Vector3();
+  // Where the hull crosses a portal's face: the circle the sphere cuts in that
+  // plane, drawn as a ring and a faint disc so the part already through shows.
+  const crossing = new THREE.Group();
+  const crossRing = new THREE.Mesh(new THREE.TorusGeometry(1, 0.025, 8, 64),
+    new THREE.MeshBasicMaterial({color: 0x9fe8ff, transparent: true, opacity: 0.85, depthTest: false, toneMapped: false}));
+  const crossDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 48),
+    new THREE.MeshBasicMaterial({color: 0x9fe8ff, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, depthTest: false, toneMapped: false}));
+  crossing.add(crossDisc, crossRing);
+  crossing.renderOrder = crossRing.renderOrder = crossDisc.renderOrder = 15;
+  crossing.visible = false;
+  scene.add(crossing);
+  const axisNormals = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)], zAxis = new THREE.Vector3(0, 0, 1);
   // Flares: two lights and glowing balls, present from the start (no recompile).
   const flareLights = [0, 1].map(() => {
     const light = new THREE.PointLight(0xffe2b0, 0, 16, 1.6);
@@ -872,6 +912,7 @@ export function createView3d(canvas) {
       o.children[0].material.opacity = 0.06 + 0.2 * a.progress;
     });
     showPortals(world, center);
+    showCrossing(world, center, s.body?.radius ?? 0);
     portalMaterial.uniforms.time.value = now;
     portalMaterial.uniforms.era.value = Math.floor(now / 3) % 3;
 
