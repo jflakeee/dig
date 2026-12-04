@@ -78,3 +78,23 @@ test('a strike needs a fitted, mounted device and its energy', async t => {
     equipment: {weapon: {id: 'L', kind: 'mining_laser', variant: 'standard', durability: 100}}}));
   await assert.rejects(commit(readSave().revision, op, session), /에너지 부족/);
 });
+
+test('a flare spends its energy and wear when fired and breaks nothing', async t => {
+  const { commit, readSave, saveKey } = await import('../next/save.js');
+  const { devices } = await import('../next/devices.js');
+  const data = new Map();
+  const original = ['navigator','localStorage'].map(k => Object.getOwnPropertyDescriptor(globalThis,k));
+  t.after(() => ['navigator','localStorage'].forEach((k,i) => {
+    if (original[i]) Object.defineProperty(globalThis,k,original[i]); else delete globalThis[k];
+  }));
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)}});
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{locks:{request:async(k,f)=>f()}}});
+  const flare = {id: 'F', kind: 'flare', variant: 'standard', durability: 100};
+  data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1'], equipment: {flare}, findLog: ['flare']}));
+  const before = readSave();
+  const s = await commit(before.revision, {type: 'fire-device', device: 'flare'});
+  assert.equal(s.energy, before.energy - devices.flare.energy);
+  assert.equal(s.equipment.flare.durability, 99);
+  assert.equal(s.blocksMined, before.blocksMined);
+  assert.ok(devices.flare.life > 0 && devices.flare.range > 0);
+});

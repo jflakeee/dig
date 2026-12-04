@@ -36,7 +36,7 @@ test('the 16 finds split into eight unknown and eight household items', () => {
   assert.equal(found.filter(f => f.category === 'equipment').length, 0);
   for (const category of ['unknown', 'household'])
     assert.equal(found.filter(f => f.category === category).length, 8, category);
-  assert.deepEqual(finds.filter(f => !f.weight).map(f => f.id), ['mining_laser', 'micro_missile', 'time_bomb']);
+  assert.deepEqual(finds.filter(f => !f.weight).map(f => f.id), ['mining_laser', 'micro_missile', 'time_bomb', 'flare']);
   for (const f of finds.filter(f => f.category === 'household'))
     for (const v of f.variants)
       for (const [e, n] of Object.entries(v.units)) assert.ok(elementSymbols.includes(e) && Number.isInteger(n) && n > 0, f.id + e);

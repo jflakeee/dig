@@ -6,6 +6,9 @@ export const devices = {
   mining_laser: {slot: 'weapon', range: 6, period: 1.5, energy: 2, pierce: 3},
   micro_missile: {slot: 'weapon', range: 10, period: 4, energy: 4, radius: 1.5},
   time_bomb: {slot: 'dropper', period: 8, energy: 5, fuse: 3, radius: 2.5},
+  // A flare breaks nothing: shot ahead and a little up, it hangs where it
+  // stops and lights the rock around it for `life` seconds.
+  flare: {slot: 'flare', range: 12, period: 10, energy: 3, life: 8, flight: 0.6},
 };
 export const deviceIds = Object.keys(devices);
 // The best target among exposed cells ([x, y, z, ...] flat): within range of
