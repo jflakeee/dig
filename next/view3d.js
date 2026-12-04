@@ -5,6 +5,7 @@
 // the laser, sparks and chains stay on a 2D overlay; the drills are 3D in every view.
 // Called with the same state object as view.js; game logic is untouched.
 import { mountPose, recoil, flash, missilePoint, bombPoint } from './turret.js';
+import { mountCount, mountDirections, orbitAbout, toWorld } from './mounts.js';
 import { lampDirections, lampAngle, lampWorld, maxLamps, glowLight } from './lamps.js';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
@@ -507,9 +508,15 @@ export function createView3d(canvas) {
   }
 
   // The machine and its drills (outside view), and small moving things.
-  const hull = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.MeshPhysicalMaterial({
-    color: theme.hull, metalness: 0.55, roughness: 0.22, transparent: true, opacity: 0.32, depthWrite: false, clearcoat: 1}));
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(1, 0.018, 6, 64), new THREE.MeshStandardMaterial({color: 0xc7d0ca, metalness: 0.8, roughness: 0.3}));
+  // The sphere body is see-through (docs/dig-sphere-mounts.md §5): only a thin
+  // circle facing the camera shows its size; the fitted pieces circle it.
+  const rim = new THREE.Mesh(new THREE.RingGeometry(0.975, 1, 96), new THREE.MeshBasicMaterial({
+    color: 0xd6e0da, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, fog: false}));
+  rim.renderOrder = 9;
+  // Small lamp heads on their mounts (the light itself is still the lamp upgrade).
+  const lampHeadGeometry = new THREE.CylinderGeometry(0.09, 0.13, 0.14, 10).rotateX(Math.PI / 2).translate(0, 0, 0.07);
+  const lampHeadMaterial = new THREE.MeshStandardMaterial({color: 0x7d8580, metalness: 0.6, roughness: 0.4, emissive: theme.lamp, emissiveIntensity: 0.6});
+  const lampHeads = [];
   const drillGeometry = new THREE.ConeGeometry(0.24, 0.55, 7).rotateX(Math.PI / 2).translate(0, 0, 0.275);
   const drillMaterial = new THREE.MeshStandardMaterial({color: theme.drill, metalness: 0.7, roughness: 0.34, emissive: 0x2a2d2a, depthTest: false});
   // A faint studio reflection on the machine's metal only; the scene and the rock
@@ -517,7 +524,7 @@ export function createView3d(canvas) {
   let machineEnv = null;
   function reflectMachine() {
     machineEnv = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-    for (const m of [drillMaterial, brokenMaterial, hull.material, rim.material]) {
+    for (const m of [drillMaterial, brokenMaterial, lampHeadMaterial]) {
       m.envMap = machineEnv;
       m.envMapIntensity = 0.08;
       m.needsUpdate = true;
@@ -557,7 +564,7 @@ export function createView3d(canvas) {
     scene.add(light, ball);
     return {light, ball};
   });
-  scene.add(hull, rim);
+  scene.add(rim);
   // Remote devices on the hull (next/turret.js): a laser turret or missile pod
   // on top, a bomb hatch at the back. Built per kind on first sight, in
   // hull-radius units. Each has a pivot that turns to the aim, an arm that
@@ -929,14 +936,12 @@ export function createView3d(canvas) {
     }
 
     // Machine and drills from outside; drills orbit off the centre and spin while cutting.
-    hull.visible = rim.visible = outside;
+    rim.visible = outside;
     if ((outside || (body?.drills ?? 0) > 0) && !machineEnv) reflectMachine();
     if (outside) {
-      hull.position.set(...center);
-      hull.scale.setScalar(body.radius);
       rim.position.set(...center);
       rim.scale.setScalar(body.radius);
-      rim.lookAt(center[0] + d[0], center[1] + d[1], center[2] + d[2]);
+      rim.quaternion.copy(camera.quaternion);
     }
     // Orbit and spin speeds ease toward their targets and the angles accumulate.
     motion.orbitSpeed = damp(motion.orbitSpeed, working ? 1.2 : 0.25, 4, dt);
@@ -951,10 +956,33 @@ export function createView3d(canvas) {
       scene.add(m);
       drills.push(m);
     }
+    // Mount points on the sphere (next/mounts.js), turned with the orbit. Drills
+    // take the front ones, the dropper the back one, the weapons and lamps the
+    // ones after the drills.
+    const dirs = mountDirections(mountCount(body?.scale ?? 1));
+    const mountAt = k => toWorld(orbitAbout(dirs[Math.min(k, dirs.length - 1)], motion.orbit), right, up, d);
+    let nextMount = drawn;
+    const weaponMounts = {};
+    for (const wp of s.weapons ?? []) weaponMounts[wp.kind] = mountAt(wp.kind === 'time_bomb' ? dirs.length - 1 : nextMount++);
     drills.forEach((m, k) => {
       // The same 3D drills from the cockpit as from outside (no 2D drill any more).
       m.visible = k < drawn;
       if (!m.visible) return;
+      // More drills than mounts (old saves) draw only as many as fit.
+      if (outside && k >= dirs.length) { m.visible = false; return; }
+      if (outside) {
+        // On its mount, pointing out of the sphere; it pushes out while cutting.
+        const out = mountAt(k);
+        const kick = s.reduced ? 0 : 0.07 * body.size * cutPulse;
+        const base = center.map((n, i) => n + out[i] * (body.radius * 0.92 + kick));
+        m.position.set(...base);
+        m.lookAt(base[0] + out[0], base[1] + out[1], base[2] + out[2]);
+        m.rotateZ(motion.spin);
+        m.scale.setScalar(body.size);
+        m.material = s.mounted ? drillMaterial : brokenMaterial;
+        m.renderOrder = 10;
+        return;
+      }
       const angle = (k / drawn) * Math.PI * 2 + 0.6 + motion.orbit;
       // From the cockpit the ring draws in and sits a little low, inside the
       // narrower view ahead; from outside it spreads around the nose.
@@ -972,7 +1000,22 @@ export function createView3d(canvas) {
       // are drawn over it, inside the see-through hull, in every view.
       m.renderOrder = 10;
     });
-    showWeapons(s, center, d, up, right, outside, dt, now);
+    const lamps = outside ? Math.max(0, Math.min(maxLamps, s.sideLamps ?? 0, dirs.length - nextMount)) : 0;
+    while (lampHeads.length < lamps) {
+      const m = new THREE.Mesh(lampHeadGeometry, lampHeadMaterial);
+      scene.add(m);
+      lampHeads.push(m);
+    }
+    lampHeads.forEach((m, k) => {
+      m.visible = k < lamps;
+      if (!m.visible) return;
+      const out = mountAt(nextMount + k);
+      const base = center.map((n, i) => n + out[i] * body.radius * 0.95);
+      m.position.set(...base);
+      m.lookAt(base[0] + out[0], base[1] + out[1], base[2] + out[2]);
+      m.scale.setScalar(body.radius * 0.6);
+    });
+    showWeapons(s, center, d, up, right, outside, dt, now, weaponMounts);
     // Flares fly an arc for their flight time, then hang, flicker and fade.
     flareLights.forEach(({light, ball}, i) => {
       const f = s.flares?.at(-1 - i);
@@ -1088,7 +1131,7 @@ export function createView3d(canvas) {
 
   // Remote devices: mounting, turning to the aim, recoil and flash; the laser
   // beam, missiles in flight and dropped bombs.
-  function showWeapons(s, center, d, up, right, outside, dt, now) {
+  function showWeapons(s, center, d, up, right, outside, dt, now, mounts = {}) {
     const fitted = new Map((s.weapons ?? []).map(wp => [wp.kind, wp]));
     muzzleAt.weapon = muzzleAt.dropper = null;
     const radius = s.body?.radius ?? 0;
@@ -1105,7 +1148,7 @@ export function createView3d(canvas) {
       // the hatch low on the back left. It rises out of the hull while mounting.
       const out = (back ? [d, up, right].map((v, k) => v.map(n => n * [-0.75, -0.45, -0.45][k]))
         : [up, right, d].map((v, k) => v.map(n => n * [0.72, 0.62, -0.3][k]))).reduce((a, b) => a.map((n, i) => n + b[i]));
-      const len = Math.hypot(...out), dir = out.map(n => n / len);
+      const len = Math.hypot(...out), dir = mounts[kind] ?? out.map(n => n / len);
       const sink = (1 - pose.rise) * 0.5;
       t.root.position.set(...center.map((n, i) => n + dir[i] * radius * (0.95 - sink)));
       t.root.scale.setScalar(radius * 1.5 * (0.4 + 0.6 * pose.rise));
