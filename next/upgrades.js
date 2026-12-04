@@ -18,11 +18,17 @@ export const level = (s, id) => s?.upgrades?.[id] ?? 0;
 // How far the collector draws in drops, from the machine's centre (docs/dig-survivor-loop.md §1).
 export const baseCollectorRange = 2.5;
 export const collectorRange = s => baseCollectorRange + level(s, 'collector');
-// Cost of the next level, or null at the top.
+// Cost of the next level, or null at the top. Up to level 10 it is the base
+// times the level; past that each level costs 12% more again, so the cost
+// keeps ahead of a cut that multiplies with drills, bore and body
+// (reports/인크리멘털 게임 설계 원칙.md, 개선안 1). Capped upgrades stay linear.
+export const costKnee = 10, costGrowth = 1.12;
+export const costScale = (next, capped) => next * (capped ? 1 : costGrowth ** Math.max(0, next - costKnee));
 export function upgradeCost(s, id) {
   const next = level(s, id) + 1;
   if (next > upgrades[id].max) return null;
-  return Object.fromEntries(Object.entries(upgrades[id].cost).map(([k, n]) => [k, n * next]));
+  const scale = costScale(next, Number.isFinite(upgrades[id].max));
+  return Object.fromEntries(Object.entries(upgrades[id].cost).map(([k, n]) => [k, Math.ceil(n * scale)]));
 }
 export const baseRadius = 0.92;
 // Katamari: the machine grows with everything it has mined, without end but
