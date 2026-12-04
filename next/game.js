@@ -2820,6 +2820,9 @@ function frame(time) {
       '기본 드릴 제작 시작' : '기본 드릴 제작중') : now < installedUntil ? '기본 드릴 장착함' : '';
     const toast = el('fabrication');
     if (toast.textContent !== notice) {
+      // The mounted notice stays 3 s from when it is first drawn: on a slow
+      // device the first frames after a reload can outlast the whole window.
+      if (notice === '기본 드릴 장착함') installedUntil = Math.max(installedUntil, now + 3000);
       toast.textContent = notice;
       toast.hidden = !notice;
       if (notice) toast.animate([{opacity:0},{opacity:1}],{duration:160});
