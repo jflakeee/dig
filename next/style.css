@@ -1298,3 +1298,22 @@ section .item-detail button {
   word-break: break-all;
   resize: vertical;
 }
+
+/* The next goal: a gauge that is also a button to the workshop. */
+#quick .gauge.goal {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: var(--text-s);
+  text-align: left;
+  text-shadow: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  min-height: 24px;
+}
+#quick .gauge.goal b { font-weight: 600; color: var(--ink); white-space: nowrap; }
+#quick .gauge.goal.ready b { color: var(--accent); }

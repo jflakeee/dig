@@ -175,3 +175,17 @@ test('the cost curve: linear to level 10, then 12% steeper per level; capped upg
   // The next level always costs more than the last.
   for (let n = 2; n < 60; n++) assert.ok(costScale(n, false) > costScale(n - 1, false));
 });
+
+test('the next goal is the upgrade nearest to affordable, by the average share held', async () => {
+  const { nextGoal, upgradeCost } = await import('../next/upgrades.js');
+  const s = {upgrades: {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, lamps: 0, reach: 0, glow: 0}};
+  const held = {iron: 3, rock: 8, copper_ore: 0, wolframite: 0, graphite: 0, nickel_ore: 0, quartz: 0, coal: 0};
+  const goal = nextGoal(s, id => held[id] ?? 0);
+  // The wagon upgrade (iron 3, rock 8) is fully covered.
+  assert.deepEqual([goal.id, goal.level, goal.ready, goal.progress], ['wagon', 1, true, 1]);
+  const short = nextGoal(s, id => ({iron: 2, rock: 8})[id] ?? 0);
+  assert.equal(short.id, 'wagon');
+  assert.ok(Math.abs(short.progress - (2 / 3 + 1) / 2) < 1e-9);
+  assert.equal(short.scarce, 'iron');
+  assert.ok(upgradeCost(s, 'wagon'));
+});
