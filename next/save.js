@@ -1272,6 +1272,16 @@ function step(s, operation, session) {
         piece.durability = Math.min(piece.maxDurability, piece.durability + maintainGain);
         break;
       }
+      case 'time-away': {
+        // Research, automation studies and topics run on real time: the time
+        // the page was closed or hidden brings each running job's end nearer
+        // (at most a day at once). The next settle finishes what is due.
+        const seconds = operation?.seconds;
+        if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 86400) throw Error('경과 시간 기록 오류');
+        for (const job of [s.researchJob, s.automation.job, s.topics.job])
+          if (job) job.endsAt = Math.max(s.marketTime, job.endsAt - seconds);
+        break;
+      }
       case 'repair-threshold':
         if (!s.automation.unlocked.includes('repair') || !repairThresholds.includes(operation?.value)) throw Error('자동화 설정 오류');
         s.repairBelow = operation.value;

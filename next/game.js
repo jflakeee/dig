@@ -2255,8 +2255,12 @@ function welcomeBack() {
   try { last = Number(localStorage.getItem(lastSeenKey)) || 0; } catch { /* storage may be blocked */ }
   noteSeen();
   if (!last || !save?.front) return;
+  const away = (Date.now() - last) / 1000;
+  // Running research moves on by the real time away.
+  if (away >= 1 && (save.researchJob || save.automation.job || save.topics.job))
+    write({type: 'time-away', seconds: Math.min(86400, away)}, () => hud(true));
   const before = boostLeft;
-  boostLeft = bank(boostLeft, (Date.now() - last) / 1000);
+  boostLeft = bank(boostLeft, away);
   if (boostLeft - before >= 1) {
     message('자리를 비운 동안 운행 시간 ' + clock(boostLeft - before) + ' 적립 · 2배속으로 진행합니다', {hold: true});
     showBoost();
