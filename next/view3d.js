@@ -509,6 +509,14 @@ export function createView3d(canvas) {
   microArrow.visible = false;
   scene.add(microArrow);
   const yAxis = new THREE.Vector3(0, 1, 0), fieldDir = new THREE.Vector3();
+  // Flares: two lights and glowing balls, present from the start (no recompile).
+  const flareLights = [0, 1].map(() => {
+    const light = new THREE.PointLight(0xffe2b0, 0, 16, 1.6);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), new THREE.MeshBasicMaterial({color: 0xfff1d0, transparent: true, toneMapped: false}));
+    ball.visible = false;
+    scene.add(light, ball);
+    return {light, ball};
+  });
   scene.add(hull, rim);
   // Remote devices on the hull (next/turret.js): a laser turret or missile pod
   // on top, a bomb hatch at the back. Built per kind on first sight, in
@@ -924,6 +932,22 @@ export function createView3d(canvas) {
       m.renderOrder = 10;
     });
     showWeapons(s, center, d, up, right, outside, dt, now);
+    // Flares fly an arc for their flight time, then hang, flicker and fade.
+    flareLights.forEach(({light, ball}, i) => {
+      const f = s.flares?.at(-1 - i);
+      ball.visible = !!f;
+      if (!f) { light.intensity = 0; return; }
+      const fly = Math.min(1, f.age / 0.6), life = Math.max(0, f.age - 0.6);
+      const p = missilePoint(f.from, f.to, fly, up, 0.6);
+      const fade = Math.max(0, Math.min(1, (8 - life) / 2));
+      const flicker = s.reduced ? 1 : 0.85 + 0.15 * Math.sin(now * 23 + i * 2) * Math.sin(now * 7.1 + i);
+      light.position.set(...p);
+      ball.position.set(...p);
+      light.intensity = (fly < 1 ? 2 : 6) * fade * flicker;
+      light.distance = 16;
+      ball.material.opacity = fade;
+      ball.scale.setScalar(fly < 1 ? 0.7 : 1 + 0.15 * flicker);
+    });
 
     // Hazard, debris, warehouse goods, flung pieces and drones.
     const hz = world.hazard;

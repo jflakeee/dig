@@ -18,11 +18,11 @@ function mockStorage(t) {
 const piece = (id, kind, durability = 50) => ({id, kind, variant: 'standard', durability});
 const drilling = extra => ({...readSave(), front: 'drill-1', drills: ['drill-1'], ...extra});
 
-test('only the remote devices are equipment; they share two slots', () => {
+test('only the remote devices are equipment; they take three slots', () => {
   const equipment = finds.filter(f => f.category === 'equipment').map(f => f.id).sort();
   assert.deepEqual(Object.keys(slots).sort(), equipment);
   assert.deepEqual(Object.keys(craftRecipes).sort(), equipment);
-  assert.deepEqual(new Set(Object.values(slots).map(s => s.slot)), new Set(['weapon', 'dropper']));
+  assert.deepEqual(new Set(Object.values(slots).map(s => s.slot)), new Set(['weapon', 'dropper', 'flare']));
   // The effects of the removed pieces are now fixed base values.
   assert.deepEqual([drillInterval({}), sensorRange({}), anchorMass({})], [1, 32, 48]);
 });

@@ -2256,7 +2256,7 @@ function heatStone(hit, direction, elapsed, operation) {
 // Remote devices fire on their own (docs/dig-survivor-loop.md §2): a weapon
 // at the best block in range every period, a bomb dropped behind that goes
 // off after its fuse. Shots are drawn for a moment; blasts shake the view.
-const deviceClock = {weapon: 0, dropper: 0};
+const deviceClock = {weapon: 0, dropper: 0, flare: 0};
 // Weapons outline their target for a moment before they fire.
 const aimSeconds = 0.5;
 const aims = [];
@@ -2267,7 +2267,9 @@ let strikes = [];
 // the turret's recoil and flash (next/turret.js).
 const flights = [];
 let flightCount = 0;
-const lastShot = {weapon: -Infinity, dropper: -Infinity};
+const lastShot = {weapon: -Infinity, dropper: -Infinity, flare: -Infinity};
+// Flares hanging in the air: where they were shot from, where they stop, when.
+let flares = [];
 // The blocks a cut will take, one entry per block (a large block once):
 // its lowest corner and size, for outlining. At most 24.
 // Only blocks with an open face are drawn; a cell buried behind others would
@@ -2296,7 +2298,8 @@ function fireDevices(dt) {
     if (piece?.kind === 'time_bomb' && !busy && save.energy >= devices.time_bomb.energy)
       strike('time_bomb', blastCells(world.solid, b.point, devices.time_bomb.radius), b.point, b.point);
   }
-  for (const slot of ['weapon', 'dropper']) {
+  flares = flares.filter(f => age - f.start < devices.flare.flight + devices.flare.life);
+  for (const slot of ['weapon', 'dropper', 'flare']) {
     const piece = fittedAndWorking(save, slot), spec = piece && devices[piece.kind];
     if (!spec) { deviceClock[slot] = 0; continue; }
     deviceClock[slot] += dt;
@@ -2305,6 +2308,17 @@ function fireDevices(dt) {
     if (!spare(save.energy, spec.energy)) { waiting = true; continue; }
     if (busy) continue;
     deviceClock[slot] = 0;
+    if (piece.kind === 'flare') {
+      // Shot ahead and a little up; it stops short of the first rock in its way.
+      const f = forward(yaw, pitch), up = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
+      const dir = f.map((v, i) => v + up[i] * 0.35), n = Math.hypot(...dir), unit = dir.map(v => v / n);
+      const hit = world.trace(pos, ...unit, spec.range);
+      const reach = Math.max(1.5, (hit ? hit.t : spec.range) - 0.6);
+      const to = pos.map((v, i) => v + unit[i] * reach), from = pos.slice();
+      lastShot.flare = age;
+      write({type: 'fire-device', device: 'flare'}, () => flares.push({from, to, start: age}));
+      continue;
+    }
     if (piece.kind === 'time_bomb') {
       // Left behind the machine; it goes off after its fuse.
       const back = forward(yaw, pitch).map((v, i) => pos[i] - v * (bodyRadius(save) + 0.6));
@@ -2667,6 +2681,7 @@ function frame(time) {
         glow: save?.front ? level(save, 'glow') : 0,
         pure: pureHere,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age, since: age - b.placed})),
+        flares: flares.map(f => ({from: f.from, to: f.to, age: age - f.start})),
         flights: flights.map(f => ({id: f.id, to: f.target.map(v => v + 0.5), t: (age - f.start) / flightSeconds})),
         weapons: weaponPoses(),
         micro: microField,
