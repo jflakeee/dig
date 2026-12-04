@@ -391,7 +391,8 @@ section {
   padding: 4px 10px;
   font-size: var(--text-s);
 }
-#cargo-list button.keep {
+#cargo-list button.keep,
+#cargo-list button.split {
   display: inline-block;
   width: auto;
   margin: 4px 0 4px 6px;
@@ -680,10 +681,50 @@ aside {
   padding: 8px 20px;
   border-color: var(--accent);
 }
-#actionbar.open #quick-repair,
-#actionbar.open #quick-sell {
+#actionbar.open #recent {
   visibility: hidden;
 }
+/* Recently picked up, newest at the bottom next to the menu button; the
+   rows rise above the bar rather than widen it. */
+#recent {
+  align-self: flex-end;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: calc(100% - 100px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+#recent li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  pointer-events: auto;
+}
+#recent li > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-s);
+}
+#actionbar #recent button {
+  flex: none;
+  min-height: 40px;
+  padding: 4px 10px;
+  font-size: var(--text-s);
+}
+#recent button.keep[aria-pressed="true"] { border-color: #7fd3b0; color: #bfe9d6; }
 button:disabled {
   opacity: 0.55;
   cursor: default;
@@ -854,7 +895,8 @@ button[data-state="done"] {
   flex: 1;
   min-width: 0;
 }
-#cargo-list button.keep {
+#cargo-list button.keep,
+#cargo-list button.split {
   flex: none;
   margin: 2px 0;
 }

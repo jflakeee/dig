@@ -54,8 +54,8 @@
       </footer>
       <!-- The thumb zone: quick actions on the left, the menu on the right. -->
       <nav id="actionbar" aria-label="빠른 조작">
-        <button id="quick-repair" hidden></button>
-        <button id="quick-sell" hidden></button>
+        <!-- The latest pieces picked up, newest first: decompose or keep at a tap. -->
+        <ul id="recent" aria-label="최근 습득"></ul>
         <button id="menu" hidden aria-expanded="false" aria-controls="panel">메뉴</button>
       </nav>
       <div id="scrim" hidden></div>
@@ -80,6 +80,9 @@
         <details id="train" data-tab="work" hidden>
           <summary>화물 <span id="train-summary"></span></summary>
           <p id="train-status"></p>
+          <!-- Equipment: what is fitted (to take off) and what can be fitted. -->
+          <ul id="fitted-list" aria-label="장착 장비"></ul>
+          <ul id="stored-list" aria-label="장착할 수 있는 장비"></ul>
           <ul id="cargo-list"></ul>
           <button id="add-wagon">화물칸 연결</button>
           <button id="remove-wagon" hidden>마지막 화물칸 분리</button>
@@ -103,15 +106,6 @@
           <ul id="maintain-list"></ul>
           <button id="fire-ceramic" hidden>세라믹 가열 <small>암석 3개</small></button>
           <button id="repair" hidden>드릴 수리 <small>세라믹 1개</small></button>
-        </details>
-        <details id="decomposer" data-tab="work" hidden>
-          <summary>분해기</summary>
-          <p class="picker-label" id="decompose-source-label">원료</p>
-          <select id="decompose-source" class="picker-store" hidden aria-hidden="true" tabindex="-1"></select>
-          <div class="picker" id="decompose-source-picker" role="radiogroup" aria-labelledby="decompose-source-label"></div>
-          <output id="decompose-preview" for="decompose-source" aria-live="off"></output>
-          <button id="decompose">원료 1개 분해</button>
-          <button id="salvage" hidden>부품으로 회수</button>
         </details>
         <details id="research" data-tab="research" hidden>
           <summary>연구 <span id="research-status"></span></summary>
@@ -189,11 +183,6 @@
           <output id="gamble-preview" for="gamble-target gamble-multiple" aria-live="off"></output>
           <button id="gamble-draw">추첨</button>
           <ul id="gamble-log"></ul>
-        </details>
-        <details id="stored" data-tab="work" hidden>
-          <summary>보관 물품 <span id="stored-count"></span></summary>
-          <ul id="fitted-list"></ul>
-          <ul id="stored-list"></ul>
         </details>
         <details id="discoveries" data-tab="record" hidden>
           <summary>발견 도감</summary>

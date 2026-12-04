@@ -307,27 +307,27 @@ function decomposeOperation(value) {
   return kind === 'capsule' ? {type: 'decompose', kind, element: variant} : {type: 'decompose', kind, variant};
 }
 const yieldText = out => elementSymbols.filter(e => out[e]).map(e => e + ' ' + massText(out[e], e)).join(' · ');
+// The decomposer has no menu of its own: every cargo row and item detail
+// decomposes one piece (docs: 화물 메뉴 분해). The element codex stays.
+// One piece decomposed from a choice value ("m:iron:hematite"), with the loss
+// said but never explained, and a newly found element announced.
+function decomposeValue(value, label) {
+  if (!powered('decompose')) { message(lowPower('decompose')); return; }
+  const op = decomposeOperation(value), result = decompositionPreview(save, op);
+  if (!result) return;
+  const known = new Set(save.elementLog ?? []);
+  write(op, () => {
+    message(label.replace(/ · \d+개$/, '') + ' 분해 · 회수 ' + massText(result.kept) + ' · 손실 ' + massText(result.grams - result.kept) +
+      ' (' + lossNote(recall(save)) + ')' + (age < sortingUntil ? ' · 교환 상대: 분류 중' : ''));
+    const first = elementSymbols.find(symbol => result.out[symbol] && !known.has(symbol));
+    if (first) {
+      discoveryNoticeUntil = age + 2;
+      el('discovery-notice').textContent = '원소 도감에 기록됨 · ' + first;
+    }
+  });
+}
 function showDecomposer() {
-  const box = el('decomposer');
-  box.hidden = !save?.front;
-  if (!panel || box.hidden) return;
-  const select = el('decompose-source');
-  const options = decomposeChoices();
-  syncOptions(select, options);
-  const choice = options.find(([value]) => value === select.value);
-  const result = choice && decompositionPreview(save, decomposeOperation(choice[0]));
-  // The loss is shown but never explained: the machine keeps no record of where it goes.
-  el('decompose-preview').textContent = result ? choice[1].replace(/ · \d+개$/, '') + ' 1개 · ' + massText(result.grams) +
-    ' → 회수 ' + massText(result.kept) + ' · 손실 ' + massText(result.grams - result.kept) + ' (' + lossNote(recall(save)) + ')' +
-    (age < sortingUntil ? '\n교환 상대: 분류 중' : '') + '\n' + yieldText(result.out)
-    : '분해할 원료가 없습니다.';
-  el('decompose').disabled = !result || !powered('decompose');
-  // An everyday item can instead be taken apart into reusable parts, losing nothing.
-  const [src, kind, variant] = (choice?.[0] ?? '').split(':');
-  const got = src === 'f' ? partsOf(kind, variant) : [];
-  el('salvage').hidden = !got.length;
-  el('salvage').textContent = '부품으로 회수 · ' + got.map(id => parts[id].name).join(' + ') + ' (손실 없음)';
-  el('decompose').textContent = powered('decompose') ? '원료 1개 분해 · 에너지 ' + energyCost.decompose : lowPower('decompose');
+  if (!panel || !save?.front) return;
   const book = el('element-book');
   const log = save.elementLog ?? [];
   book.hidden = !log.length;
@@ -972,7 +972,7 @@ let confirmLong = false;
 function showQuick() {
   const box = el('quick');
   box.hidden = !save?.front || panel;
-  el('quick-repair').closest('nav').classList.toggle('open', panel);
+  el('actionbar').classList.toggle('open', panel);
   if (box.hidden) return;
   const text = '화물 ' + load(save) + ' / ' + capacity(save) + ' · 기체 ' + Math.ceil(hull) + '% · 에너지 ' + save.energy + ' · 드릴 ' + (save.drillCondition ?? 100) + '%' +
     (save.drillMax <= 0 ? ' · 수명 다함, 수리로 재조립 · 세라믹 ' + rebuildCeramic : save.drillMax < 100 ? ' / 최대 ' + save.drillMax + '%' : '');
@@ -982,15 +982,61 @@ function showQuick() {
   gauge('hull', hull / 100, Math.ceil(hull) + '%', hull < 35);
   gauge('drill', condition / 100, save.drillMax <= 0 ? '수명 다함' : condition + '%', condition < 30 || save.drillMax <= 0, save.drillMax / 100);
   gauge('energy', save.energy / energyCap, num(save.energy), save.energy < energyCost.decompose);
-  const canFire = save.rocks >= ceramicRocks(save) && powered('fire-ceramic');
-  const cost = repairCost(save), verb = save.drillMax <= 0 ? '드릴 재조립' : '드릴 수리';
-  el('quick-repair').hidden = condition >= save.drillMax && save.drillMax > 0;
-  el('quick-repair').textContent = ceramic >= cost ? verb + ' · 세라믹 ' + cost : canFire ? verb + ' · 세라믹 가열부터' : verb + ' · 재료 부족';
-  el('quick-repair').disabled = ceramic < cost && !canFire;
-  // Sell everything: every mineral not kept, at this cycle's offers.
-  const quote = sellAllQuote(save);
-  el('quick-sell').textContent = '전체 판매 · ' + credit(quote.credits);
-  el('quick-sell').hidden = !quote.count;
+  showRecent();
+}
+// Recently picked up: every kind with a storage key (minerals, items that
+// can be taken apart, specimens, parts) whose count rose moves to the front.
+// The three newest show beside the menu button with decompose and keep.
+let recentKeys = [], lastCounts = null;
+function cargoCounts(s) {
+  const counts = new Map(), label = new Map(), add = (key, name, n = 1) => {
+    counts.set(key, (counts.get(key) ?? 0) + n);
+    label.set(key, name);
+  };
+  for (const id of mineralIds) if (owned(s, id)) add('m:' + id, mineralName(id), owned(s, id));
+  for (const p of s.finds ?? []) if (findPiece(p.kind, p.variant)) add('f:' + p.kind, findById(p.kind).name);
+  for (const p of s.specimens ?? []) add('s:' + p.kind, p.kind === 'capsule' ? '원소 캡슐' : pieceName(p));
+  for (const id of partIds) if (s.parts?.[id]) add('p:' + id, parts[id].name, s.parts[id]);
+  return {counts, label};
+}
+function noteRecent() {
+  if (!save?.front) return;
+  const {counts} = cargoCounts(save);
+  if (lastCounts) for (const [key, n] of counts) if (n > (lastCounts.get(key) ?? 0)) recentKeys = [key, ...recentKeys.filter(k => k !== key)].slice(0, 8);
+  recentKeys = recentKeys.filter(k => counts.get(k));
+  lastCounts = counts;
+}
+let recentAt = null;
+function showRecent() {
+  // Only when the save changed (or energy moved, for the decompose state).
+  const stamp = save.revision + ':' + save.energy;
+  if (recentAt === stamp) return;
+  recentAt = stamp;
+  noteRecent();
+  const {counts, label} = cargoCounts(save);
+  const rows = recentKeys.slice(0, 3).map(key => ({key, text: label.get(key) + ' ' + num(counts.get(key) ?? 0)}));
+  syncRows(el('recent'), rows, () => {
+    const li = document.createElement('li');
+    const name = document.createElement('span'), split = document.createElement('button'), keep = document.createElement('button');
+    keep.className = 'keep';
+    li.append(name, split, keep);
+    split.onclick = () => {
+      if (blocked(split, message)) return;
+      const first = itemChoices(li.row.key).find(c => c.decompose);
+      if (first) decomposeValue(first.decompose, first.label);
+    };
+    keep.onclick = () => write({type: 'keep', key: li.row.key, on: !save.keep.includes(li.row.key)});
+    return li;
+  }, (li, r) => {
+    const [name, split, keep] = li.children;
+    setText(name, r.text);
+    const can = itemChoices(r.key).some(c => c.decompose);
+    split.hidden = !can;
+    if (can) setAction(split, powered('decompose') ? 'ready' : 'short', '분해', lowPower('decompose'));
+    const on = save.keep.includes(r.key);
+    setText(keep, on ? '보관 중' : '보관');
+    keep.setAttribute('aria-pressed', String(on));
+  });
 }
 // One status gauge: fill 0..1, a short value, a warning tint and an optional
 // ceiling mark (the drill's shrinking maximum).
@@ -1006,18 +1052,6 @@ function gauge(name, fill, value, warn, ceiling = 1) {
   const b = box.lastElementChild;
   if (b.textContent !== value) b.textContent = value;
 }
-el('quick-repair').onclick = () => {
-  if ((save.ceramic ?? 0) >= repairCost(save)) {
-    const before = save.drillMax;
-    write('repair', () => message(repairText(before)));
-  }
-  else write('fire-ceramic', () => message('세라믹 가열 완료 · 한 번 더 누르면 드릴을 수리합니다'));
-};
-el('quick-sell').onclick = () => {
-  const quote = sellAllQuote(save);
-  if (!quote.count) return;
-  write({type: 'sell-all', credits: quote.credits}, () => message('전체 판매 · 광물 ' + num(quote.count) + '개 · ' + credit(quote.credits) + ' · 보관 중인 종류는 제외', {hold: true}));
-};
 function showTrain() {
   const box = el('train');
   box.hidden = !save?.front;
@@ -1069,10 +1103,18 @@ function showTrain() {
     name.className = 'row-open';
     const keep = document.createElement('button');
     keep.className = 'keep';
+    // Decompose one of the kind: its first sub-kind that can be taken apart.
+    const split = document.createElement('button');
+    split.className = 'split';
     const detail = document.createElement('ul');
     detail.className = 'item-detail';
     const li = document.createElement('li');
-    li.append(name, keep, detail);
+    li.append(name, keep, split, detail);
+    split.onclick = () => {
+      if (blocked(split, message)) return;
+      const first = itemChoices(li.row.keep).find(c => c.decompose);
+      if (first) decomposeValue(first.decompose, first.label);
+    };
     name.onclick = () => {
       const key = li.row.keep;
       openItems.has(key) ? openItems.delete(key) : openItems.add(key);
@@ -1087,6 +1129,10 @@ function showTrain() {
     const on = save.keep.includes(r.keep);
     setText(keep, on ? '보관 중' : '보관');
     keep.setAttribute('aria-pressed', String(on));
+    const split = li.querySelector('button.split');
+    const can = itemChoices(r.keep).some(c => c.decompose);
+    split.hidden = !can;
+    if (can) setAction(split, powered('decompose') ? 'ready' : 'short', '분해', lowPower('decompose'));
     const open = openItems.has(r.keep), detail = li.lastChild;
     li.firstChild.setAttribute('aria-expanded', String(open));
     detail.hidden = !open;
@@ -1114,8 +1160,13 @@ function itemChoices(keepKey) {
 }
 function showItemDetail(list, keepKey) {
   syncRows(list, itemChoices(keepKey), () => {
-    const sell = document.createElement('button'), split = document.createElement('button');
-    const li = costRow(sell, split);
+    const sell = document.createElement('button'), split = document.createElement('button'), salvage = document.createElement('button');
+    const li = costRow(sell, split, salvage);
+    // An everyday item can instead be taken apart into reusable parts, losing nothing.
+    salvage.onclick = () => {
+      const [, find, variant] = (li.row.decompose ?? '').split(':');
+      write({type: 'salvage', find, variant}, () => message('부품 회수 · ' + partsOf(find, variant).map(id => parts[id].name).join(' · ')));
+    };
     sell.onclick = () => {
       if (blocked(sell, message)) return;
       const r = li.row, price = r.sell && sellPrice(save, tradeOperation(r.sell));
@@ -1123,9 +1174,7 @@ function showItemDetail(list, keepKey) {
     };
     split.onclick = () => {
       if (blocked(split, message)) return;
-      const r = li.row, op = r.decompose && decomposeOperation(r.decompose);
-      const result = op && decompositionPreview(save, op);
-      if (result) write(op, () => message(r.label.replace(/ · \d+개$/, '') + ' 분해 · 회수 ' + massText(result.kept) + ' · 손실 ' + massText(result.grams - result.kept)));
+      if (li.row.decompose) decomposeValue(li.row.decompose, li.row.label);
     };
     return li;
   }, (li, r) => {
@@ -1135,11 +1184,15 @@ function showItemDetail(list, keepKey) {
       ...(r.price ? [{label: '판매 ' + credit(r.price)}] : []),
       ...(result ? [{label: '분해 → ' + yieldText(result.out)}] : []),
     ]);
-    const [sell, split] = [li.children[2], li.children[3]];
+    const [sell, split, salvage] = [li.children[2], li.children[3], li.children[4]];
     sell.hidden = !r.sell;
     setAction(sell, 'ready', '1개 판매');
     split.hidden = !result;
     setAction(split, powered('decompose') ? 'ready' : 'short', '1개 분해', lowPower('decompose'));
+    const [src, kind, variant] = (r.decompose ?? '').split(':');
+    const got = src === 'f' ? partsOf(kind, variant) : [];
+    salvage.hidden = !got.length;
+    if (got.length) setText(salvage, '부품으로 회수 · ' + got.map(id => parts[id].name).join(' + '));
   });
 }
 // Crafting: equipment from collected minerals, craftable recipes first.
@@ -1279,32 +1332,30 @@ function showSelf() {
   syncLines(el('self-list'), lines);
 }
 // Finds kept whole: equipment with durability, unknown materials and items.
+// Equipment lives in the cargo section (the stored-items menu is gone):
+// fitted pieces with "해제", then pieces that can be fitted with "장착".
+// Other finds are cargo rows like any other.
 function showStored() {
-  const box = el('stored');
-  const pieces = save?.finds ?? [];
-  const fitted = Object.entries(save?.equipment ?? {});
-  box.hidden = !save?.front || (!pieces.length && !fitted.length);
-  if (!panel || box.hidden) return;
-  el('stored-count').textContent = pieces.length + '개' + (fitted.length ? ' · 장착 ' + fitted.length : '');
+  if (!panel || !save?.front) return;
+  const pieces = (save.finds ?? []).filter(p => slotOf(p.kind));
+  const fitted = Object.entries(save.equipment ?? {});
   // Fitted pieces first, each with its effect and a button to take it off.
-  const fittedRows = fitted.map(([slot, p]) => [slot, slots[p.kind].label + ' · ' + findLabel(p) + ' · 내구도 ' + p.durability + '% · ' +
+  const fittedRows = fitted.map(([slot, p]) => [slot, '장착 · ' + slots[p.kind].label + ' · ' + findLabel(p) + ' · 내구도 ' + p.durability + '% · ' +
     (p.durability > 0 ? slots[p.kind].effect : '고장으로 작동 안 함')]);
   syncRows(el('fitted-list'), fittedRows.map(([key, text]) => ({key, text})), () => {
     const off = Object.assign(document.createElement('button'), {textContent: '해제'});
     const li = actionRow(off);
-    off.onclick = () => write({type: 'unequip', slot: li.row.key}, () => message(li.row.text.split(' · ')[1] + ' 해제'));
+    off.onclick = () => write({type: 'unequip', slot: li.row.key}, () => message(li.row.text.split(' · ')[2] + ' 해제'));
     return li;
   }, (li, r) => setText(li.firstChild, r.text));
-  const rows = pieces.map(p => [p.id, findLabel(p) + (p.durability !== undefined ? ' · 내구도 ' + p.durability + '%' : '') +
-    (p.kind === 'desk_clock' ? ' · 멈춘 시각 ' + clockText(p.stoppedAt) : '') +
-    (findById(p.kind).category === 'unknown' ? (save.research.includes(p.kind) ? ' · 분석 완료' : ' · 미분석') : ''), slotOf(p.kind)]);
+  const rows = pieces.map(p => [p.id, '장비 · ' + findLabel(p) + (p.durability !== undefined ? ' · 내구도 ' + p.durability + '%' : ''), slotOf(p.kind)]);
   syncRows(el('stored-list'), rows.map(([key, text, slot]) => ({key, text, slot})), row => {
     if (!row.slot) return actionRow();
     const on = document.createElement('button');
     const li = actionRow(on);
     on.onclick = () => write({type: 'equip', id: li.row.key}, () => {
       const kind = Object.values(save.equipment).find(p => p.id === li.row.key)?.kind;
-      message(li.row.text.split(' · ')[0] + ' 장착 시작 · ' + (mountSeconds[kind] ?? 0) + '초 뒤 작동');
+      message(li.row.text.split(' · ')[1] + ' 장착 시작 · ' + (mountSeconds[kind] ?? 0) + '초 뒤 작동');
     });
     return li;
   }, (li, r) => {
@@ -1756,7 +1807,6 @@ el('stabilize').onclick = () => {
   h.spent = true;
   recoverCargo(2, '밀봉 회수 · 미확인 결정');
 };
-el('decompose-source').onchange = () => hud(true);
 el('add-wagon').onclick = () => {
   // Past 16 m the first press only warns; the second confirms.
   if (trainLength(save) + 3 > safeLength && !confirmLong) { confirmLong = true; hud(true); return; }
@@ -1832,29 +1882,11 @@ el('capture').onclick = () => {
   write({type: 'capture', id: pending.id}, () =>
     message((findById(pending.kind) ? findLabel(pending) : specimenLabel(pending.kind, pending.variant, pending.element, pending.form)) + ' 회수'));
 };
-el('salvage').onclick = () => {
-  const [, find, variant] = (el('decompose-source').value ?? '').split(':');
-  write({type: 'salvage', find, variant}, () => message('부품 회수 · ' + partsOf(find, variant).map(id => parts[id].name).join(' · ')));
-};
 el('refire-shards').onclick = () => write('refire-shards', () => message('세라믹 파편 재소성 · 세라믹 1개'));
 el('patch-hull').onclick = () => write({type: 'patch-hull'}, () => {
   hull = Math.min(100, hull + plateHull);
   message('경량 판재로 기체 보강 · 기체 ' + Math.ceil(hull) + '%');
 });
-el('decompose').onclick = () => {
-  const choice = decomposeChoices().find(([value]) => value === el('decompose-source').value);
-  const result = choice && decompositionPreview(save, decomposeOperation(choice[0]));
-  if (!result) return;
-  const known = new Set(save.elementLog ?? []);
-  write(decomposeOperation(choice[0]), () => {
-    message(choice[1].replace(/ · \d+개$/, '') + ' 분해 · 회수 ' + massText(result.kept) + ' · 손실 ' + massText(result.grams - result.kept));
-    const first = elementSymbols.find(symbol => result.out[symbol] && !known.has(symbol));
-    if (first) {
-      discoveryNoticeUntil = age + 2;
-      el('discovery-notice').textContent = '원소 도감에 기록됨 · ' + first;
-    }
-  });
-};
 el('fire-ceramic').onclick = () => write('fire-ceramic', () => message('암석 가열 완료 · 세라믹 1개'));
 el('repair').onclick = () => { const before = save.drillMax; write('repair', () => {
   laserJob = null;
