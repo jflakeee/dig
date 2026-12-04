@@ -8,7 +8,7 @@ import { blockDiscovery, capsuleElement, specimenById, specimenUnits, specimenPi
 import { findById, findPiece } from './finds.js';
 import { decompose, decompositionFee } from './composition.js';
 import { marketCycle, sellQuote, marketStock, auctionEstimate, auctionOutcome, auctionSeconds, lotById, lotsFor, minimumBid, cycleSeconds as cycleSecondsOf, volumeFactor } from './trade.js';
-import { slotOf, mountSeconds, working } from './equipment.js';
+import { slotOf, mountSeconds, working, fitted, freeMount, fitMounts } from './equipment.js';
 import { devices } from './devices.js';
 import { freshLayout, validLayout } from './layout.js';
 import { studies, fragments } from './research.js';
@@ -34,7 +34,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 33;
+export const saveVersion = 34;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -106,6 +106,20 @@ export const migrations = {
   31: s => ({...s, pureLog: []}),
   // The lamp brightness upgrade.
   32: s => ({...s, upgrades: {...s.upgrades, glow: 0}}),
+  // Remote devices move from one slot per kind to the sphere's mounts
+  // (docs/dig-sphere-mounts.md): weapon and flare from the front, the
+  // dropper on the back mount.
+  33: s => {
+    const {equipment = {}, ...rest} = s, out = fitMounts({...rest, mounts: [], finds: [...s.finds]});
+    for (const slot of ['weapon', 'flare', 'dropper']) {
+      const p = equipment[slot];
+      if (!p) continue;
+      const at = freeMount(out.mounts, p.kind);
+      if (at >= 0) out.mounts[at] = p;
+      else { const {readyAt, ...kept} = p; out.finds.push(kept); }
+    }
+    return out;
+  },
 
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
@@ -501,7 +515,7 @@ const fresh = () => ({
   clockLog: [],
   decomposeCount: 0,
   ...tradeStart(),
-  equipment: {},
+  mounts: [],
   research: [],
   researchJob: null,
   memoryLog: [],
@@ -565,8 +579,7 @@ function validMinerals(s) {
       Number.isSafeInteger(a.estimate) && a.estimate > 0 && Number.isFinite(a.endsAt)) &&
     Array.isArray(s.tradeLog) && s.tradeLog.length <= 20 && s.tradeLog.every(t => typeof t === 'string') &&
     Number.isSafeInteger(s.purchaseCount) && s.purchaseCount >= 0 &&
-    s.equipment && typeof s.equipment === 'object' && !Array.isArray(s.equipment) &&
-    Object.entries(s.equipment).every(([slot, p]) => validFind(p) && slotOf(p.kind) === slot) &&
+    Array.isArray(s.mounts) && s.mounts.length <= 64 && s.mounts.every(p => p === null || (validFind(p) && slotOf(p.kind))) &&
     Array.isArray(s.research) && s.research.every(k => studies[k]) && new Set(s.research).size === s.research.length &&
     (s.researchJob === null || (studies[s.researchJob?.kind] && !s.research.includes(s.researchJob.kind) &&
       Number.isFinite(s.researchJob.endsAt))) &&
@@ -595,8 +608,8 @@ function validMinerals(s) {
     Array.isArray(s.captures) && s.captures.every((c, i) => (validPiece(c) || validFind(c)) && captureRule(c) &&
       Number.isFinite(c.seconds) && c.seconds > 0 && (c.expiresAt === null || (i === 0 && Number.isFinite(c.expiresAt)))) &&
     new Set([...s.specimens, ...s.finds, ...s.captures, ...(s.auctions ?? []).map(a => a.piece),
-      ...Object.values(s.equipment ?? {})].map(p => p.id)).size ===
-      s.specimens.length + s.finds.length + s.captures.length + (s.auctions?.length ?? 0) + Object.keys(s.equipment ?? {}).length &&
+      ...fitted(s).map(f => f.piece)].map(p => p.id)).size ===
+      s.specimens.length + s.finds.length + s.captures.length + (s.auctions?.length ?? 0) + fitted(s).length &&
     Array.isArray(s.specimenLog) && s.specimenLog.every(kind => kind === 'capsule' || specimenById(kind)) &&
     new Set(s.specimenLog).size === s.specimenLog.length &&
     Number.isSafeInteger(s.capsuleMisses) && s.capsuleMisses >= 0;
@@ -785,7 +798,7 @@ export function restoreShare(s) {
 // makes the rest load again. The world in play is tried first (it is the
 // largest and is rebuilt on the spot), then every other part. Returns
 // {key, repaired} or null when no single part explains it.
-export const partNames = {session: '현재 세계(위치·지형)', upgrades: '강화', equipment: '장착 장비', finds: '보관 물품',
+export const partNames = {session: '현재 세계(위치·지형)', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
   specimens: '시료', captures: '포집 대기', auctions: '경매', bids: '입찰', sold: '이번 주기 판매 기록', pureLog: '단일 물질 도감',
   automation: '자동화', topics: '연구 주제', parts: '부품', keep: '보관 표시', elements: '원소', minerals: '광물',
   variants: '광물 세부종', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
@@ -822,7 +835,7 @@ export async function commit(revision, operation, session) {
     if (cells !== undefined && cells !== false && (!Array.isArray(cells) || !cells.length || cells.length > maxCut))
       throw Error('채굴 기록이 바뀌었습니다.');
     const ops = !cells ? [operation] : operation.type === 'strike'
-      ? [{type: 'fire-device', device: operation.device}, ...cells.map(cell => ({type: 'strike', cell}))]
+      ? [{type: 'fire-device', device: operation.device, mount: operation.mount}, ...cells.map(cell => ({type: 'strike', cell}))]
       // A stroke wears the drill once, however many cells it takes.
       : cells.map((cell, i) => i ? {type: operation.type, cell, rest: true} : {type: operation.type, cell});
     let changed = false;
@@ -831,6 +844,8 @@ export async function commit(revision, operation, session) {
       changed = step(s, op, session) || changed;
     }
     if (!changed) return s;
+    // The body may have grown: the mounts follow it.
+    fitMounts(s);
     if (session) s.session = session;
     s.revision++;
     localStorage.setItem(saveKey, JSON.stringify(s));
@@ -934,7 +949,10 @@ function step(s, operation, session) {
       case 'fire-device': {
         // The fitted, mounted device spends its energy and one point of durability.
         const spec = devices[operation?.device];
-        const piece = spec && working(s, spec.slot);
+        // The mount that fired, or (older tabs) the first working one of the kind.
+        const at = Number.isInteger(operation.mount) ? operation.mount
+          : fitted(s).find(f => f.piece.kind === operation?.device && working(s, f.at))?.at;
+        const piece = spec && working(s, at);
         if (!s.front || !piece || piece.kind !== operation.device) throw Error('원격 장치가 준비되지 않았습니다.');
         if (s.energy < spec.energy) throw Error('에너지 부족 · 필요 ' + spec.energy + ' (보유 ' + s.energy + ')');
         s.energy -= spec.energy;
@@ -995,23 +1013,27 @@ function step(s, operation, session) {
         s.drillCondition = Math.floor((s.drillCondition ?? 100)*0.4);
         break;
       case 'equip': {
-        // Fitting a piece returns whatever held the slot to storage.
-        const at = s.finds.findIndex(p => p.id === operation?.id);
-        const slot = at >= 0 && slotOf(s.finds[at].kind);
-        if (!s.front || !slot) throw Error('장착할 장비가 없습니다.');
-        const [piece] = s.finds.splice(at, 1);
-        if (s.equipment[slot]) {
-          delete s.equipment[slot].readyAt;
-          s.finds.push(s.equipment[slot]);
+        // A piece goes on the chosen mount, or the free one nearest the front
+        // (a dropper: the back); whatever held a chosen mount returns to storage.
+        const index = s.finds.findIndex(p => p.id === operation?.id);
+        const kind = index >= 0 && s.finds[index].kind;
+        if (!s.front || !slotOf(kind)) throw Error('장착할 장비가 없습니다.');
+        fitMounts(s);
+        const at = operation.mount === undefined ? freeMount(s.mounts, kind) : operation.mount;
+        if (!Number.isInteger(at) || at < 0 || at >= s.mounts.length) throw Error('빈 장착 공간이 없습니다.');
+        const [piece] = s.finds.splice(index, 1);
+        if (s.mounts[at]) {
+          delete s.mounts[at].readyAt;
+          s.finds.push(s.mounts[at]);
         }
         // It works once mounted, a few seconds of game time later.
-        s.equipment[slot] = {...piece, readyAt: s.marketTime + (mountSeconds[piece.kind] ?? 0)};
+        s.mounts[at] = {...piece, readyAt: s.marketTime + (mountSeconds[piece.kind] ?? 0)};
         break;
       }
       case 'unequip': {
-        const piece = s.equipment[operation?.slot];
+        const at = operation?.mount, piece = s.mounts?.[at];
         if (!piece) throw Error('장착된 장비가 없습니다.');
-        delete s.equipment[operation.slot];
+        s.mounts[at] = null;
         delete piece.readyAt;
         s.finds.push(piece);
         break;
@@ -1254,7 +1276,7 @@ function step(s, operation, session) {
       }
       case 'maintain': {
         // Equipment maintenance, unlocked by studying part structure.
-        const piece = s.finds.find(p => p.id === operation?.id) ?? Object.values(s.equipment).find(p => p.id === operation?.id);
+        const piece = s.finds.find(p => p.id === operation?.id) ?? fitted(s).find(f => f.piece.id === operation?.id)?.piece;
         const max = piece?.maxDurability ?? 100;
         if (s.front && piece && max <= 0) throw Error('장비 수명이 다했습니다 · 새로 제작해 주세요.');
         if (!s.front || !studied(s, 'part_structure') || piece?.durability === undefined || piece.durability >= max)

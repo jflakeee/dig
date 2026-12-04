@@ -35,9 +35,10 @@ test('crafting spends minerals and stores the piece at full durability', async t
   assert.equal(s.actions.equip, 1);
   await assert.rejects(commit(s.revision, {type: 'craft-equipment', kind: 'time_bomb'}), /재료가 부족/);
   await assert.rejects(commit(s.revision, {type: 'craft-equipment', kind: 'desk_clock'}), /제작할 수 없는/);
-  // The crafted piece fits its slot.
+  // The crafted piece fits a mount: a dropper the back one.
   const fitted = await commit(s.revision, {type: 'equip', id: 'craft-0'});
-  assert.equal(fitted.equipment.dropper.durability, 100);
+  assert.equal(fitted.mounts.length, 6);
+  assert.equal(fitted.mounts[5].durability, 100);
 });
 
 test('the hull mends from rock first, then iron, and stops at 100', async t => {

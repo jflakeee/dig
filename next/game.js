@@ -9,7 +9,8 @@ import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodySca
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
-import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, drillInterval, sensorRange, anchorMass } from './equipment.js';
+import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, fitted, drillInterval, sensorRange, anchorMass } from './equipment.js';
+import { mountCount } from './mounts.js';
 import { flightSeconds } from './turret.js';
 import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain } from './research.js';
 import { automations, automationIds, isOn, nextThreshold } from './automation.js';
@@ -632,7 +633,7 @@ function showMaintain() {
   showParts();
   const on = studied(save, 'part_structure');
   el('maintain-title').hidden = !on;
-  const pieces = on ? [...Object.values(save.equipment), ...save.finds].filter(p => p.durability !== undefined && p.durability < (p.maxDurability ?? 100)) : [];
+  const pieces = on ? [...fitted(save).map(f => f.piece), ...save.finds].filter(p => p.durability !== undefined && p.durability < (p.maxDurability ?? 100)) : [];
   // Each maintenance also wears the maximum by up to 3%.
   const rows = pieces.map(p => [p.id, pieceName(p) + ' · 내구도 ' + p.durability + '% / 최대 ' + (p.maxDurability ?? 100) + '% → 최대 ' + maxWear + '% 감소 후 +' + maintainGain + '%']);
   const ok = affords(save, maintainCost) && powered('maintain');
@@ -747,7 +748,7 @@ function automate() {
     if (!el('read-film').hidden) { el('read-film').click(); return true; }
   }
   if (isOn(save, 'equip')) {
-    const p = save.finds.find(q => slotOf(q.kind) && q.durability > 0 && !save.equipment[slotOf(q.kind)]);
+    const p = freeMounts() > 0 && save.finds.find(q => slotOf(q.kind) && q.durability > 0);
     if (p) { write({type: 'equip', id: p.id}, () => message('자동 장착 · ' + pieceName(p))); return true; }
   }
   if (isOn(save, 'upgrade')) {
@@ -804,7 +805,7 @@ function showPortal() {
 // with a bar. Game time, so it waits while the menu pauses the game.
 function showMounting() {
   const out = el('mounting');
-  const busy = save?.front ? Object.entries(save.equipment ?? {}).map(([slot, p]) => [slot, p, mounting(save, slot)]).filter(([, , left]) => left > 0) : [];
+  const busy = save?.front ? fitted(save).map(({at, piece}) => [at, piece, mounting(save, at)]).filter(([, , left]) => left > 0) : [];
   out.hidden = !busy.length && !deviceWaiting;
   if (!busy.length) {
     if (!deviceWaiting) return;
@@ -813,9 +814,9 @@ function showMounting() {
     out.style.setProperty('--done', Math.min(1, save.energy / Math.max(1, energyReserve)).toFixed(3));
     return;
   }
-  const [slot, p, left] = busy.sort((a, b) => b[2] - a[2])[0];
+  const [, p, left] = busy.sort((a, b) => b[2] - a[2])[0];
   const total = mountSeconds[p.kind] || left;
-  const text = '장착 중 · ' + (slots[p.kind]?.label ?? slot) + ' ' + Math.ceil(left) + '초' + (busy.length > 1 ? ' 외 ' + (busy.length - 1) : '');
+  const text = '장착 중 · ' + (slots[p.kind]?.label ?? '') + ' ' + Math.ceil(left) + '초' + (busy.length > 1 ? ' 외 ' + (busy.length - 1) : '');
   if (out.textContent !== text) out.textContent = text;
   out.style.setProperty('--done', (1 - left / total).toFixed(3));
 }
@@ -1367,17 +1368,21 @@ function showSelf() {
 // Equipment lives in the cargo section (the stored-items menu is gone):
 // fitted pieces with "해제", then pieces that can be fitted with "장착".
 // Other finds are cargo rows like any other.
+// Empty mounts on the sphere, counting the ones a grown body has added.
+const freeMounts = () => (save?.mounts ?? []).filter(p => !p).length + Math.max(0, mountCount(bodyScale(save)) - (save?.mounts?.length ?? 0));
 function showStored() {
   if (!panel || !save?.front) return;
   const pieces = (save.finds ?? []).filter(p => slotOf(p.kind));
-  const fitted = Object.entries(save.equipment ?? {});
-  // Fitted pieces first, each with its effect and a button to take it off.
-  const fittedRows = fitted.map(([slot, p]) => [slot, '장착 · ' + slots[p.kind].label + ' · ' + findLabel(p) + ' · 내구도 ' + p.durability + '% · ' +
+  // How many of the sphere's mounts are taken; more come as the body grows.
+  const total = Math.max(save.mounts?.length ?? 0, mountCount(bodyScale(save)));
+  setText(el('mount-room'), '장착 공간 ' + (total - freeMounts()) + ' / ' + total + ' · 기체가 커지면 늘어남');
+  // Fitted pieces first, each with its mount, effect and a button to take it off.
+  const fittedRows = fitted(save).map(({at, piece: p}) => [String(at), '칸 ' + (at + 1) + ' · ' + slots[p.kind].label + ' · ' + findLabel(p) + ' · 내구도 ' + p.durability + '% · ' +
     (p.durability > 0 ? slots[p.kind].effect : '고장으로 작동 안 함')]);
   syncRows(el('fitted-list'), fittedRows.map(([key, text]) => ({key, text})), () => {
     const off = Object.assign(document.createElement('button'), {textContent: '해제'});
     const li = actionRow(off);
-    off.onclick = () => write({type: 'unequip', slot: li.row.key}, () => message(li.row.text.split(' · ')[2] + ' 해제'));
+    off.onclick = () => write({type: 'unequip', mount: Number(li.row.key)}, () => message(li.row.text.split(' · ')[2] + ' 해제'));
     return li;
   }, (li, r) => setText(li.firstChild, r.text));
   const rows = pieces.map(p => [p.id, '장비 · ' + findLabel(p) + (p.durability !== undefined ? ' · 내구도 ' + p.durability + '%' : ''), slotOf(p.kind)]);
@@ -1386,13 +1391,17 @@ function showStored() {
     const on = document.createElement('button');
     const li = actionRow(on);
     on.onclick = () => write({type: 'equip', id: li.row.key}, () => {
-      const kind = Object.values(save.equipment).find(p => p.id === li.row.key)?.kind;
+      const kind = fitted(save).find(f => f.piece.id === li.row.key)?.piece.kind;
       message(li.row.text.split(' · ')[1] + ' 장착 시작 · ' + (mountSeconds[kind] ?? 0) + '초 뒤 작동');
     });
     return li;
   }, (li, r) => {
     setText(li.firstChild, r.text);
-    if (r.slot) setText(li.lastChild, save.equipment[r.slot] ? '교체 장착' : '장착');
+    if (r.slot) {
+      const room = freeMounts();
+      setText(li.lastChild, room ? '장착' : '빈 칸 없음');
+      li.lastChild.disabled = !room;
+    }
   });
 }
 function recoverCargo(item, label) {
@@ -1948,7 +1957,7 @@ const behindMenu = () => [el('scene'), document.querySelector('header'), el('qui
 // What happened while the menu was open, said once when it closes.
 let openedWith = null;
 // Fitting a piece moves it from storage to a slot; it is still a find.
-const tally = () => ({rocks: save.rocks, load: load(save), credits: save.credits, finds: save.finds.length + save.specimens.length + Object.keys(save.equipment ?? {}).length});
+const tally = () => ({rocks: save.rocks, load: load(save), credits: save.credits, finds: save.finds.length + save.specimens.length + fitted(save).length});
 function closingSummary() {
   if (!openedWith || !save?.front) return '';
   const now = tally(), parts = [];
@@ -2371,7 +2380,8 @@ function heatStone(hit, direction, elapsed, operation) {
 // Remote devices fire on their own (docs/dig-survivor-loop.md §2): a weapon
 // at the best block in range every period, a bomb dropped behind that goes
 // off after its fuse. Shots are drawn for a moment; blasts shake the view.
-const deviceClock = {weapon: 0, dropper: 0, flare: 0};
+// Per mount number: each fitted device keeps its own period.
+const deviceClock = {};
 // Weapons outline their target for a moment before they fire.
 const aimSeconds = 0.5;
 const aims = [];
@@ -2382,7 +2392,7 @@ let strikes = [];
 // the turret's recoil and flash (next/turret.js).
 const flights = [];
 let flightCount = 0;
-const lastShot = {weapon: -Infinity, dropper: -Infinity, flare: -Infinity};
+const lastShot = {};
 // Flares hanging in the air: where they were shot from, where they stop, when.
 let flares = [];
 // The blocks a cut will take, one entry per block (a large block once):
@@ -2409,14 +2419,17 @@ function fireDevices(dt) {
   strikes = strikes.filter(s => s.until > age);
   for (const b of bombs.filter(b => age >= b.at)) {
     bombs.splice(bombs.indexOf(b), 1);
-    const piece = fittedAndWorking(save, 'dropper');
+    const piece = fittedAndWorking(save, b.mount);
     if (piece?.kind === 'time_bomb' && !busy && save.energy >= devices.time_bomb.energy)
-      strike('time_bomb', blastCells(world.solid, b.point, devices.time_bomb.radius), b.point, b.point);
+      strike('time_bomb', blastCells(world.solid, b.point, devices.time_bomb.radius), b.point, b.point, b.mount);
   }
   flares = flares.filter(f => age - f.start < devices.flare.flight + devices.flare.life);
-  for (const slot of ['weapon', 'dropper', 'flare']) {
+  for (let slot = 0; slot < (save.mounts?.length ?? 0); slot++) {
     const piece = fittedAndWorking(save, slot), spec = piece && devices[piece.kind];
-    if (!spec) { deviceClock[slot] = 0; continue; }
+    if (!spec) { delete deviceClock[slot]; continue; }
+    // Staggered start: two devices never fire in the same frame, where the
+    // second shot's save would be dropped while the first one writes.
+    deviceClock[slot] ??= -0.35 * (slot % 5);
     deviceClock[slot] += dt;
     if (deviceClock[slot] < spec.period) continue;
     // A device waits while the buffer is at the reserve; it fires again once it recovers.
@@ -2430,42 +2443,46 @@ function fireDevices(dt) {
       const hit = world.trace(pos, ...unit, spec.range);
       const reach = Math.max(1.5, (hit ? hit.t : spec.range) - 0.6);
       const to = pos.map((v, i) => v + unit[i] * reach), from = pos.slice();
-      lastShot.flare = age;
-      write({type: 'fire-device', device: 'flare'}, () => flares.push({from, to, start: age}));
+      lastShot[slot] = age;
+      write({type: 'fire-device', device: 'flare', mount: slot}, () => flares.push({from, to, start: age}));
       continue;
     }
     if (piece.kind === 'time_bomb') {
       // Left behind the machine; it goes off after its fuse.
       const back = forward(yaw, pitch).map((v, i) => pos[i] - v * (bodyRadius(save) + 0.6));
-      bombs.push({point: back, at: age + spec.fuse, placed: age});
-      lastShot.dropper = age;
+      bombs.push({point: back, at: age + spec.fuse, placed: age, mount: slot});
+      lastShot[slot] = age;
       continue;
     }
     const near = bodyRadius(save) + 1.2;
     const isMineral = (x, y, z) => { const m = world.mineralAt(x, y, z); return !!m && (m.base !== 'rock' || !!m.companion); };
-    const target = pickTarget(exposedCells(world, pos, Math.ceil(spec.range)), pos, spec.range, near, isMineral);
+    // Several weapons each take a block no other is already aiming at.
+    const taken = new Set(aims.map(a => a.target.join()));
+    const cells = exposedCells(world, pos, Math.ceil(spec.range)), open = [];
+    for (let i = 0; i < cells.length; i += 3) if (!taken.has(cells[i] + ',' + cells[i + 1] + ',' + cells[i + 2])) open.push(cells[i], cells[i + 1], cells[i + 2]);
+    const target = pickTarget(open, pos, spec.range, near, isMineral);
     if (!target) continue;
     // A weapon locks on first: the target is outlined for a moment, then hit.
     const whole = bigBlock(world.solid, world.seed, target, blockOptions());
-    aims.push({kind: piece.kind, target, corner: whole ? whole.cells[0] : target, size: whole?.k ?? 1, start: age, at: age + aimSeconds});
+    aims.push({kind: piece.kind, mount: slot, target, corner: whole ? whole.cells[0] : target, size: whole?.k ?? 1, start: age, at: age + aimSeconds});
   }
   for (const aim of aims.filter(a => age >= a.at && !busy)) {
     aims.splice(aims.indexOf(aim), 1);
-    const piece = fittedAndWorking(save, 'weapon'), spec = piece && devices[piece.kind];
+    const piece = fittedAndWorking(save, aim.mount), spec = piece && devices[piece.kind];
     if (piece?.kind !== aim.kind || !world.solid(...aim.target) || save.energy < spec.energy) continue;
-    lastShot.weapon = age;
+    lastShot[aim.mount] = age;
     if (aim.kind === 'mining_laser') {
-      strike(aim.kind, laserCells(world.solid, pos, aim.target, spec.pierce, spec.range), pos.slice(), aim.target.map(v => v + 0.5));
+      strike(aim.kind, laserCells(world.solid, pos, aim.target, spec.pierce, spec.range), pos.slice(), aim.target.map(v => v + 0.5), aim.mount);
       continue;
     }
     // A missile leaves the pod now and breaks the rock when it gets there.
-    flights.push({id: ++flightCount, target: aim.target, from: pos.slice(), start: age, at: age + flightSeconds});
+    flights.push({id: ++flightCount, target: aim.target, from: pos.slice(), start: age, at: age + flightSeconds, mount: aim.mount});
   }
   for (const f of flights.filter(f => age >= f.at && !busy)) {
     flights.splice(flights.indexOf(f), 1);
     const spec = devices.micro_missile;
     if (save.energy < spec.energy) continue;
-    strike('micro_missile', blastCells(world.solid, f.target.map(v => v + 0.5), spec.radius), f.from, f.target.map(v => v + 0.5));
+    strike('micro_missile', blastCells(world.solid, f.target.map(v => v + 0.5), spec.radius), f.from, f.target.map(v => v + 0.5), f.mount);
   }
   deviceWaiting = waiting;
 }
@@ -2498,22 +2515,22 @@ function flushCrumble() {
 // weapon, the point it is turning to.
 function weaponPoses() {
   if (!save?.front) return [];
-  return Object.entries(save.equipment ?? {}).filter(([, p]) => devices[p.kind]).map(([slot, p]) => {
+  return fitted(save).filter(({piece}) => devices[piece.kind]).map(({at: slot, piece: p}) => {
     const left = mounting(save, slot), whole = mountSeconds[p.kind] || 1;
-    const aim = aims.find(a => a.kind === p.kind);
+    const aim = aims.find(a => a.mount === slot);
     return {slot, kind: p.kind, mount: p.durability > 0 ? 1 - Math.min(1, left / whole) : 0, broken: p.durability <= 0,
-      since: age - lastShot[slot], target: aim ? aim.corner.map(v => v + aim.size / 2) : null,
+      since: age - (lastShot[slot] ?? -Infinity), target: aim ? aim.corner.map(v => v + aim.size / 2) : null,
       aim: aim ? Math.min(1, (age - aim.start) / aimSeconds) : 0};
   });
 }
-function strike(kind, cells, from, to) {
+function strike(kind, cells, from, to, mount) {
   // One strike saves at most 64 cells; a larger block waits for the drills.
   const cut = expandCut(world.solid, world.seed, cells, blockOptions(), 64).filter(cell => world.dig(...cell));
   if (!cut.length) return;
   crumbleAround(cut);
   strikes.push({kind, from, to, start: age, until: age + (kind === 'mining_laser' ? 0.25 : 0.45)});
   if (kind !== 'mining_laser' && !reducedMotion) trauma = Math.min(1, trauma + 0.3);
-  write({type: 'strike', device: kind, cells: cut.slice(0, 64)});
+  write({type: 'strike', device: kind, mount, cells: cut.slice(0, 64)});
 }
 // Entering a pure vein (docs/dig-pure-chunks.md §3): a notice once per chunk
 // and a story clue; the dust takes its colour while inside.
