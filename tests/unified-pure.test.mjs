@@ -224,3 +224,16 @@ test('the clue track: lines at 3 and 10 kinds, a closing line from 10 on', async
   assert.ok(d.emit('pure_count', 10));
   assert.equal(d.next(5000, true), preferredLine['pure_count:10']);
 });
+
+test('floating goods are taken from outside the hull, store goods at any speed', async () => {
+  const { makeChunk } = await import('../next/chunk-terrain.js');
+  const world = createWorld(true, () => 0, undefined, undefined, undefined, undefined, 1);
+  const snap = world.snapshot();
+  const store = {...makeChunk(1, 0, 0, 'warehouse', 9, {type: 'stock', kind: 'spoon', count: 3}), air: []};
+  store.items.forEach((item, i) => { item.point = [40 + i * 10, 0.5, 0.5]; item.speed = [0, 0, 5]; });
+  const again = createWorld(true, () => 0, undefined, undefined, {...snap, chunks: [...snap.chunks, store]}, undefined, 1);
+  // 2 m from the centre: out of the old 1.3 m, inside a 2.5 m collector.
+  assert.equal(again.takeNearby([38, 0.5, 0.5], [0, 0, 0]), null);
+  const got = again.takeNearby([38, 0.5, 0.5], [0, 0, 0], 2.5);
+  assert.deepEqual(got, {stored: true, chunk: [1, 0, 0], epoch: 0, id: 0});
+});

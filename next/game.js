@@ -2630,7 +2630,8 @@ function tick(dt) {
   // Where the body tried to go when a wall stopped it.
   snagged = moved ? null : tried;
   if (moved && !busy) {
-    const type = world.takeNearby(pos,velocity.map((v,i) => v+drift[i]));
+    // Goods are drawn in from the collector's range, never less than just outside the hull.
+    const type = world.takeNearby(pos, velocity.map((v,i) => v+drift[i]), Math.max(bodyRadius(save) + 0.6, collectorRange(save)));
     if (type?.stored) {
       const store = world.storeAt(pos);
       write({type: 'take-stored', chunk: type.chunk, id: type.id}, () => message('회수 · ' + (store ? storeName(store) : '보관 물품')));
