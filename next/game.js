@@ -3,7 +3,7 @@ import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
-import { upgrades, upgradeIds, upgradeCost, level, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth } from './upgrades.js';
+import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth } from './upgrades.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
@@ -983,7 +983,25 @@ function showQuick() {
   gauge('drill', condition / 100, save.drillMax <= 0 ? '수명 다함' : condition + '%', condition < 30 || save.drillMax <= 0, save.drillMax / 100);
   gauge('energy', save.energy / energyCap, num(save.energy), save.energy < energyCost.decompose);
   showRecent();
+  showGoal();
 }
+let goalAt = null;
+function showGoal() {
+  if (goalAt === save.revision) return;
+  goalAt = save.revision;
+  const goal = nextGoal(save, id => owned(save, id)), box = el('gauge-goal');
+  box.hidden = !goal;
+  if (!goal) return;
+  const name = upgrades[goal.id].label + ' ' + goal.level + '단계';
+  gauge('goal', goal.progress, goal.ready ? name + ' · 가능' : name + ' · ' + Math.floor(goal.progress * 100) + '%', false);
+  box.classList.toggle('ready', goal.ready);
+  box.setAttribute('aria-label', '다음 목표 · ' + name + (goal.ready ? ' · 강화 가능' : ' · ' + mineralName(goal.scarce) + ' 부족'));
+}
+el('gauge-goal').onclick = () => {
+  openMenu();
+  el('tab-work').click();
+  openSection('workshop');
+};
 // Recently picked up: every kind with a storage key (minerals, items that
 // can be taken apart, specimens, parts) whose count rose moves to the front.
 // The three newest show beside the menu button with decompose and keep.

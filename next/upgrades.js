@@ -50,3 +50,20 @@ export const viewReach = s => Math.min(30, 15 + 3 * level(s, 'lamps'));
 export const drillReach = s => 0.5 * level(s, 'reach');
 export const validUpgrades = u => u && typeof u === 'object' && Object.keys(u).length === upgradeIds.length &&
   upgradeIds.every(id => Number.isSafeInteger(u[id]) && u[id] >= 0 && u[id] <= upgrades[id].max);
+
+// The next goal shown under the gauges (reports/인크리멘털 게임 설계 원칙.md,
+// 개선안 7): the upgrade nearest to affordable, by the average share of its
+// materials held (each capped at its need); `scarce` is the one most short. `owned(id)` is the amount held of a material. Null when
+// every upgrade is at its top.
+export function nextGoal(s, owned) {
+  let best = null;
+  for (const id of upgradeIds) {
+    const cost = upgradeCost(s, id);
+    if (!cost) continue;
+    const shares = Object.entries(cost).map(([k, n]) => [k, Math.min(1, owned(k) / n)]);
+    const [scarce] = shares.reduce((a, b) => b[1] < a[1] ? b : a);
+    const progress = shares.reduce((n, [, f]) => n + f, 0) / shares.length;
+    if (!best || progress > best.progress) best = {id, level: level(s, id) + 1, progress, scarce, ready: progress >= 1};
+  }
+  return best;
+}
