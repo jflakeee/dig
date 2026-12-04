@@ -1317,3 +1317,17 @@ section .item-detail button {
 }
 #quick .gauge.goal b { font-weight: 600; color: var(--ink); white-space: nowrap; }
 #quick .gauge.goal.ready b { color: var(--accent); }
+
+/* Banked time running at double speed. */
+#boost {
+  display: block;
+  width: fit-content;
+  margin: 6px auto 0;
+  padding: 4px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: #0b1113cc;
+  color: var(--accent);
+  font-size: var(--text-s);
+}
+#boost[hidden] { display: none; }

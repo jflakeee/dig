@@ -1,3 +1,4 @@
+import { bank, clock } from './offline.js';
 import { formatNumber, setNotation, notation } from './numbers.js';
 import { clueSteps, withWarehouseLine } from './pure.js';
 import { intersectStone } from './rock-shapes.js';
@@ -2232,13 +2233,49 @@ canvas.onpointerup = canvas.onpointercancel = (e) => {
 window.addEventListener('orientationchange', releaseLook);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    noteSeen();
     releaseLook();
     previous = 0;
     if (audio) audio.suspend().catch(() => {});
-  } else if (audio) {
-    audio.resume().catch(() => {});
+  } else {
+    welcomeBack();
+    if (audio) audio.resume().catch(() => {});
   }
 });
+// Time away (offline.js): when the page was last seen, and the banked
+// fast-forward, both kept on this device.
+const lastSeenKey = 'dig-last-seen', boostKey = 'dig-boost';
+let boostLeft = 0;
+try { boostLeft = bank(localStorage.getItem(boostKey), 0); } catch { /* storage may be blocked */ }
+function noteSeen() {
+  try { localStorage.setItem(lastSeenKey, String(Date.now())); localStorage.setItem(boostKey, String(Math.round(boostLeft))); } catch { /* storage may be blocked */ }
+}
+function welcomeBack() {
+  let last = 0;
+  try { last = Number(localStorage.getItem(lastSeenKey)) || 0; } catch { /* storage may be blocked */ }
+  noteSeen();
+  if (!last || !save?.front) return;
+  const away = (Date.now() - last) / 1000;
+  // Running research moves on by the real time away.
+  if (away >= 1 && (save.researchJob || save.automation.job || save.topics.job))
+    write({type: 'time-away', seconds: Math.min(86400, away)}, () => hud(true));
+  const before = boostLeft;
+  boostLeft = bank(boostLeft, away);
+  if (boostLeft - before >= 1) {
+    message('자리를 비운 동안 운행 시간 ' + clock(boostLeft - before) + ' 적립 · 2배속으로 진행합니다', {hold: true});
+    showBoost();
+  }
+}
+function showBoost() {
+  const out = el('boost');
+  out.hidden = !(boostLeft > 0);
+  const text = '2배속 · 남은 ' + clock(boostLeft);
+  if (out.textContent !== text) out.textContent = text;
+}
+setInterval(() => { if (!document.hidden) noteSeen(); }, 5000);
+window.addEventListener('pagehide', noteSeen);
+// Reopening the page counts the time it was closed.
+welcomeBack();
 // Chains shoot from the hull to where they strike solid rock; the anchor holds
 // at once, and the drawn chain flies out over a quarter second. Released
 // chains reel back in. Only the drawing is animated; the hold is not delayed.
@@ -2717,6 +2754,12 @@ function frame(time) {
   const dt = previous ? Math.min(0.075, (time - previous) / 1000) : 0;
   previous = time;
   tick(dt * (panel ? paces[pace].rate : 1));
+  // Banked time runs the game at double speed until it is spent.
+  if (boostLeft > 0 && save?.front && !fatal && !document.hidden && dt > 0) {
+    tick(dt * (panel ? paces[pace].rate : 1));
+    boostLeft = Math.max(0, boostLeft - dt);
+    showBoost();
+  }
   // Draw every frame the browser offers; a fixed 33 ms gate skipped to every
   // third frame at 60 Hz and flickered between 30 and 20 fps.
   {
