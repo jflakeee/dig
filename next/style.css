@@ -391,7 +391,8 @@ section {
   padding: 4px 10px;
   font-size: var(--text-s);
 }
-#cargo-list button.keep {
+#cargo-list button.keep,
+#cargo-list button.split {
   display: inline-block;
   width: auto;
   margin: 4px 0 4px 6px;
@@ -854,7 +855,8 @@ button[data-state="done"] {
   flex: 1;
   min-width: 0;
 }
-#cargo-list button.keep {
+#cargo-list button.keep,
+#cargo-list button.split {
   flex: none;
   margin: 2px 0;
 }
