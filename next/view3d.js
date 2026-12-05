@@ -5,7 +5,7 @@
 // the laser, sparks and chains stay on a 2D overlay; the drills are 3D in every view.
 // Called with the same state object as view.js; game logic is untouched.
 import { mountPose, recoil, flash, missilePoint, bombPoint } from './turret.js';
-import { mountCount, mountDirections, orbitAbout, toWorld } from './mounts.js';
+import { mountCount, mountDirections, orbitAbout, toWorld, gatherForward, gatherBack, dropSwing } from './mounts.js';
 import { lampDirections, lampAngle, lampWorld, maxLamps, glowLight } from './lamps.js';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
@@ -522,6 +522,10 @@ export function createView3d(canvas) {
   const nozzleMaterial = new THREE.MeshStandardMaterial({color: 0x5d625f, metalness: 0.7, roughness: 0.35, emissive: 0xff7a2a, emissiveIntensity: 0.35, side: THREE.DoubleSide});
   const chainGeometry = new THREE.TorusGeometry(0.1, 0.03, 6, 16);
   const chainMaterial = new THREE.MeshStandardMaterial({color: 0xa9aea8, metalness: 0.8, roughness: 0.3});
+  // The exhaust: a cone along +z from its base, faded additive orange.
+  const plumeGeometry = new THREE.ConeGeometry(0.12, 1, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+  const plumeMaterial = new THREE.MeshBasicMaterial({color: 0xff8a3a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false});
+  const plumes = [];
   const headLook = {mount_lamp: {geometry: lampHeadGeometry, material: lampHeadMaterial},
     thruster: {geometry: nozzleGeometry, material: nozzleMaterial}, anchor_chain: {geometry: chainGeometry, material: chainMaterial}};
   const drillGeometry = new THREE.ConeGeometry(0.24, 0.55, 7).rotateX(Math.PI / 2).translate(0, 0, 0.275);
@@ -775,7 +779,7 @@ export function createView3d(canvas) {
   (window.requestIdleCallback ?? (f => setTimeout(f, 1500)))(warm, {timeout: 4000});
   // Motion state carried between frames: the camera's pulled-in distance and
   // the drills' orbit and spin, so nothing jumps when targets change.
-  const motion = {world: null, back: 0, outside: false, orbit: 0, orbitSpeed: 0.25, spin: 0, spinSpeed: 0};
+  const motion = {world: null, back: 0, outside: false, orbit: 0, orbitSpeed: 0.25, spin: 0, spinSpeed: 0, gather: 0, thrust: 0};
   const damp = (from, to, lambda, dt) => THREE.MathUtils.damp(from, to, lambda, dt);
   render.setQuality = setQuality;
   // Where the camera stands now (behind the machine from outside), for screen guides.
@@ -866,10 +870,15 @@ export function createView3d(canvas) {
     workLamp.intensity = (light[0] * 0.25 + light[1] * 0.25 + light[2] * 0.5) * (focus ? 70 : 42) * glow.intensity;
     workLamp.angle = focus ? 0.5 : 0.75;
     workLamp.distance = (focus ? reach + 14 : reach + 8) + glow.distance;
-    // Added lamps, in the order the upgrade adds them.
+    // Fitted lamps shine out of their mounts, turning with the orbit, so the
+    // lit directions sweep around the machine (docs/dig-sphere-mounts.md §6-4).
     // Cones overlap near the hull, so each lamp dims as more are added
     // (1/√n): the space stays dark beyond them instead of washing out.
-    const sides = lampWorld(maxLamps, right, up, d), lit = Math.min(maxLamps, s.sideLamps ?? 0);
+    const lampDirs = mountDirections(mountCount(body?.scale ?? 1));
+    const lampSlots = (s.pieces ?? []).filter(p => p.kind === 'mount_lamp' && p.slot < lampDirs.length).map(p => p.slot);
+    const fixed = lampWorld(maxLamps, right, up, d);
+    const sides = fixed.map((v, i) => i < lampSlots.length ? toWorld(orbitAbout(lampDirs[lampSlots[i]], motion.orbit), right, up, d) : v);
+    const lit = Math.min(maxLamps, s.sideLamps ?? 0);
     const each = 26 / Math.sqrt(Math.max(1, lit));
     sideLamps.forEach((lamp, i) => {
       lamp.position.copy(workLamp.position);
@@ -955,6 +964,10 @@ export function createView3d(canvas) {
     motion.spinSpeed = damp(motion.spinSpeed, working ? 19 : 0, 6, dt);
     motion.orbit = (motion.orbit + motion.orbitSpeed * dt) % (Math.PI * 2);
     motion.spin = (motion.spin + motion.spinSpeed * dt) % (Math.PI * 2);
+    // Drills gather ahead while cutting and spread again after; thrusters
+    // burn while the machine moves.
+    motion.gather = damp(motion.gather, working && !s.reduced ? 1 : 0, 3, dt);
+    motion.thrust = damp(motion.thrust, Math.min(1, s.speed ?? 0), 5, dt);
     // At most twelve drill cones are drawn; the cut counts every drill.
     const drawn = Math.min(12, body?.drills ?? 0);
     while (drills.length < drawn) {
@@ -967,9 +980,14 @@ export function createView3d(canvas) {
     // Every piece sits on its saved mount; the base drill takes the free
     // mount nearest the front. Chains alone stay fixed to the heading.
     const dirs = mountDirections(mountCount(body?.scale ?? 1));
-    const mountAt = (k, still) => toWorld(still ? dirs[Math.min(k, dirs.length - 1)] : orbitAbout(dirs[Math.min(k, dirs.length - 1)], motion.orbit), right, up, d);
+    const mountAt = (k, still, shape) => {
+      const local = still ? dirs[Math.min(k, dirs.length - 1)] : orbitAbout(dirs[Math.min(k, dirs.length - 1)], motion.orbit);
+      return toWorld(shape ? shape(local) : local, right, up, d);
+    };
     const weaponMounts = {};
-    for (const wp of s.weapons ?? []) weaponMounts[wp.slot] = mountAt(wp.slot);
+    // The dropper swings back for a moment as it lets a bomb go.
+    for (const wp of s.weapons ?? []) weaponMounts[wp.slot] = mountAt(wp.slot, false,
+      wp.kind === 'time_bomb' && !s.reduced ? v => gatherBack(v, dropSwing(wp.since)) : null);
     const onMounts = (s.pieces ?? []).filter(p => p.slot < dirs.length);
     const taken = new Set([...(s.weapons ?? []).map(wp => wp.slot), ...onMounts.map(p => p.slot)]);
     const drillSlots = [dirs.findIndex((_, i) => !taken.has(i)), ...onMounts.filter(p => p.kind === 'mount_drill').map(p => p.slot)].filter(i => i >= 0);
@@ -980,7 +998,7 @@ export function createView3d(canvas) {
       if (outside && k >= drillSlots.length) { m.visible = false; return; }
       if (outside) {
         // On its mount, pointing out of the sphere; it pushes out while cutting.
-        const out = mountAt(drillSlots[k]);
+        const out = mountAt(drillSlots[k], false, v => gatherForward(v, motion.gather * 0.85));
         const kick = s.reduced ? 0 : 0.07 * body.size * cutPulse;
         const base = center.map((n, i) => n + out[i] * (body.radius * 0.92 + kick));
         m.position.set(...base);
@@ -1027,6 +1045,26 @@ export function createView3d(canvas) {
       m.position.set(...base);
       m.lookAt(base[0] + out[0], base[1] + out[1], base[2] + out[2]);
       m.scale.setScalar(body.radius * 0.6);
+    });
+    // Thruster exhaust: a short additive flame out of each nozzle, streaming
+    // back against the heading, longer the faster the machine goes.
+    const nozzles = heads.filter(p => p.kind === 'thruster');
+    while (plumes.length < nozzles.length) {
+      const m = new THREE.Mesh(plumeGeometry, plumeMaterial);
+      m.renderOrder = 11;
+      scene.add(m);
+      plumes.push(m);
+    }
+    plumes.forEach((m, k) => {
+      const p = nozzles[k];
+      m.visible = !!p && motion.thrust > 0.05;
+      if (!m.visible) return;
+      const out = mountAt(p.slot);
+      const base = center.map((n, i) => n + out[i] * body.radius * 1.02);
+      const flicker = s.reduced ? 1 : 0.85 + 0.15 * Math.sin(now * 37 + k * 2.1);
+      m.position.set(...base);
+      m.lookAt(base[0] - d[0], base[1] - d[1], base[2] - d[2]);
+      m.scale.set(body.radius * 0.45, body.radius * 0.45, body.radius * (0.2 + 0.4 * motion.thrust) * flicker);
     });
     showWeapons(s, center, d, up, right, outside, dt, now, weaponMounts);
     // Flares fly an arc for their flight time, then hang, flicker and fade.
