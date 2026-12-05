@@ -54,7 +54,8 @@ export const finds = [
   variants: a.variants.map(v => ({...v, units: null, fractions: fractionsFromParts(v.parts)}))})));
 // Remote destruction devices are made, never found: weight 0 keeps every
 // existing roll where it was (docs/dig-survivor-loop.md §2).
-finds.push(...[['mining_laser', '채굴 레이저'], ['micro_missile', '소형 채굴 미사일'], ['time_bomb', '시한 발파기'], ['flare', '조명탄 발사기']]
+finds.push(...[['mining_laser', '채굴 레이저'], ['micro_missile', '소형 채굴 미사일'], ['time_bomb', '시한 발파기'], ['flare', '조명탄 발사기'],
+  ['mount_drill', '장착 드릴'], ['mount_lamp', '장착 조명'], ['thruster', '추진기'], ['anchor_chain', '고정 체인']]
   .map(([id, name]) => ({id, name, category: 'equipment', weight: 0, grams: null, sensitive: null,
     variants: [{variant: 'standard', label: name, share: 1, units: null, fractions: null}]})));
 export const findById = id => finds.find(f => f.id === id);

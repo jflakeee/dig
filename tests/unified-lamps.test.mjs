@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lampDirections, maxLamps, lampWorld, darkShare } from '../next/lamps.js';
-import { upgrades, upgradeCost, validUpgrades, viewReach } from '../next/upgrades.js';
+import { upgrades, viewReach, lampCount } from '../next/upgrades.js';
 
 test('lamps go left, right, up, down, the diagonals, then back', () => {
   assert.deepEqual(lampDirections.map(l => l.label),
@@ -16,14 +16,14 @@ test('each lamp darkens less of the sphere and all of them leave nothing dark', 
   assert.ok(shares[maxLamps - 1] > 0, 'every lamp is needed');
 });
 
-test('the upgrade stops once every direction is lit', () => {
-  assert.equal(upgrades.lamps.max, maxLamps);
-  assert.equal(upgradeCost({upgrades: {lamps: maxLamps}}, 'lamps'), null);
-  assert.ok(upgradeCost({upgrades: {lamps: maxLamps - 1}}, 'lamps'));
-  const u = {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, reach: 0, lamps: maxLamps, glow: 0};
-  assert.ok(validUpgrades(u));
-  assert.ok(!validUpgrades({...u, lamps: maxLamps + 1}));
-  assert.equal(viewReach({upgrades: {lamps: maxLamps}}), 30);
+test('fitted lamps light up to nine directions and widen the view to 30 cells', () => {
+  assert.equal(upgrades.lamps, undefined);
+  const lamp = {kind: 'mount_lamp', durability: 100};
+  const fit = n => ({marketTime: 0, mounts: [...Array(n).fill(lamp), null]});
+  assert.deepEqual([0, 1, 5, maxLamps, 12].map(n => lampCount(fit(n))), [0, 1, 5, maxLamps, maxLamps]);
+  assert.deepEqual([0, 1, 5, 12].map(n => viewReach(fit(n))), [15, 18, 30, 30]);
+  // Still mounting or broken lamps give no light.
+  assert.equal(lampCount({marketTime: 0, mounts: [{...lamp, readyAt: 3}, {...lamp, durability: 0}]}), 0);
 });
 
 test('lamp directions follow the view', () => {
@@ -33,7 +33,7 @@ test('lamp directions follow the view', () => {
   assert.equal(lampWorld(99, [1, 0, 0], [0, 1, 0], [0, 0, 1]).length, maxLamps);
 });
 
-test('a version-29 save with more lamps than directions keeps nine', async t => {
+test('a version-29 save with more lamps than directions keeps nine, now as lamp pieces', async t => {
   const { readSave, saveKey, saveVersion } = await import('../next/save.js');
   const data = new Map();
   const original = ['navigator','localStorage'].map(k => Object.getOwnPropertyDescriptor(globalThis,k));
@@ -44,7 +44,9 @@ test('a version-29 save with more lamps than directions keeps nine', async t => 
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{locks:{request:async(k,f)=>f()}}});
   const clean = readSave();
   data.set(saveKey, JSON.stringify({...clean, version: 29, upgrades: {...clean.upgrades, lamps: 20}}));
-  assert.deepEqual([readSave().version, readSave().upgrades.lamps], [saveVersion, maxLamps]);
+  const s = readSave();
+  assert.equal(s.version, saveVersion);
+  assert.equal(s.mounts.filter(p => p?.kind === 'mount_lamp').length + s.finds.filter(p => p.kind === 'mount_lamp').length, maxLamps);
 });
 
 test('lamp brightness climbs until the whole chunk is lit, then stops', async () => {

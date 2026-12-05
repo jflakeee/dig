@@ -6,10 +6,8 @@ import { maxLamps, glowMax } from './lamps.js';
 export const upgrades = {
   body: {label: '기체 확장', max: Infinity, cost: {iron: 4, copper_ore: 2, rock: 10}, effect: '기체 반지름 +20% · 기체 적재 +600 · 한 번에 깎는 블록이 단면적만큼 늘어남'},
   wagon: {label: '화물칸 확장', max: Infinity, cost: {iron: 3, rock: 8}, effect: '화물칸 한 량 적재 +400'},
-  drills: {label: '드릴 추가', max: Infinity, cost: {iron: 5, wolframite: 1, rock: 10}, effect: '드릴 +1개'},
   bore: {label: '드릴 확대', max: Infinity, cost: {iron: 3, graphite: 2, rock: 6}, effect: '드릴 크기 +35% · 드릴당 블록 +1'},
   collector: {label: '흡입기 강화', max: Infinity, cost: {copper_ore: 3, nickel_ore: 1, rock: 8}, effect: '드롭 흡입 거리 +1 m'},
-  lamps: {label: '조명 추가', max: maxLamps, cost: {quartz: 2, copper_ore: 2, rock: 6}, effect: '보조 조명 +1 (좌·우·상·하 → 좌상·우상·우하·좌하 → 후, 9개면 빈 곳 없음) · 시야 +3칸 (최대 30칸)'},
   glow: {label: '조명 밝기', max: glowMax, cost: {quartz: 3, copper_ore: 2, coal: 4}, effect: '조명 밝기·거리 +5 m · 먼지 옅어짐 (' + glowMax + '단계면 청크 전체가 밝음)'},
   reach: {label: '채굴 사거리', max: Infinity, cost: {iron: 4, graphite: 1, rock: 8}, effect: '드릴이 닿는 거리 +0.5 m · 전진 중에도 앞 블록 채굴'},
 };
@@ -35,7 +33,16 @@ export const baseRadius = 0.92;
 // ever slower: ×1.25 at 500 blocks, ×1.5 at 1,500, ×2 at 7,500 (docs/dig-genre-mechanics.md §4).
 export const growth = s => 1 + 0.25 * Math.log2(1 + (s?.blocksMined ?? 0) / 500);
 export const bodyRadius = s => baseRadius * (1 + 0.2 * level(s, 'body')) * growth(s);
-export const drillCount = s => 1 + level(s, 'drills');
+// Working pieces of a kind on the sphere's mounts: fitted, mounted and not
+// broken (docs/dig-sphere-mounts.md; the same rule as equipment.js working).
+export const fittedCount = (s, kind) => (s?.mounts ?? []).filter(p => p?.kind === kind && p.durability > 0 && !(p.readyAt > (s.marketTime ?? 0))).length;
+// The base drill and one for each fitted drill piece.
+export const drillCount = s => 1 + fittedCount(s, 'mount_drill');
+// Fitted lamps light their directions, up to the nine that leave none dark.
+export const lampCount = s => Math.min(maxLamps, fittedCount(s, 'mount_lamp'));
+// Thrusters: ×1.08 speed and ×1.1 turning each, at most ×2.
+export const thrust = s => Math.min(2, 1.08 ** fittedCount(s, 'thruster'));
+export const turnBoost = s => Math.min(2, 1.1 ** fittedCount(s, 'thruster'));
 export const drillSize = s => 1 + 0.35 * level(s, 'bore');
 // Blocks cut in one stroke: every drill takes one, plus one more per bore level,
 // times the body's cross-section against the base body. A bigger body has a
@@ -45,7 +52,7 @@ export const bodyScale = s => bodyRadius(s) / baseRadius;
 export const cellsPerStroke = s => Math.max(1, Math.round(drillCount(s) * (1 + level(s, 'bore')) * bodyScale(s) ** 2));
 // Cells drawn around the machine: 15, +3 for each lamp (the fitted work lamp
 // and each added one), at most 30 for the cost of drawing (docs/dig-genre-mechanics.md §1).
-export const viewReach = s => Math.min(30, 15 + 3 * level(s, 'lamps'));
+export const viewReach = s => Math.min(30, 15 + 3 * lampCount(s));
 // Extra forward reach of the drills, in metres (docs/dig-survivor-loop.md §3).
 export const drillReach = s => 0.5 * level(s, 'reach');
 export const validUpgrades = u => u && typeof u === 'object' && Object.keys(u).length === upgradeIds.length &&
