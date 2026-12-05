@@ -82,21 +82,17 @@ header {
 header button {
   pointer-events: auto;
 }
-#rock {
+/* Credits at the top (the plain rock count used to sit here). */
+#credits-top {
   color: #adb9b5;
   font-size: 0.85rem;
   text-shadow: 0 1px 4px black;
 }
-#rock b {
+#credits-top b {
   font-size: 1.25rem;
   font-weight: 600;
-  color: #eef2df;
+  color: #f0dc9a;
   margin-left: 0.5em;
-}
-#rock-gain {
-  margin-left: 0.4em;
-  color: #ffd697;
-  font-weight: 600;
 }
 button {
   background: #192022ed;
@@ -580,7 +576,7 @@ header {
   left: var(--gutter-l);
   right: var(--gutter-r);
 }
-#rock b, #quick b, #train-strip .caption {
+#credits-top b, #quick b, #train-strip .caption {
   font-variant-numeric: tabular-nums;
 }
 /* Edge gradients keep text legible over bright rock without a box. */

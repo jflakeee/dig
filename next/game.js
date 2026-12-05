@@ -1529,7 +1529,9 @@ el('section-back').onclick = () => {
 };
 const announced = {capture: null, hazard: ''};
 function hud(now = false) {
-  setText(el('rock').firstElementChild, save ? num(save.rocks) : '—');
+  // Credits at the top of the screen, once the machine has its drill.
+  el('credits-top').hidden = !save?.front;
+  if (save?.front) setText(el('credits-top').firstElementChild, num(save.credits ?? 0));
   el('menu').hidden = !save?.front;
   el('menu').setAttribute('aria-expanded', String(panel));
   el('panel').hidden = !panel;
@@ -2850,7 +2852,6 @@ function frame(time) {
       },
       time / 1000,
     );
-    fade(el('rock-gain'), age - lastRockGain < 0.7);
     const now = Date.now();
     const notice = save?.craftReadyAt ? (now < save.craftReadyAt-fabricationMs+950 ?
       '기본 드릴 제작 시작' : '기본 드릴 제작중') : now < installedUntil ? '기본 드릴 장착함' : '';
