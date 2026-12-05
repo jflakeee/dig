@@ -47,6 +47,9 @@ import { devices, pickTarget, laserCells, blastCells } from './devices.js';
 import { layoutDirs, layoutShapes, layoutProbes, orderCells } from './layout.js';
 import { looseLumps } from './crumble.js';
 import { sizeOptions, bigBlock, expandCut } from './blocks.js';
+// iOS Safari zooms the page on pinch even with user-scalable=no; its own
+// gesture events are cancelled so only the camera zooms (pointer events).
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, e => e.preventDefault(), {passive: false});
 // Block sizes per region: the scale its chunk was first seen with, else the
 // body's scale now (a chunk not loaded yet will take it when it appears).
 const blockOptions = () => {

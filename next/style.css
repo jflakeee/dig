@@ -33,6 +33,12 @@
 * {
   box-sizing: border-box;
 }
+/* No double-tap zoom on phones (iOS Safari ignores user-scalable=no): taps
+   on buttons and text act at once. Pinch on the view is the camera zoom. */
+html {
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+}
 body {
   margin: 0;
   overflow: hidden;
