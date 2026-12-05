@@ -12,6 +12,17 @@ export const upgrades = {
   reach: {label: '채굴 사거리', max: Infinity, cost: {iron: 4, graphite: 1, rock: 8}, effect: '드릴이 닿는 거리 +0.5 m · 전진 중에도 앞 블록 채굴'},
 };
 export const upgradeIds = Object.keys(upgrades);
+// Milestones break the exponential cost wall (reports/인크리멘털 게임 설계
+// 원칙.md, 1순위): dense early, sparse late. Each one reached doubles the cut
+// (bore) or adds four mounts (body). Trial values.
+export const milestones = {
+  bore: {levels: [10, 25, 50, 100], effect: '한 번에 깎는 블록 ×2'},
+  body: {levels: [10, 25, 50, 100], effect: '장착 공간 +4'},
+};
+export const milestonesReached = (s, id) => (milestones[id]?.levels ?? []).filter(l => level(s, id) >= l).length;
+export const nextMilestone = (s, id) => milestones[id]?.levels.find(l => level(s, id) < l) ?? null;
+// Mounts the body has: from its size, plus the body milestones.
+export const mountBonus = s => 4 * milestonesReached(s, 'body');
 export const level = (s, id) => s?.upgrades?.[id] ?? 0;
 // How far the collector draws in drops, from the machine's centre (docs/dig-survivor-loop.md §1).
 export const baseCollectorRange = 2.5;
@@ -49,7 +60,7 @@ export const drillSize = s => 1 + 0.35 * level(s, 'bore');
 // wider tunnel to clear for each step forward (radius squared), so the cut
 // grows with it; otherwise an enlarged body crawls as if wedged in the rock.
 export const bodyScale = s => bodyRadius(s) / baseRadius;
-export const cellsPerStroke = s => Math.max(1, Math.round(drillCount(s) * (1 + level(s, 'bore')) * bodyScale(s) ** 2));
+export const cellsPerStroke = s => Math.max(1, Math.round(drillCount(s) * (1 + level(s, 'bore')) * 2 ** milestonesReached(s, 'bore') * bodyScale(s) ** 2));
 // Cells drawn around the machine: 15, +3 for each lamp (the fitted work lamp
 // and each added one), at most 30 for the cost of drawing (docs/dig-genre-mechanics.md §1).
 export const viewReach = s => Math.min(30, 15 + 3 * lampCount(s));

@@ -221,3 +221,28 @@ test('the next goal is the upgrade nearest to affordable, by the average share h
   assert.equal(short.scarce, 'iron');
   assert.ok(upgradeCost(s, 'wagon'));
 });
+
+test('milestones at 10, 25, 50 and 100: the bore doubles the cut, the body adds four mounts', async () => {
+  const { milestonesReached, nextMilestone, mountBonus, cellsPerStroke } = await import('../next/upgrades.js');
+  const { mountCount, maxMounts } = await import('../next/mounts.js');
+  const at = (id, n) => ({upgrades: {body: 0, bore: 0, [id]: n}});
+  assert.deepEqual([0, 9, 10, 24, 25, 50, 100, 300].map(n => milestonesReached(at('bore', n), 'bore')), [0, 0, 1, 1, 2, 3, 4, 4]);
+  assert.deepEqual([0, 10, 99, 100].map(n => nextMilestone(at('bore', n), 'bore')), [10, 25, 100, null]);
+  assert.equal(nextMilestone(at('wagon', 3), 'wagon'), null);
+  // Bore 9 → 10 jumps from 10 to 22 cells a stroke, not 11.
+  assert.deepEqual([9, 10].map(n => cellsPerStroke(at('bore', n))), [10, 22]);
+  assert.deepEqual([9, 10, 25].map(n => mountBonus(at('body', n))), [0, 4, 8]);
+  assert.equal(mountCount(1, 4), 10);
+  assert.equal(mountCount(10, 16), maxMounts);
+});
+
+test('a body milestone adds mounts at once; the fitted pieces keep their places', async t => {
+  const data = mockStorage(t);
+  const drill = {id: 'd', kind: 'mount_drill', variant: 'standard', durability: 100};
+  start(data, {rocks: 999, minerals: {iron: 999, copper_ore: 999}, upgrades: {...readSave().upgrades, body: 9}, mounts: [drill, ...Array(9).fill(null)]});
+  const before = readSave();
+  const s = await commit(before.revision, {type: 'upgrade', id: 'body'});
+  assert.equal(s.upgrades.body, 10);
+  assert.ok(s.mounts.length >= before.mounts.length + 4, s.mounts.length + ' vs ' + before.mounts.length);
+  assert.equal(s.mounts.filter(Boolean).length, 1);
+});

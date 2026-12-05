@@ -5,7 +5,7 @@ import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
-import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount } from './upgrades.js';
+import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus } from './upgrades.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
@@ -1291,14 +1291,19 @@ function showUpgrades() {
     make.onclick = () => {
       if (blocked(make, message)) return;
       const id = li.row.key;
-      write({type: 'upgrade', id}, () => message(upgrades[id].label + ' ' + level(save, id) + '단계'));
+      const before = milestonesReached(save, id);
+      write({type: 'upgrade', id}, () => message(upgrades[id].label + ' ' + level(save, id) + '단계' +
+        (milestonesReached(save, id) > before ? ' · 마일스톤 달성: ' + milestones[id].effect : '')));
     };
     return li;
   }, (li, {key: id}) => {
     const cost = upgradeCost(save, id), chips = cost ? mineralChips(cost) : [];
     const ok = !!cost && affords(save, cost);
     li.className = ok ? 'ready' : '';
-    setText(li.firstChild, upgrades[id].label + ' ' + level(save, id) + '단계' + (Number.isFinite(upgrades[id].max) ? ' / ' + upgrades[id].max : '') + ' · ' + upgrades[id].effect);
+    // Milestone upgrades show the next milestone and how many are reached.
+    const goal = nextMilestone(save, id), got = milestonesReached(save, id);
+    const mark = milestones[id] ? ' · ' + (goal ? goal + '단계 마일스톤: ' + milestones[id].effect : '마일스톤 모두 달성') + (got ? ' (달성 ' + got + ')' : '') : '';
+    setText(li.firstChild, upgrades[id].label + ' ' + level(save, id) + '단계' + (Number.isFinite(upgrades[id].max) ? ' / ' + upgrades[id].max : '') + ' · ' + upgrades[id].effect + mark);
     syncChips(li.children[1], chips);
     setAction(li.lastChild, !cost ? 'done' : ok ? 'ready' : 'short', !cost ? '최대 단계' : ok ? '강화' : missing(chips).join(', ') + ' 부족',
       '부족 · ' + missing(chips).join(', '));
@@ -1369,12 +1374,12 @@ function showSelf() {
 // fitted pieces with "해제", then pieces that can be fitted with "장착".
 // Other finds are cargo rows like any other.
 // Empty mounts on the sphere, counting the ones a grown body has added.
-const freeMounts = () => (save?.mounts ?? []).filter(p => !p).length + Math.max(0, mountCount(bodyScale(save)) - (save?.mounts?.length ?? 0));
+const freeMounts = () => (save?.mounts ?? []).filter(p => !p).length + Math.max(0, mountCount(bodyScale(save), mountBonus(save)) - (save?.mounts?.length ?? 0));
 function showStored() {
   if (!panel || !save?.front) return;
   const pieces = (save.finds ?? []).filter(p => slotOf(p.kind));
   // How many of the sphere's mounts are taken; more come as the body grows.
-  const total = Math.max(save.mounts?.length ?? 0, mountCount(bodyScale(save)));
+  const total = Math.max(save.mounts?.length ?? 0, mountCount(bodyScale(save), mountBonus(save)));
   setText(el('mount-room'), '장착 공간 ' + (total - freeMounts()) + ' / ' + total + ' · 기체가 커지면 늘어남');
   // Fitted pieces first, each with its mount, effect and a button to take it off.
   const fittedRows = fitted(save).map(({at, piece: p}) => [String(at), '칸 ' + (at + 1) + ' · ' + slots[p.kind].label + ' · ' + findLabel(p) + ' · 내구도 ' + p.durability + '% · ' +
@@ -2837,7 +2842,7 @@ function frame(time) {
         micro: microField,
         portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered, bodyRadius(save) / baseRadius) : 0,
         // Once a drill is mounted the camera stands back far enough for all drills.
-        body: save?.front ? {radius: bodyRadius(save), scale: bodyScale(save), drills: drillCount(save), size: drillSize(save),
+        body: save?.front ? {radius: bodyRadius(save), scale: bodyScale(save), mounts: mountCount(bodyScale(save), mountBonus(save)), drills: drillCount(save), size: drillSize(save),
           distance: fitDistance() * cameraZoom()} : null,
       },
       time / 1000,
