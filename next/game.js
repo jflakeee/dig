@@ -5,12 +5,12 @@ import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
-import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth } from './upgrades.js';
+import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount } from './upgrades.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, fitted, drillInterval, sensorRange, anchorMass } from './equipment.js';
-import { mountCount } from './mounts.js';
+import { mountCount, mountDirections, toWorld } from './mounts.js';
 import { flightSeconds } from './turret.js';
 import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain } from './research.js';
 import { automations, automationIds, isOn, nextThreshold } from './automation.js';
@@ -37,7 +37,7 @@ const lowPower = type => '에너지 부족 · 필요 ' + energyCost[type];
 import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, machineLength, wagonLength, crossingCars } from './train.js';
 let crossing = null;
 import { mineralIds, mineralName, variantName, mineralPiece } from './minerals.js';
-import { craftRecipes, affords, owned, hullRepairBelow, hullRepairFor } from './craft.js';
+import { craftRecipes, craftCost, affords, owned, hullRepairBelow, hullRepairFor } from './craft.js';
 import { elementSymbols } from './elements.js';
 import { specimenById, specimenLabel } from './specimens.js';
 import { findById, findLabel, findPiece, clockText, alienNotes } from './finds.js';
@@ -1234,7 +1234,7 @@ function showCraft() {
   box.hidden = !save?.front;
   if (!panel || box.hidden) return;
   // Craftable recipes first, in the order held since the section opened.
-  const byKind = Object.fromEntries(Object.entries(craftRecipes).map(([kind, cost]) => [kind, {kind, cost, ok: affords(save, cost)}]));
+  const byKind = Object.fromEntries(Object.keys(craftRecipes).map(kind => [kind, craftCost(save, kind)]).map(([kind, cost]) => [kind, {kind, cost, ok: affords(save, cost)}]));
   const recipes = readyFirst('craft', Object.keys(byKind), kind => byKind[kind].ok ? 0 : 1).map(kind => byKind[kind]);
   const ready = recipes.filter(r => r.ok).length;
   el('craft-summary').textContent = '· 제작 가능 ' + ready + ' / ' + recipes.length;
@@ -1250,7 +1250,7 @@ function showCraft() {
   }, (li, {key, ok, cost}) => {
     const chips = mineralChips(cost);
     li.className = ok ? 'ready' : '';
-    setText(li.firstChild, slots[key].label + ' · ' + findById(key).name);
+    setText(li.firstChild, slots[key].label === findById(key).name ? slots[key].label : slots[key].label + ' · ' + findById(key).name);
     syncChips(li.children[1], chips);
     setAction(li.lastChild, ok ? 'ready' : 'short', ok ? '제작' : missing(chips).join(', ') + ' 부족', '부족 · ' + missing(chips).join(', '));
   });
@@ -2204,7 +2204,8 @@ canvas.onpointermove = (e) => {
   }
   if (!pointer || pointer.id !== e.pointerId) return;
   // Sideways drags turn the view the other way (reversed, 2026-11-29).
-  [yaw, pitch] = turn(yaw, pitch, -(e.clientX - pointer.x) * 0.008, -(e.clientY - pointer.y) * 0.008);
+  const k = 0.008 * (save?.front ? turnBoost(save) : 1);
+  [yaw, pitch] = turn(yaw, pitch, -(e.clientX - pointer.x) * k, -(e.clientY - pointer.y) * k);
   pointer.travel += Math.abs(e.clientX - pointer.x) + Math.abs(e.clientY - pointer.y);
   pointer.x = e.clientX;
   pointer.y = e.clientY;
@@ -2229,7 +2230,8 @@ function keepTurning(dt) {
     ry = -ry;
   }
   for (const k of heldKeys) { rx += turnKeys[k][0]; ry += turnKeys[k][1]; }
-  if (rx || ry) [yaw, pitch] = turn(yaw, pitch, rx * edge.speed * dt, ry * edge.speed * dt);
+  const boost = save?.front ? turnBoost(save) : 1;
+  if (rx || ry) [yaw, pitch] = turn(yaw, pitch, rx * edge.speed * boost * dt, ry * edge.speed * boost * dt);
 }
 function releaseLook() {
   pointer = null;
@@ -2290,14 +2292,19 @@ welcomeBack();
 // chains reel back in. Only the drawing is animated; the hold is not delayed.
 const chainOut = 0.25, chainIn = 0.2;
 function holdChains() {
-  if (anchors.length) return;
-  for (const sign of [-1, 1]) {
-    const dir = forward(yaw + sign * 0.96, -0.22);
+  if (anchors.length || !save?.front) return;
+  // Each fitted chain shoots along its own mount, fixed to the machine's
+  // heading (docs/dig-sphere-mounts.md §3): chains do not orbit.
+  const f = forward(yaw, pitch), right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+  const up = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
+  const dirs = mountDirections(save.mounts.length);
+  for (const {at} of fitted(save).filter(({at, piece}) => piece.kind === 'anchor_chain' && fittedAndWorking(save, at))) {
+    const dir = toWorld(dirs[at], right, up, f);
     const hit = world.trace(pos, ...dir, 6);
     if (!hit) continue;
     const to = offset(pos, dir, hit.t);
     anchors.push(to);
-    chainShots.push({from: offset(pos, dir, Math.min(hit.t, bodyRadius(save) * 0.9)), to, side: sign, at: age});
+    chainShots.push({from: offset(pos, dir, Math.min(hit.t, bodyRadius(save) * 0.9)), to, side: dirs[at][0] < 0 ? -1 : 1, at: age});
   }
 }
 function releaseChains() {
@@ -2736,7 +2743,7 @@ function tick(dt) {
     }
   }
   velocity = velocity.map(
-    (n, i) => n + ((d[i] * 1.9 * speedFactor(save) - n) * 3 + pull[i]) * dt,
+    (n, i) => n + ((d[i] * 1.9 * speedFactor(save) * (save?.front ? thrust(save) : 1) - n) * 3 + pull[i]) * dt,
   );
   // Turning redirects propulsion. Inertia and portal pull may deflect the hull
   // sideways, but never translate it behind its current heading.
@@ -2816,13 +2823,15 @@ function frame(time) {
         mining: save?.front && save.drillCondition !== 0 ? mining : null,
         aims: aims.map(a => ({corner: a.corner, size: a.size, progress: Math.min(1, (age - a.start) / aimSeconds)})),
         viewReach: save?.front ? viewReach(save) : 15,
-        sideLamps: save?.front ? level(save, 'lamps') : 0,
+        sideLamps: save?.front ? lampCount(save) : 0,
         glow: save?.front ? level(save, 'glow') : 0,
         pure: pureHere,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age, since: age - b.placed})),
         flares: flares.map(f => ({from: f.from, to: f.to, age: age - f.start})),
         flights: flights.map(f => ({id: f.id, to: f.target.map(v => v + 0.5), t: (age - f.start) / flightSeconds})),
         weapons: weaponPoses(),
+        // The other fitted pieces (drills, lamps, thrusters, chains) by mount.
+        pieces: save?.front ? fitted(save).filter(({piece}) => !devices[piece.kind]).map(({at, piece}) => ({slot: at, kind: piece.kind})) : [],
         micro: microField,
         portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered, bodyRadius(save) / baseRadius) : 0,
         // Once a drill is mounted the camera stands back far enough for all drills.

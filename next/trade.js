@@ -13,7 +13,7 @@ export const maxMultiple = 10;
 const mineralValue = {rock: 2, coal: 4, iron: 6, gold: 40, quartz: 5, kaolinite: 4, copper_ore: 10, graphite: 8,
   pyrite: 6, nickel_ore: 14, chromite: 16, silver_ore: 25, ilmenite: 30, wolframite: 45, platinum: 120, diamond: 200};
 const tierValue = {common: 15, uncommon: 30, rare: 70, scarce: 150};
-const equipmentValue = {mining_laser: 140, micro_missile: 160, time_bomb: 90, flare: 70};
+const equipmentValue = {mining_laser: 140, micro_missile: 160, time_bomb: 90, flare: 70, mount_drill: 120, mount_lamp: 60, thruster: 80, anchor_chain: 40};
 const householdValue = {desk_fan: 18, spoon: 6, lunch_box: 8, teacup: 5, brown_bottle: 4, desk_clock: 25,
   handkerchief: 3, earphones: 9};
 const alienValue = {alien_limb: 60, alien_eye: 45, alien_nerve: 50, alien_shell: 55, alien_heart: 80, alien_bone: 40};

@@ -18,13 +18,16 @@ function mockStorage(t) {
 const piece = (id, kind, durability = 50) => ({id, kind, variant: 'standard', durability});
 const drilling = extra => ({...readSave(), front: 'drill-1', drills: ['drill-1'], ...extra});
 
-test('only the remote devices are equipment, in three groups', () => {
+test('equipment is the mount pieces: remote devices, drills, lamps, thrusters and chains', () => {
   const equipment = finds.filter(f => f.category === 'equipment').map(f => f.id).sort();
   assert.deepEqual(Object.keys(slots).sort(), equipment);
   assert.deepEqual(Object.keys(craftRecipes).sort(), equipment);
-  assert.deepEqual(new Set(Object.values(slots).map(s => s.slot)), new Set(['weapon', 'dropper', 'flare']));
+  assert.deepEqual(new Set(Object.values(slots).map(s => s.slot)), new Set(['weapon', 'dropper', 'flare', 'drill', 'lamp', 'thruster', 'chain']));
   // The effects of the removed pieces are now fixed base values.
-  assert.deepEqual([drillInterval({}), sensorRange({}), anchorMass({})], [1, 32, 48]);
+  assert.deepEqual([drillInterval({}), sensorRange({})], [1, 32]);
+  // Two fitted chains hold as the old automatic pair did.
+  const chain = {kind: 'anchor_chain', durability: 100};
+  assert.deepEqual([anchorMass({mounts: []}), anchorMass({mounts: [chain, null, chain]})], [0, 48]);
 });
 
 test('pieces fit on mounts, front first, several of a kind; every piece stays in one place', async t => {

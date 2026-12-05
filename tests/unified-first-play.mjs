@@ -80,12 +80,16 @@ try {
   assert.equal(save.blocksMined, startRoom.air.length - 27);
   assert.ok(save.rocks <= startRoom.air.length - 30);
   assert.deepEqual(save.drills, ['drill-1']);
-  // Extra drills (an upgrade the player can buy) cut several cells a stroke,
+  // Extra drills (pieces the player crafts and fits) cut several cells a stroke,
   // so the boundary stretch below fits slow runners. The reload drops any
   // write the page makes in between; its revision no longer matches.
   await page.evaluate(k => {
     const s = JSON.parse(localStorage.getItem(k));
-    localStorage.setItem(k, JSON.stringify({...s, upgrades: {...s.upgrades, drills: 2, bore: 1}}));
+    const drill = i => ({id: 'smoke-drill-' + i, kind: 'mount_drill', variant: 'standard', durability: 100});
+    const mounts = Array(6).fill(null).map((p, i) => s.mounts?.[i] ?? p);
+    mounts[1] ??= drill(1);
+    mounts[2] ??= drill(2);
+    localStorage.setItem(k, JSON.stringify({...s, mounts, upgrades: {...s.upgrades, bore: 1}}));
   }, key);
   await page.reload();
   await page.locator('#sensor').waitFor();

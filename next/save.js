@@ -15,7 +15,7 @@ import { studies, fragments } from './research.js';
 import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById } from './endings.js';
 import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance } from './train.js';
-import { craftRecipes, affords, hullRepairFor } from './craft.js';
+import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange } from './upgrades.js';
 import { maxLamps } from './lamps.js';
 import { automations, fresh as freshAutomation, validAutomation, repairThresholds, defaultRepairBelow } from './automation.js';
@@ -34,7 +34,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 34;
+export const saveVersion = 35;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -118,6 +118,22 @@ export const migrations = {
       if (at >= 0) out.mounts[at] = p;
       else { const {readyAt, ...kept} = p; out.finds.push(kept); }
     }
+    return out;
+  },
+  // The drill and lamp upgrades become pieces on the mounts, and the two
+  // automatic chains become two chain pieces (docs/dig-sphere-mounts.md §4):
+  // the cut, the view and the hold stay as they were. No room: storage.
+  34: s => {
+    const {drills = 0, lamps = 0, ...kept} = s.upgrades;
+    const out = fitMounts({...s, upgrades: kept, finds: [...s.finds], mounts: [...s.mounts]});
+    const count = n => Number.isInteger(n) && n > 0 ? Math.min(n, 64) : 0;
+    const made = [...Array(count(drills)).fill('mount_drill'), ...Array(count(lamps)).fill('mount_lamp'), ...(s.front ? ['anchor_chain', 'anchor_chain'] : [])];
+    made.forEach((kind, i) => {
+      const piece = {id: 'v35-' + i, kind, variant: 'standard', durability: 100};
+      const at = freeMount(out.mounts, kind);
+      if (at >= 0) out.mounts[at] = piece;
+      else out.finds.push(piece);
+    });
     return out;
   },
 
@@ -527,7 +543,7 @@ const fresh = () => ({
   leftBehind: 0,
   bids: [],
   endingsSeen: [],
-  upgrades: {body: 0, wagon: 0, drills: 0, bore: 0, collector: 0, lamps: 0, reach: 0, glow: 0},
+  upgrades: {body: 0, wagon: 0, bore: 0, collector: 0, reach: 0, glow: 0},
   drillLayout: freshLayout(),
   repairBelow: defaultRepairBelow,
   sold: {cycle: -1, counts: {}},
@@ -918,7 +934,7 @@ function step(s, operation, session) {
         break;
       case 'craft-equipment': {
         // Equipment made from collected minerals goes to storage at full durability.
-        const cost = craftRecipes[operation?.kind];
+        const cost = craftCost(s, operation?.kind);
         if (!s.front || !cost) throw Error('제작할 수 없는 장비입니다.');
         if (!affords(s, cost)) throw Error('제작 재료가 부족합니다.');
         for (const [id, n] of Object.entries(cost)) spendMineral(s, id, n);

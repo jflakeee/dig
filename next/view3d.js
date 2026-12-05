@@ -517,6 +517,13 @@ export function createView3d(canvas) {
   const lampHeadGeometry = new THREE.CylinderGeometry(0.09, 0.13, 0.14, 10).rotateX(Math.PI / 2).translate(0, 0, 0.07);
   const lampHeadMaterial = new THREE.MeshStandardMaterial({color: 0x7d8580, metalness: 0.6, roughness: 0.4, emissive: theme.lamp, emissiveIntensity: 0.6});
   const lampHeads = [];
+  // A thruster is a flared nozzle glowing inside; a chain mount a ring.
+  const nozzleGeometry = new THREE.CylinderGeometry(0.15, 0.08, 0.2, 12, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.1);
+  const nozzleMaterial = new THREE.MeshStandardMaterial({color: 0x5d625f, metalness: 0.7, roughness: 0.35, emissive: 0xff7a2a, emissiveIntensity: 0.35, side: THREE.DoubleSide});
+  const chainGeometry = new THREE.TorusGeometry(0.1, 0.03, 6, 16);
+  const chainMaterial = new THREE.MeshStandardMaterial({color: 0xa9aea8, metalness: 0.8, roughness: 0.3});
+  const headLook = {mount_lamp: {geometry: lampHeadGeometry, material: lampHeadMaterial},
+    thruster: {geometry: nozzleGeometry, material: nozzleMaterial}, anchor_chain: {geometry: chainGeometry, material: chainMaterial}};
   const drillGeometry = new THREE.ConeGeometry(0.24, 0.55, 7).rotateX(Math.PI / 2).translate(0, 0, 0.275);
   const drillMaterial = new THREE.MeshStandardMaterial({color: theme.drill, metalness: 0.7, roughness: 0.34, emissive: 0x2a2d2a, depthTest: false});
   // A faint studio reflection on the machine's metal only; the scene and the rock
@@ -524,7 +531,7 @@ export function createView3d(canvas) {
   let machineEnv = null;
   function reflectMachine() {
     machineEnv = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-    for (const m of [drillMaterial, brokenMaterial, lampHeadMaterial]) {
+    for (const m of [drillMaterial, brokenMaterial, lampHeadMaterial, nozzleMaterial, chainMaterial]) {
       m.envMap = machineEnv;
       m.envMapIntensity = 0.08;
       m.needsUpdate = true;
@@ -957,23 +964,23 @@ export function createView3d(canvas) {
       drills.push(m);
     }
     // Mount points on the sphere (next/mounts.js), turned with the orbit.
-    // Devices sit on their saved mounts; drills take the free ones nearest the
-    // front, lamp heads the free ones after the drills.
+    // Every piece sits on its saved mount; the base drill takes the free
+    // mount nearest the front. Chains alone stay fixed to the heading.
     const dirs = mountDirections(mountCount(body?.scale ?? 1));
-    const mountAt = k => toWorld(orbitAbout(dirs[Math.min(k, dirs.length - 1)], motion.orbit), right, up, d);
+    const mountAt = (k, still) => toWorld(still ? dirs[Math.min(k, dirs.length - 1)] : orbitAbout(dirs[Math.min(k, dirs.length - 1)], motion.orbit), right, up, d);
     const weaponMounts = {};
     for (const wp of s.weapons ?? []) weaponMounts[wp.slot] = mountAt(wp.slot);
-    const open = dirs.map((_, i) => i).filter(i => !(i in weaponMounts));
-    const nextMount = drawn;
+    const onMounts = (s.pieces ?? []).filter(p => p.slot < dirs.length);
+    const taken = new Set([...(s.weapons ?? []).map(wp => wp.slot), ...onMounts.map(p => p.slot)]);
+    const drillSlots = [dirs.findIndex((_, i) => !taken.has(i)), ...onMounts.filter(p => p.kind === 'mount_drill').map(p => p.slot)].filter(i => i >= 0);
     drills.forEach((m, k) => {
       // The same 3D drills from the cockpit as from outside (no 2D drill any more).
       m.visible = k < drawn;
       if (!m.visible) return;
-      // More drills than mounts (old saves) draw only as many as fit.
-      if (outside && k >= open.length) { m.visible = false; return; }
+      if (outside && k >= drillSlots.length) { m.visible = false; return; }
       if (outside) {
         // On its mount, pointing out of the sphere; it pushes out while cutting.
-        const out = mountAt(open[k]);
+        const out = mountAt(drillSlots[k]);
         const kick = s.reduced ? 0 : 0.07 * body.size * cutPulse;
         const base = center.map((n, i) => n + out[i] * (body.radius * 0.92 + kick));
         m.position.set(...base);
@@ -1001,16 +1008,21 @@ export function createView3d(canvas) {
       // are drawn over it, inside the see-through hull, in every view.
       m.renderOrder = 10;
     });
-    const lamps = outside ? Math.max(0, Math.min(maxLamps, s.sideLamps ?? 0, open.length - nextMount)) : 0;
-    while (lampHeads.length < lamps) {
+    // Lamp heads, thruster nozzles and chain mounts on their mounts, facing out.
+    const heads = outside ? onMounts.filter(p => headLook[p.kind]) : [];
+    while (lampHeads.length < heads.length) {
       const m = new THREE.Mesh(lampHeadGeometry, lampHeadMaterial);
       scene.add(m);
       lampHeads.push(m);
     }
     lampHeads.forEach((m, k) => {
-      m.visible = k < lamps;
-      if (!m.visible) return;
-      const out = mountAt(open[nextMount + k]);
+      const p = heads[k];
+      m.visible = !!p;
+      if (!p) return;
+      const look = headLook[p.kind];
+      m.geometry = look.geometry;
+      m.material = look.material;
+      const out = mountAt(p.slot, p.kind === 'anchor_chain');
       const base = center.map((n, i) => n + out[i] * body.radius * 0.95);
       m.position.set(...base);
       m.lookAt(base[0] + out[0], base[1] + out[1], base[2] + out[2]);
