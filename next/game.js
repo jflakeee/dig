@@ -2818,6 +2818,8 @@ function frame(time) {
         mounted: !!save?.front && save.drillCondition !== 0,
         minerals: !!save?.front,
         working,
+        // Forward speed as a share of full thrust, for the exhaust.
+        speed: Math.max(0, velocity.reduce((n, v, i) => n + v * forward(yaw, pitch)[i], 0)) / 1.9,
         dt: drawDt,
         blockOptions: save?.front ? blockOptions() : [1],
         mining: save?.front && save.drillCondition !== 0 ? mining : null,

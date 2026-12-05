@@ -23,3 +23,21 @@ test('orbiting turns about the forward axis; the frame maps to world', () => {
   assert.deepEqual(orbitAbout([1, 0, 0.5], Math.PI / 2).map(v => +v.toFixed(9)), [0, 1, 0.5]);
   assert.deepEqual(toWorld([1, 2, 3], [1, 0, 0], [0, 1, 0], [0, 0, 1]), [1, 2, 3]);
 });
+
+test('drills gather ahead while cutting; the dropper swings back as it drops', async () => {
+  const { gatherForward, gatherBack, dropSwing } = await import('../next/mounts.js');
+  const side = [1, 0, 0], behind = [0, 0.6, -0.8];
+  assert.deepEqual(gatherForward(side, 0), side);
+  for (const d of [side, behind]) {
+    const g = gatherForward(d, 1);
+    assert.ok(Math.abs(Math.hypot(...g) - 1) < 1e-9);
+    assert.ok(g[2] > 0.7, String(g));
+    assert.ok(gatherBack(d, 1)[2] < -0.7);
+  }
+  // It keeps its side of the ring.
+  assert.ok(gatherForward(side, 1)[0] > 0 && gatherForward([0, -1, 0], 1)[1] < 0);
+  assert.equal(dropSwing(-1), 0);
+  assert.equal(dropSwing(0.15), 1);
+  assert.ok(dropSwing(0.8) > 0 && dropSwing(0.8) < 1);
+  assert.equal(dropSwing(2), 0);
+});

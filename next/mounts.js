@@ -16,3 +16,18 @@ export function mountDirections(n) {
 export const orbitAbout = ([x, y, z], angle) => [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle), z];
 // Machine frame to world.
 export const toWorld = ([x, y, z], right, up, forward) => [0, 1, 2].map(i => right[i] * x + up[i] * y + forward[i] * z);
+// Motion on the orbit (docs/dig-sphere-mounts.md §3, stage 4), in the
+// machine frame. `share` 0 leaves a direction where it is; 1 moves it into
+// the front (drills while cutting) or back (the dropper as it drops)
+// hemisphere, keeping its side, so the ring still reads as a ring.
+const unit = v => { const n = Math.hypot(...v) || 1; return v.map(x => x / n); };
+function toward(dir, share, sign) {
+  if (!(share > 0)) return dir;
+  const [x, y, z] = dir;
+  const target = unit([x * 0.6, y * 0.6, sign * (Math.abs(z) + 1)]);
+  return unit(dir.map((v, i) => v + (target[i] - v) * Math.min(1, share)));
+}
+export const gatherForward = (dir, share) => toward(dir, share, 1);
+export const gatherBack = (dir, share) => toward(dir, share, -1);
+// How far the dropper swings back: quickly at the drop, easing back over a second.
+export const dropSwing = since => since >= 0 && since < 1.2 ? (since < 0.15 ? since / 0.15 : 1 - (since - 0.15) / 1.05) : 0;
