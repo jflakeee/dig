@@ -3,7 +3,8 @@
 // the machine's frame [right, up, forward]; index 0 sits nearest straight
 // ahead and the rest run front to back. Trial values.
 export const maxMounts = 64;
-export const mountCount = scale => Math.min(maxMounts, Math.max(6, Math.floor(6 + 4 * (scale * scale - 1) + 1e-9)));
+// `bonus`: extra mounts from the body upgrade's milestones (next/upgrades.js).
+export const mountCount = (scale, bonus = 0) => Math.min(maxMounts, Math.max(6, Math.floor(6 + 4 * (scale * scale - 1) + 1e-9) + bonus));
 const golden = Math.PI * (3 - Math.sqrt(5));
 export function mountDirections(n) {
   return Array.from({length: n}, (_, i) => {

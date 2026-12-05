@@ -874,7 +874,7 @@ export function createView3d(canvas) {
     // lit directions sweep around the machine (docs/dig-sphere-mounts.md §6-4).
     // Cones overlap near the hull, so each lamp dims as more are added
     // (1/√n): the space stays dark beyond them instead of washing out.
-    const lampDirs = mountDirections(mountCount(body?.scale ?? 1));
+    const lampDirs = mountDirections(body?.mounts ?? mountCount(body?.scale ?? 1));
     const lampSlots = (s.pieces ?? []).filter(p => p.kind === 'mount_lamp' && p.slot < lampDirs.length).map(p => p.slot);
     const fixed = lampWorld(maxLamps, right, up, d);
     const sides = fixed.map((v, i) => i < lampSlots.length ? toWorld(orbitAbout(lampDirs[lampSlots[i]], motion.orbit), right, up, d) : v);
@@ -979,7 +979,7 @@ export function createView3d(canvas) {
     // Mount points on the sphere (next/mounts.js), turned with the orbit.
     // Every piece sits on its saved mount; the base drill takes the free
     // mount nearest the front. Chains alone stay fixed to the heading.
-    const dirs = mountDirections(mountCount(body?.scale ?? 1));
+    const dirs = mountDirections(body?.mounts ?? mountCount(body?.scale ?? 1));
     const mountAt = (k, still, shape) => {
       const local = still ? dirs[Math.min(k, dirs.length - 1)] : orbitAbout(dirs[Math.min(k, dirs.length - 1)], motion.orbit);
       return toWorld(shape ? shape(local) : local, right, up, d);

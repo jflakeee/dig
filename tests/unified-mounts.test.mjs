@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mountCount, mountDirections, orbitAbout, toWorld, maxMounts } from '../next/mounts.js';
 
 test('mounts grow with the body surface: 6, 11, 18, 38, at most 64', () => {
-  assert.deepEqual([1, 1.5, 2, 3, 10].map(mountCount), [6, 11, 18, 38, maxMounts]);
+  assert.deepEqual([1, 1.5, 2, 3, 10].map(s => mountCount(s)), [6, 11, 18, 38, maxMounts]);
   assert.equal(mountCount(0.5), 6);
 });
 

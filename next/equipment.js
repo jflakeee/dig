@@ -1,5 +1,5 @@
 import { mountCount, mountDirections } from './mounts.js';
-import { bodyScale, fittedCount } from './upgrades.js';
+import { bodyScale, fittedCount, mountBonus } from './upgrades.js';
 // Remote devices fit on the sphere's mounts (docs/dig-sphere-mounts.md §2):
 // `s.mounts` holds one piece or null per mount, front first. Any device on
 // any mount, as many of a kind as there is room for. Effects are trial
@@ -48,7 +48,7 @@ export function freeMount(mounts, kind) {
 // new mount nearest its old direction; pieces with no room go back to
 // storage. Mutates s and returns it.
 export function fitMounts(s) {
-  const n = mountCount(bodyScale(s)), old = s.mounts ?? [];
+  const n = mountCount(bodyScale(s), mountBonus(s)), old = s.mounts ?? [];
   if (old.length === n) return s;
   const from = mountDirections(old.length), to = mountDirections(n), next = Array(n).fill(null);
   old.forEach((p, i) => {
