@@ -60,7 +60,15 @@ export const drillSize = s => 1 + 0.35 * level(s, 'bore');
 // wider tunnel to clear for each step forward (radius squared), so the cut
 // grows with it; otherwise an enlarged body crawls as if wedged in the rock.
 export const bodyScale = s => bodyRadius(s) / baseRadius;
-export const cellsPerStroke = s => Math.max(1, Math.round(drillCount(s) * (1 + level(s, 'bore')) * 2 ** milestonesReached(s, 'bore') * bodyScale(s) ** 2));
+// The cut before its soft cap: drills × bore × milestones × cross-section.
+export const rawCut = s => Math.max(1, Math.round(drillCount(s) * (1 + level(s, 'bore')) * 2 ** milestonesReached(s, 'bore') * bodyScale(s) ** 2));
+// A visible soft cap (reports/인크리멘털 게임 설계 원칙.md, 2순위): past the
+// start t the cut grows as t·(x/t)^p. Two research topics move it (t 64 →
+// 128, p 0.8 → 0.85). A save still takes at most 256 cells (blocks.js maxCut).
+const topicDone = (s, id) => !!s?.topics?.done?.includes(id);
+export const cutCap = s => ({start: topicDone(s, 'cut_balance') ? 128 : 64, power: topicDone(s, 'cut_damping') ? 0.85 : 0.8});
+export const softCap = (x, start, power) => x <= start ? x : Math.round(start * (x / start) ** power);
+export const cellsPerStroke = s => { const {start, power} = cutCap(s); return softCap(rawCut(s), start, power); };
 // Cells drawn around the machine: 15, +3 for each lamp (the fitted work lamp
 // and each added one), at most 30 for the cost of drawing (docs/dig-genre-mechanics.md §1).
 export const viewReach = s => Math.min(30, 15 + 3 * lampCount(s));

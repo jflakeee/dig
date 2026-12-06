@@ -246,3 +246,20 @@ test('a body milestone adds mounts at once; the fitted pieces keep their places'
   assert.ok(s.mounts.length >= before.mounts.length + 4, s.mounts.length + ' vs ' + before.mounts.length);
   assert.equal(s.mounts.filter(Boolean).length, 1);
 });
+
+test('the cut tapers past 64 cells as t·(x/t)^0.8; two topics move the start and soften the power', async () => {
+  const { softCap, cutCap, rawCut, cellsPerStroke } = await import('../next/upgrades.js');
+  assert.equal(softCap(40, 64, 0.8), 40);
+  assert.equal(softCap(64, 64, 0.8), 64);
+  assert.equal(softCap(256, 64, 0.8), Math.round(64 * 4 ** 0.8));
+  assert.ok(softCap(256, 64, 0.85) > softCap(256, 64, 0.8));
+  const s = topics => ({upgrades: {bore: 25, body: 0}, topics: {done: topics, job: null}});
+  // Bore 25: 26 × 2² = 104 raw cells.
+  assert.equal(rawCut(s([])), 104);
+  assert.deepEqual(cutCap(s([])), {start: 64, power: 0.8});
+  assert.equal(cellsPerStroke(s([])), Math.round(64 * (104 / 64) ** 0.8));
+  assert.equal(cellsPerStroke(s(['cut_balance'])), 104);
+  assert.deepEqual(cutCap(s(['cut_balance', 'cut_damping'])), {start: 128, power: 0.85});
+  // Below the start nothing changes.
+  assert.equal(cellsPerStroke({upgrades: {bore: 1, body: 0}}), 2);
+});

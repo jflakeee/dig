@@ -5,7 +5,7 @@ import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
-import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus } from './upgrades.js';
+import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap } from './upgrades.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
@@ -1288,6 +1288,10 @@ function showLayout() {
 }
 // Upgrade rows in fixed order, updated in place.
 function showUpgrades() {
+  // The cut per stroke, and where and how it starts to taper.
+  const raw = rawCut(save), {start, power} = cutCap(save), cut = cellsPerStroke(save);
+  setText(el('cut-note'), '한 번에 깎는 블록 ' + num(cut) + '칸' + (raw > start ? ' (감쇠 전 ' + num(raw) + '칸)' : '') +
+    ' · 효율 감쇠 시작 ' + start + '칸, 지수 ' + power + (cut > 256 ? ' · 저장 한 번에 최대 256칸' : ''));
   const upgradeRank = id => { const cost = upgradeCost(save, id); return !cost ? 2 : affords(save, cost) ? 0 : 1; };
   syncRows(el('upgrade-list'), readyFirst('upgrades', upgradeIds, upgradeRank).map(key => ({key})), () => {
     const make = document.createElement('button');
