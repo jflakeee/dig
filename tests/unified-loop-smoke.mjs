@@ -61,8 +61,28 @@ try {
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).drillLayout.shape === 'ring', key);
   await page.locator('#menu').click();
 
+  // Recasting (docs/dig-recast.md): previewed under the upgrades, confirmed,
+  // then the economy starts over with the echo and the starting kit.
+  await edit(`s.blocksMined = 25000; s.upgrades.bore = 4; s.credits = 500;`);
+  await page.reload();
+  await page.locator('#menu').waitFor({timeout: 60000});
+  await page.locator('#menu').click();
+  await page.locator('#tab-work').click();
+  await page.locator('#card-workshop').click();
+  await page.locator('#recast-note', {hasText: '잔향 0 → 1'}).waitFor({timeout: 10000});
+  await page.locator('#recast-go').click();
+  await page.locator('#ask-yes').click();
+  await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).recast.echo === 1, key, {timeout: 20000});
+  const cast = await read();
+  assert.deepEqual([cast.upgrades.bore, cast.credits], [0, 0]);
+  assert.ok(cast.recast.mined >= 25000);
+  assert.ok(cast.blocksMined < 1000 && cast.minerals.iron >= 24);
+  if (!await page.locator('#panel').isVisible()) await page.locator('#menu').click();
+  if (!await page.locator('#recast-note').isVisible()) await page.locator('#card-workshop').click();
+  await page.locator('#recast-note', {hasText: '다음 잔향까지'}).waitFor({timeout: 10000});
+
   assert.deepEqual(errors, []);
-  console.log('Laser mounts then fires and wears, reversed drag, drill layout chosen: passed.');
+  console.log('Laser mounts then fires and wears, reversed drag, drill layout chosen, recast: passed.');
 } finally {
   await browser.close();
 }
