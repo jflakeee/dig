@@ -68,7 +68,11 @@ export const rawCut = s => Math.max(1, Math.round(drillCount(s) * (1 + level(s, 
 const topicDone = (s, id) => !!s?.topics?.done?.includes(id);
 export const cutCap = s => ({start: topicDone(s, 'cut_balance') ? 128 : 64, power: topicDone(s, 'cut_damping') ? 0.85 : 0.8});
 export const softCap = (x, start, power) => x <= start ? x : Math.round(start * (x / start) ** power);
-export const cellsPerStroke = s => { const {start, power} = cutCap(s); return softCap(rawCut(s), start, power); };
+// Each echo from recasting (next/recast.js) adds 5% after the soft cap, so
+// the cap does not eat it.
+export const echoStep = 0.05;
+export const echoBoost = s => 1 + echoStep * (s?.recast?.echo ?? 0);
+export const cellsPerStroke = s => { const {start, power} = cutCap(s); return Math.max(1, Math.round(softCap(rawCut(s), start, power) * echoBoost(s))); };
 // Cells drawn around the machine: 15, +3 for each lamp (the fitted work lamp
 // and each added one), at most 30 for the cost of drawing (docs/dig-genre-mechanics.md §1).
 export const viewReach = s => Math.min(30, 15 + 3 * lampCount(s));

@@ -18,6 +18,7 @@ import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, sa
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange } from './upgrades.js';
 import { maxLamps } from './lamps.js';
+import { freshRecast, validRecast, echoTotal, echoGain, recastKit } from './recast.js';
 import { automations, fresh as freshAutomation, validAutomation, repairThresholds, defaultRepairBelow } from './automation.js';
 import { winChance, maxPieces, baseValue, validMultiple, validGambleLog } from './gamble.js';
 import { valueOf } from './trade.js';
@@ -34,7 +35,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 35;
+export const saveVersion = 36;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -136,7 +137,8 @@ export const migrations = {
     });
     return out;
   },
-
+  // Recasting (docs/dig-recast.md): the echo and the blocks of earlier casts.
+  35: s => ({...s, recast: freshRecast()}),
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
 // A lot closes once the market clock passes the end of its cycle: a bid at or
@@ -558,6 +560,7 @@ const fresh = () => ({
   parts: {},
   keep: [],
   cycles: 0,
+  recast: freshRecast(),
   session: null,
   arrivalRadius: 1.64,
   arrivalStrength: 2.8,
@@ -610,7 +613,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
+    validUpgrades(s.upgrades) && validRecast(s.recast) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -817,7 +820,7 @@ export function restoreShare(s) {
 export const partNames = {session: '현재 세계(위치·지형)', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
   specimens: '시료', captures: '포집 대기', auctions: '경매', bids: '입찰', sold: '이번 주기 판매 기록', pureLog: '단일 물질 도감',
   automation: '자동화', topics: '연구 주제', parts: '부품', keep: '보관 표시', elements: '원소', minerals: '광물',
-  variants: '광물 세부종', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
+  variants: '광물 세부종', recast: '재주조 기록', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
 export function diagnoseSave() {
   const raw = localStorage.getItem(saveKey);
   if (raw === null) return null;
@@ -1390,6 +1393,32 @@ function step(s, operation, session) {
         s.ending = null;
         s.cycles++;
         break;
+      case 'recast': {
+        // Melts the frame and casts it again (docs/dig-recast.md): upgrades,
+        // minerals, credits, bids, wagons and this cast's blocks go; research,
+        // books, automation, endings, pieces and the world stay.
+        const gain = echoGain(s);
+        if (!s.front || gain < 1) throw Error('아직 재주조로 얻을 잔향이 없습니다.');
+        if (!operation.confirm) throw Error('재주조는 확인 후 진행합니다.');
+        const echo = s.recast.echo + gain;
+        s.recast = {count: s.recast.count + 1, echo, mined: s.recast.mined + s.blocksMined};
+        s.blocksMined = 0;
+        s.upgrades = Object.fromEntries(Object.keys(s.upgrades).map(k => [k, 0]));
+        s.minerals = {};
+        s.variants = {};
+        s.rocks = 0;
+        s.cargo = [0, 0, 0];
+        s.credits = 0;
+        s.bids = [];
+        s.wagons = [];
+        s.leftBehind = 0;
+        s.sold = {cycle: -1, counts: {}};
+        for (const [id, n] of Object.entries(recastKit(echo))) {
+          if (id === 'rock') s.rocks += n;
+          else s.minerals[id] = (s.minerals[id] ?? 0) + n;
+        }
+        break;
+      }
       case 'take-stored': {
         // An item of a single-substance store: it lay in the saved world and is
         // gone from the one sent now; it becomes its store's one kind.

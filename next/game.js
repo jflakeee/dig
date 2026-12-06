@@ -5,7 +5,8 @@ import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
-import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap } from './upgrades.js';
+import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost } from './upgrades.js';
+import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
@@ -1286,12 +1287,33 @@ function showLayout() {
   group('layout-shape', layoutShapes, 'shape', shapeOk);
   el('layout-shape').hidden = el('layout-shape-label').hidden = !shapeOk;
 }
+// Recasting preview: the echo it would bring, the cut after, the starting
+// kit and what goes and stays (docs/dig-recast.md §6).
+const kitText = kit => Object.entries(kit).map(([id, n]) => mineralName(id) + ' ' + num(n)).join(' · ');
+function showRecast() {
+  const echo = save.recast?.echo ?? 0, gain = echoGain(save), next = echo + gain;
+  el('recast-go').hidden = !gain;
+  el('recast-go').disabled = false;
+  setText(el('recast-note'), gain
+    ? '재주조 · 잔향 ' + echo + ' → ' + next + ' (+' + gain + ') · 절삭 ×' + echoBoostOf(echo).toFixed(2) + ' → ×' + echoBoostOf(next).toFixed(2) +
+      ' · 시작 재료: ' + kitText(recastKit(next)) + ' · 초기화: 강화·화물칸·크레딧·광물 · 보존: 연구·도감·자동화·장비·수집품'
+    : '재주조 · 잔향 ' + echo + (echo ? ' (절삭 ×' + echoBoostOf(echo).toFixed(2) + ')' : '') + ' · 다음 잔향까지 ' + num(blocksToNextEcho(save)) + '블록');
+}
+el('recast-go').onclick = () => {
+  const echo = save.recast?.echo ?? 0, next = echo + echoGain(save);
+  ask('재주조하면 강화·화물칸·크레딧·광물이 초기화됩니다. 잔향 ' + echo + ' → ' + next + ', 절삭 ×' + echoBoostOf(next).toFixed(2) + '.', () => {
+    if (blocked(el('recast-go'), message)) return;
+    write({type: 'recast', confirm: true}, () => message('재주조 완료 · 잔향 ' + save.recast.echo + ' · 절삭 ×' + echoBoost(save).toFixed(2)));
+  }, {yes: '재주조', no: '취소'});
+};
 // Upgrade rows in fixed order, updated in place.
 function showUpgrades() {
   // The cut per stroke, and where and how it starts to taper.
   const raw = rawCut(save), {start, power} = cutCap(save), cut = cellsPerStroke(save);
   setText(el('cut-note'), '한 번에 깎는 블록 ' + num(cut) + '칸' + (raw > start ? ' (감쇠 전 ' + num(raw) + '칸)' : '') +
-    ' · 효율 감쇠 시작 ' + start + '칸, 지수 ' + power + (cut > 256 ? ' · 저장 한 번에 최대 256칸' : ''));
+    ' · 효율 감쇠 시작 ' + start + '칸, 지수 ' + power + (save.recast?.echo ? ' · 잔향 ×' + echoBoost(save).toFixed(2) : '') +
+    (cut > 256 ? ' · 저장 한 번에 최대 256칸' : ''));
+  showRecast();
   const upgradeRank = id => { const cost = upgradeCost(save, id); return !cost ? 2 : affords(save, cost) ? 0 : 1; };
   syncRows(el('upgrade-list'), readyFirst('upgrades', upgradeIds, upgradeRank).map(key => ({key})), () => {
     const make = document.createElement('button');
@@ -1533,7 +1555,13 @@ el('section-back').onclick = () => {
   document.getElementById('card-' + from)?.focus({preventScroll: true});
 };
 const announced = {capture: null, hazard: ''};
+// The first recast is offered once per visit, until one is made.
+let recastOffered = false;
 function hud(now = false) {
+  if (save?.front && !recastOffered && !save.recast?.count && echoGain(save) > 0) {
+    recastOffered = true;
+    message('재주조할 수 있습니다 · 제작 메뉴의 강화 아래에서 잔향을 미리 볼 수 있습니다');
+  }
   // Credits at the top of the screen, once the machine has its drill.
   el('credits-top').hidden = !save?.front;
   if (save?.front) setText(el('credits-top').firstElementChild, num(save.credits ?? 0));
