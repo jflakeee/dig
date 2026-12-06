@@ -33,6 +33,18 @@ const context = await browser.newContext({
 });
 // This route exercises continuous drilling across a solid-rock boundary.
 await context.addInitScript(() => { Math.random = () => 0.12; });
+// Every text the fabrication notice shows, recorded in the page: a notice
+// drawn for 3 s on a slow runner can fall between two visibility polls.
+await context.addInitScript(() => {
+  window.__toasts = [];
+  addEventListener('DOMContentLoaded', () => {
+    const toast = document.getElementById('fabrication');
+    if (!toast) return;
+    const note = () => { if (!toast.hidden && toast.textContent) window.__toasts.push(toast.textContent); };
+    new MutationObserver(note).observe(toast, {childList: true, characterData: true, subtree: true, attributes: true});
+    note();
+  });
+});
 const page = await context.newPage();
 page.on('pageerror', (e) => errors.push(e.message));
 const key = 'dig-unified-v1';
@@ -67,7 +79,13 @@ try {
   await page.getByText('기본 드릴 제작중',{exact:true}).waitFor();
   await page.reload();
   assert.equal((await read()).craftReadyAt,building.craftReadyAt);
-  await page.getByText('기본 드릴 장착함',{exact:true}).waitFor();
+  await page.waitForFunction(() => window.__toasts.includes('기본 드릴 장착함'), null, {timeout: 30000}).catch(async e => {
+    // Leave what the page saw for the next failure on CI.
+    console.log('mounted notice missing', JSON.stringify(await page.evaluate(k => ({toasts: window.__toasts,
+      front: JSON.parse(localStorage.getItem(k)).front, ready: JSON.parse(localStorage.getItem(k)).craftReadyAt, now: Date.now(),
+      at: sessionStorage.getItem('dig-mounted-at'), shown: sessionStorage.getItem('dig-mounted-at-shown')}), key)));
+    throw e;
+  });
   await page.locator('#credits-top').filter({hasText: '크레딧'}).waitFor();
   assert.equal(
     await page
