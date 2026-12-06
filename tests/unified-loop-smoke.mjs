@@ -63,7 +63,7 @@ try {
 
   // Recasting (docs/dig-recast.md): previewed under the upgrades, confirmed,
   // then the economy starts over with the echo and the starting kit.
-  await edit(`s.blocksMined = 25000; s.upgrades.bore = 4; s.credits = 500;`);
+  await edit(`s.blocksMined = 65000; s.upgrades.bore = 4; s.credits = 500;`);
   await page.reload();
   await page.locator('#menu').waitFor({timeout: 60000});
   await page.locator('#menu').click();
@@ -75,7 +75,7 @@ try {
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).recast.echo === 1, key, {timeout: 20000});
   const cast = await read();
   assert.deepEqual([cast.upgrades.bore, cast.credits], [0, 0]);
-  assert.ok(cast.recast.mined >= 25000);
+  assert.ok(cast.recast.mined >= 65000);
   assert.ok(cast.blocksMined < 1000 && cast.minerals.iron >= 24);
   if (!await page.locator('#panel').isVisible()) await page.locator('#menu').click();
   if (!await page.locator('#recast-note').isVisible()) await page.locator('#card-workshop').click();
