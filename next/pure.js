@@ -45,10 +45,10 @@ export function pureVein(seed, chunk, epoch, trips) {
 }
 // What a block yields, a pure vein overriding the usual roll: its one mineral
 // and sub-species, no companion.
-export function yieldAt(seed, chunk, epoch, index, trips) {
+export function yieldAt(seed, chunk, epoch, index, trips, layer = 'dump') {
   const vein = pureVein(seed, chunk, epoch, trips);
   return vein ? {base: vein.mineral, baseVariant: vein.variant, companion: null, companionVariant: null, pure: true}
-    : blockYield(seed, chunk, epoch, index);
+    : blockYield(seed, chunk, epoch, index, undefined, layer);
 }
 
 // Single-substance stores in warehouse chunks (docs/dig-pure-chunks.md §1):

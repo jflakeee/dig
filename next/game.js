@@ -6,6 +6,7 @@ import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost } from './upgrades.js';
+import { layers, layerIds, layerOpen, layerDepth } from './layers.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle } from './save.js';
@@ -244,7 +245,7 @@ function loadWorld() {
   discoveryNoticeUntil = 0;
   laserJob = null;
   hull = session?.hull ?? 100;
-  world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0));
+  world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer);
   pos = session?.pos ?? [0.5, 0.5, 0.5];
   velocity = session?.velocity ?? [0, 0, 0];
   drift = session?.drift ?? [0,0,0];
@@ -598,6 +599,7 @@ function topicRank(id) {
   return ready ? 0 : 1;
 }
 function showTopics() {
+  showPortalTarget();
   const job = save.topics.job;
   el('topic-status').textContent = job ? '· ' + topics[job.id].label + ' 남은 ' + Math.max(0, Math.ceil(job.endsAt - save.marketTime)) + '초'
     : '· ' + save.topics.done.length + ' / ' + topicIds.length;
@@ -1292,6 +1294,22 @@ function showLayout() {
   group('layout-shape', layoutShapes, 'shape', shapeOk);
   el('layout-shape').hidden = el('layout-shape-label').hidden = !shapeOk;
 }
+// The portal destination picker: the heap and every layer research opened.
+function showPortalTarget() {
+  const open = layerIds.filter(id => layerOpen(save, id));
+  el('portal-target').hidden = el('portal-target-label').hidden = open.length < 2;
+  if (open.length < 2) return;
+  syncRows(el('portal-target'), open.map(id => ({key: id, label: layers[id].label})), () => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.onclick = () => write({type: 'set-portal-target', layer: b.row.key}, () => message('포탈 목적지 · ' + layers[b.row.key].label));
+    return b;
+  }, (b, r) => {
+    setText(b, r.label);
+    b.setAttribute('aria-checked', String((save.portalTarget ?? 'dump') === r.key));
+  });
+}
 // Recasting preview: the echo it would bring, the cut after, the starting
 // kit and what goes and stays (docs/dig-recast.md §6).
 const kitText = kit => Object.entries(kit).map(([id, n]) => mineralName(id) + ' ' + num(n)).join(' · ');
@@ -1742,7 +1760,7 @@ async function write(op, after) {
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
-      const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1));
+      const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1), save.portalTarget);
       session = {hull,pos:[0.5,0.5,0.5],velocity:[0,0,0],drift,yaw:0,pitch:0,sensor:false,entered:-1,world:destination.snapshot()};
     }
     const before = save;
@@ -2416,7 +2434,8 @@ function move(dt, speed = velocity) {
     write({type: 'transit', radius: entered.radius, opening: world.portalRadius(entered), strength: entered.strength}, () => {
       loadWorld();
       setTimeout(() => el('transit-fade').classList.remove('on'), reducedMotion ? 0 : 200);
-      message('포탈 통과 완료');
+      const depth = layerDepth(save.layer, world.seed);
+      message('포탈 통과 완료' + (depth ? ' · ' + layers[save.layer].label + ' · 깊이 ' + num(depth) + ' km' : ''));
       // The clock cannot tell whether this is the past or the future.
       el('memory-line').textContent = arrivalReading(save.marketSeed, save.trips).line;
       memoryUntil = age + 8;

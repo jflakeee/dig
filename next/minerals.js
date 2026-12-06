@@ -67,6 +67,33 @@ export const table = [
   [500, 'gold', [['silver_ore', 2000]]],
   [200, null, [['ilmenite', 4000], ['wolframite', 3000], ['platinum', 2000], ['diamond', 1000]]],
 ];
+// Earth's layers beneath the heap (next/layers.js): no household goods, so
+// fewer rocks; the mantle is olivine-dark with chromite and diamond, the
+// core iron and nickel with the platinum group. Trial values.
+export const layerTables = {
+  dump: table,
+  crust: [
+    [6000, 'rock', [['quartz', 2500], ['kaolinite', 1500], ['copper_ore', 800]]],
+    [1500, 'coal', [['graphite', 1000], ['pyrite', 800]]],
+    [1500, 'iron', [['nickel_ore', 800], ['chromite', 500]]],
+    [600, 'gold', [['silver_ore', 2500]]],
+    [400, null, [['ilmenite', 4000], ['wolframite', 3500], ['platinum', 1500], ['diamond', 1000]]],
+  ],
+  mantle: [
+    [4000, 'rock', [['chromite', 1500], ['nickel_ore', 800]]],
+    [2500, 'iron', [['nickel_ore', 3000], ['chromite', 3000]]],
+    [1500, 'chromite', [['platinum', 800]]],
+    [500, 'graphite', [['diamond', 2000]]],
+    [1500, null, [['diamond', 3000], ['platinum', 2500], ['ilmenite', 2500], ['wolframite', 2000]]],
+  ],
+  core: [
+    [500, 'rock', []],
+    [5000, 'iron', [['nickel_ore', 5000]]],
+    [2500, 'nickel_ore', [['iron', 3000]]],
+    [1000, 'gold', [['silver_ore', 1000], ['platinum', 2000]]],
+    [1000, null, [['platinum', 6000], ['wolframite', 2000], ['ilmenite', 2000]]],
+  ],
+};
 // Index of the band holding a sample in [0, 1).
 function band(shares, sample) {
   const point = Math.floor(sample * 10000);
@@ -80,9 +107,9 @@ function band(shares, sample) {
 // Yield of one block, fixed by world seed, chunk coordinate, generation and
 // cell index. Base and companion use separate samples.
 // Sub-species are separate samples, so adding them left base and companion rolls unchanged.
-export function blockYield(seed, chunk, epoch, index, random = key => roll(seed, key)) {
-  const key = cellKey(chunk, epoch, index);
-  const row = table[band(table.map(r => r[0]), random(key + 'base'))];
+export function blockYield(seed, chunk, epoch, index, random = key => roll(seed, key), layer = 'dump') {
+  const key = cellKey(chunk, epoch, index), rows = layerTables[layer] ?? table;
+  const row = rows[band(rows.map(r => r[0]), random(key + 'base'))];
   const entries = row[2];
   const pick = entries[band(entries.map(e => e[1]), random(key + 'companion'))]?.[0] ?? null;
   const base = row[1] === null ? pick : row[1], companion = row[1] === null ? null : pick;

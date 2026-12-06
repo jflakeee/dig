@@ -30,7 +30,8 @@ export const canAnalyze = kind => !!studies[kind];
 // Research topics (docs/dig-4d-research-discovery-memory-detail-20261125.md 3):
 // studied on the market clock like analyses, one at a time; each unlocks a
 // recipe or a reading and never changes what a block or a trade yields,
-// except the two cut topics, which move the cut's soft cap (next/upgrades.js).
+// except the two cut topics, which move the cut's soft cap (next/upgrades.js),
+// and portal tuning, which opens Earth layers as destinations (next/layers.js).
 // [id, label, prerequisite, energy, element grams, seconds, unlock]. Trial values.
 const topicTable = [
   ['mineral_assay', '광물 분석', null, 10, {Si: 3}, 30, '화물 목록에 광물별 주요 원소를 표시'],
@@ -41,6 +42,10 @@ const topicTable = [
   ['drill_shape', '드릴 배치 구조', 'drill_direction', 25, {Fe: 3, Si: 3}, 90, '드릴 구조 선택 (일렬 / 고리 / 십자)'],
   ['cut_balance', '절삭 하중 분산', 'drill_shape', 30, {Fe: 4, W: 1}, 120, '절삭 감쇠 시작점 64칸 → 128칸'],
   ['cut_damping', '절삭 공진 억제', 'cut_balance', 40, {W: 2, C: 4}, 180, '절삭 감쇠 지수 0.8 → 0.85 (덜 줄어듦)'],
+  // Portal tuning (docs/dig-world-expansion.md §3-2): the next portal leads
+  // to the real Earth beneath the heap instead.
+  ['portal_tuning', '포탈 조율 Ⅰ', 'portal_emission', 40, {Ni: 3, Si: 4}, 180, '포탈 목적지 선택: 지각 · 맨틀'],
+  ['portal_tuning_deep', '포탈 조율 Ⅱ', 'portal_tuning', 60, {W: 2, Pt: 1}, 300, '포탈 목적지 선택: 핵'],
 ];
 export const topics = Object.fromEntries(topicTable.map(([id, label, needs, energy, elements, seconds, unlock]) =>
   [id, {id, label, needs, energy, elements, seconds, unlock}]));
