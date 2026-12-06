@@ -1333,3 +1333,17 @@ section .item-detail button {
   font-size: var(--text-s);
 }
 #boost[hidden] { display: none; }
+/* A resonant vein's window: time left, and an arrow when it is off screen. */
+#resonance {
+  display: block;
+  width: fit-content;
+  margin: 6px auto 0;
+  padding: 4px 10px;
+  border: 1px solid #ffd76a;
+  border-radius: 999px;
+  background: #0b1113cc;
+  color: #ffd76a;
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+#resonance[hidden] { display: none; }

@@ -16,8 +16,9 @@ import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById } from './endings.js';
 import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance } from './train.js';
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
-import { upgrades, upgradeCost, validUpgrades, collectorRange } from './upgrades.js';
+import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke } from './upgrades.js';
 import { maxLamps } from './lamps.js';
+import { freshResonance, validResonance, resonanceSeconds, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
 import { freshRecast, validRecast, echoTotal, echoGain, recastKit } from './recast.js';
 import { automations, fresh as freshAutomation, validAutomation, repairThresholds, defaultRepairBelow } from './automation.js';
 import { winChance, maxPieces, baseValue, validMultiple, validGambleLog } from './gamble.js';
@@ -35,7 +36,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 36;
+export const saveVersion = 37;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -139,6 +140,8 @@ export const migrations = {
   },
   // Recasting (docs/dig-recast.md): the echo and the blocks of earlier casts.
   35: s => ({...s, recast: freshRecast()}),
+  // Resonant veins: the next window, the open one and how many were caught.
+  36: s => ({...s, resonance: {...freshResonance(), nextAt: (s.marketTime ?? 0) + 90}}),
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
 // A lot closes once the market clock passes the end of its cycle: a bid at or
@@ -561,6 +564,7 @@ const fresh = () => ({
   keep: [],
   cycles: 0,
   recast: freshRecast(),
+  resonance: freshResonance(),
   session: null,
   arrivalRadius: 1.64,
   arrivalStrength: 2.8,
@@ -613,7 +617,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validRecast(s.recast) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
+    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -820,7 +824,7 @@ export function restoreShare(s) {
 export const partNames = {session: '현재 세계(위치·지형)', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
   specimens: '시료', captures: '포집 대기', auctions: '경매', bids: '입찰', sold: '이번 주기 판매 기록', pureLog: '단일 물질 도감',
   automation: '자동화', topics: '연구 주제', parts: '부품', keep: '보관 표시', elements: '원소', minerals: '광물',
-  variants: '광물 세부종', recast: '재주조 기록', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
+  variants: '광물 세부종', recast: '재주조 기록', resonance: '공명 광맥', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
 export function diagnoseSave() {
   const raw = localStorage.getItem(saveKey);
   if (raw === null) return null;
@@ -1393,6 +1397,22 @@ function step(s, operation, session) {
         s.ending = null;
         s.cycles++;
         break;
+      case 'resonate': {
+        // A window opens on a solid block near the machine once its time has
+        // come; it closes after 13 s of game time (docs/dig-resonance.md).
+        const cell = operation?.cell, r = s.resonance;
+        if (!s.front || !session?.pos || !vector(cell, Number.isSafeInteger) || s.marketTime < r.nextAt || resonantNow(s))
+          throw Error('공명이 아직 일어나지 않았습니다.');
+        const away = Math.hypot(...cell.map((v, i) => v + 0.5 - session.pos[i]));
+        const {chunk, index} = cellOwner(...cell);
+        const at = session.world?.chunks?.find(c => c.x === chunk[0] && c.y === chunk[1] && c.z === chunk[2]);
+        if (away < resonanceNear - 1 || away > resonanceFar + 1 || !at || savedAir(at, index)) throw Error('공명할 수 있는 블록이 아닙니다.');
+        r.cell = cell;
+        r.until = s.marketTime + resonanceSeconds;
+        r.nextAt = r.until + resonanceGap(s.marketSeed, r.count);
+        r.count++;
+        break;
+      }
       case 'recast': {
         // Melts the frame and casts it again (docs/dig-recast.md): upgrades,
         // minerals, credits, bids, wagons and this cast's blocks go; research,
@@ -1458,6 +1478,17 @@ function step(s, operation, session) {
     // One mining event pays its base and companion together, after validation.
     if (found?.pure) notePure(s, 'm:' + found.base);
     if (found) s.blocksMined++;
+    // A resonant block broken in its window pays a lump of its mineral.
+    const r = s.resonance;
+    if (found && r.cell && found.where.cell.every((v, i) => v === r.cell[i])) {
+      if (resonantNow(s)) {
+        const id = lumpMineral(found.base);
+        s.minerals[id] = (s.minerals[id] ?? 0) + lumpSize(cellsPerStroke(s));
+        if (!s.mineralLog.includes(id)) s.mineralLog.push(id);
+        r.caught++;
+      }
+      r.cell = null;
+    }
     // Breaking the block recovers energy from its dust; past the cap it is lost.
     if (found && s.front && energyGain[type]) addEnergy(s, energyGain[type]);
     // Broken from afar (remote devices) beyond the collector's reach, the yield

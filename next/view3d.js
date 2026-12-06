@@ -438,6 +438,20 @@ export function createView3d(canvas) {
     return o;
   });
 
+  // A resonant vein (docs/dig-resonance.md): a gold outline that shows
+  // through the rock and pulses, with a light of its own.
+  const ringOutline = outline.clone();
+  ringOutline.material = outline.material.clone();
+  ringOutline.material.color.set(0xffd76a);
+  ringOutline.material.depthTest = false;
+  ringOutline.children[0].material = outline.children[0].material.clone();
+  ringOutline.children[0].material.color.set(0xffc23a);
+  ringOutline.children[0].material.depthTest = false;
+  ringOutline.renderOrder = 3;
+  scene.add(ringOutline);
+  const ringLight = new THREE.PointLight(0xffc860, 0, 4, 2);
+  scene.add(ringLight);
+
   // Portals: a shader surface on the opening and a coloured glow.
   const portalMaterial = new THREE.ShaderMaterial({
     uniforms: {time: {value: 0}, era: {value: 0}, fade: {value: 1}},
@@ -784,6 +798,9 @@ export function createView3d(canvas) {
   render.setQuality = setQuality;
   // Where the camera stands now (behind the machine from outside), for screen guides.
   render.eye = () => camera.position.toArray();
+  // A world point in normalised screen coordinates, z past 1 when behind.
+  const projected = new THREE.Vector3();
+  render.project = p => projected.set(...p).project(camera).toArray();
   render.quality = () => ({choice: quality.choice, tier: quality.tier});
   return render;
   function render(s, now) {
@@ -934,6 +951,16 @@ export function createView3d(canvas) {
       o.material.opacity = 0.5 + 0.5 * a.progress;
       o.children[0].material.opacity = 0.06 + 0.2 * a.progress;
     });
+    ringOutline.visible = !!s.resonance;
+    if (s.resonance) {
+      const pulse = 0.5 + 0.5 * Math.sin(now * 6);
+      ringOutline.position.set(...s.resonance.map(v => v + 0.5));
+      ringOutline.scale.setScalar(1.05 + 0.1 * pulse);
+      ringOutline.material.opacity = 0.6 + 0.4 * pulse;
+      ringOutline.children[0].material.opacity = 0.15 + 0.2 * pulse;
+      ringLight.position.copy(ringOutline.position);
+    }
+    ringLight.intensity = s.resonance ? 0.8 + 0.6 * Math.sin(now * 6) : 0;
     showPortals(world, center);
     showCrossing(world, center, s.body?.radius ?? 0);
     portalMaterial.uniforms.time.value = now;

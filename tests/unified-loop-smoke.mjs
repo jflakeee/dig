@@ -81,8 +81,17 @@ try {
   if (!await page.locator('#recast-note').isVisible()) await page.locator('#card-workshop').click();
   await page.locator('#recast-note', {hasText: '다음 잔향까지'}).waitFor({timeout: 10000});
 
+  // A resonant vein (docs/dig-resonance.md): once due, a block off the path
+  // rings for 13 s with a countdown.
+  if (await page.locator('#panel').isVisible()) await page.locator('#menu').click();
+  await edit(`s.resonance.nextAt = s.marketTime;`);
+  await page.reload();
+  await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).resonance.count === 1, key, {timeout: 30000});
+  await page.locator('#resonance', {hasText: '공명 광맥'}).waitFor({timeout: 10000});
+  if (process.env.DIG_SHOT) await page.screenshot({path: process.env.DIG_SHOT});
+
   assert.deepEqual(errors, []);
-  console.log('Laser mounts then fires and wears, reversed drag, drill layout chosen, recast: passed.');
+  console.log('Laser mounts then fires and wears, reversed drag, drill layout chosen, recast, resonance: passed.');
 } finally {
   await browser.close();
 }
