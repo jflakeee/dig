@@ -8,9 +8,9 @@ import { createWorld, forward, offset, portalRayDistance, blockingCells } from '
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost } from './upgrades.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
-import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare } from './save.js';
+import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle } from './save.js';
 import { massText } from './composition.js';
-import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid } from './trade.js';
+import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid, volumeFree } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, fitted, drillInterval, sensorRange, anchorMass } from './equipment.js';
 import { mountCount, mountDirections, toWorld } from './mounts.js';
 import { flightSeconds } from './turret.js';
@@ -236,8 +236,9 @@ function loadWorld() {
   const session = save?.session;
   contact = fracture = null;
   lastRockGain = -Infinity;
-  installedUntil = 0;
-  installedPending = false;
+  // A drill mounted just now keeps its notice through a reload of the world
+  // (a save retried after an error reloads it too).
+  if (!save?.front) { installedUntil = 0; installedPending = false; }
   checkpointAge = 0;
   hazardVisible = false;
   discoveryNoticeUntil = 0;
@@ -459,7 +460,10 @@ function showTrade() {
   const sells = sellChoices();
   fillSelect(el('sell-source'), sells.map(([value, label, price]) => [value, label + ' → ' + credit(price)]));
   const sell = sells.find(([value]) => value === el('sell-source').value);
-  el('sell').textContent = sell ? '1개 판매 · ' + credit(sell[2]) : '판매할 물품 없음';
+  // A mineral sells at full price for its first 50 in a market cycle (next/trade.js).
+  const soldId = sell?.[0].startsWith('m|') && sell[0].split('|')[1];
+  const fullLeft = soldId ? Math.max(0, volumeFree - soldThisCycle(save, soldId)) : null;
+  el('sell').textContent = sell ? '1개 판매 · ' + credit(sell[2]) + (soldId ? ' · 이번 주기 정가 남은 ' + num(fullLeft) + '개' : '') : '판매할 물품 없음';
   el('sell').disabled = !sell;
   const stock = marketStock(save.marketSeed, cycle, mineralIds, mineralName);
   const buttons = stock.map(o => '구매 · ' + o.name + (o.durability ? ' (내구도 ' + o.durability + '%)' : '') + ' · ' + credit(o.price) +
@@ -1710,9 +1714,14 @@ function offerRepair() {
 }
 loadWorld();
 // loadWorld clears notices; a drill mounted just before a reload keeps its own.
+// A notice not yet drawn still shows once, however long the reload took;
+// one drawn under 3 s ago keeps its remainder.
 try {
-  const at = Number(sessionStorage.getItem(mountedKey));
-  if (save?.front && at && Date.now() - at < 3000) installedUntil = at + 3000;
+  const at = Number(sessionStorage.getItem(mountedKey)), shown = Number(sessionStorage.getItem(mountedKey + '-shown'));
+  if (save?.front && at && !(shown >= at) && Date.now() - at < 15000) {
+    installedUntil = at + 3000;
+    installedPending = true;
+  } else if (save?.front && shown >= at && Date.now() - shown < 3000) installedUntil = shown + 3000;
 } catch { /* no carried notice */ }
 hud();
 // A press that arrives while a save is running waits for it instead of being
@@ -2956,6 +2965,7 @@ function frame(time) {
     if (installedPending && toast.textContent === '기본 드릴 장착함') {
       installedPending = false;
       installedUntil = Math.max(installedUntil, now + 3000);
+      try { sessionStorage.setItem(mountedKey + '-shown', String(now)); } catch { /* shown here anyway */ }
     }
     if (osc && audio) osc.frequency.setTargetAtTime(contact ? 110+contact.heat*145 : 99,audio.currentTime,0.07);
     if (gain)
