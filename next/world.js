@@ -64,8 +64,10 @@ export function blockingCells(cells, from, step) {
 }
 // Metres within which a single-substance store's goods are drawn to the machine.
 export const storeDraw = 8;
-export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed) {
+export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed, layer = 'dump') {
   seed = (saved?.seed ?? seed ?? Math.random() * 4294967296) >>> 0;
+  // The Earth layer the portal reached (next/layers.js); a saved world keeps its own.
+  layer = saved?.layer ?? layer;
   random ??= key => roll(seed, key);
   terrainRandom ??= random;
   // Times each coordinate has been reset; a new generation rolls new terrain.
@@ -111,18 +113,23 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function localIndex(x, y, z) {
     return (((x + 15) & 31) * side + ((y + 15) & 31)) * side + ((z + 15) & 31);
   }
-  // A chunk's one random portal: whether, which face, and when it opens.
+  // A chunk's one random portal: whether, which way it faces, where and when
+  // it opens. It may open anywhere inside the chunk, not only on a face
+  // (docs/dig-world-expansion.md §3-1).
   function schedulePortal(chunk, owner, id) {
     if (random(id + 'chance') >= portalChance) return;
     const face = Math.floor(random(id + 'face') * 6);
     const ready = elapsed + portalDelay[0] + random(id + 'delay') * (portalDelay[1] - portalDelay[0]);
-    scheduleFace(chunk, owner, Math.floor(face / 2), face % 2 ? 1 : -1, 'random', ready);
+    scheduleFace(chunk, owner, Math.floor(face / 2), face % 2 ? 1 : -1, 'random', ready, random(id + 'depth'));
   }
-  // A face portal's opening: size, place on the face, strength. `ready` is when it opens.
-  function scheduleFace(chunk, owner, axis, sign, cause, ready) {
+  // A portal's opening: size, place, strength. `depth` in [0, 1) sets its
+  // plane between the chunk's two faces on its axis (0.5 and up past the
+  // middle toward `sign`); without it the portal sits on the face.
+  // `ready` is when it opens.
+  function scheduleFace(chunk, owner, axis, sign, cause, ready, depth = null) {
       const id = owner.join(',') + ':' + (chunk.epoch ?? 0) + ':face' + (axis * 2 + Number(sign > 0)) + ':';
       const point = owner.map(n => n * side + 1);
-      point[axis] += sign * side / 2;
+      point[axis] += depth === null ? sign * side / 2 : Math.round((depth - 0.5) * (side - 4));
       const width = 1 + Math.floor(random(id + 'width') * side);
       for (let i = 0; i < 3; i++)
         if (i !== axis) point[i] += Math.floor(random(id + 'offset' + i) * (side - width + 1)) - (side - width) / 2;
@@ -272,7 +279,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     }
   }
   function snapshot() {
-    return {seed, generations: Array.from(generations), elapsed, center, hasMouth, cargoTime, chunks: Array.from(chunks.values(), chunk => {
+    return {seed, layer, generations: Array.from(generations), elapsed, center, hasMouth, cargoTime, chunks: Array.from(chunks.values(), chunk => {
       const {air, ...state} = chunk;
       if (air.size < 1024) return {...state, air: Array.from(air)};
       const bytes = new Uint8Array(side ** 3 / 8);
@@ -511,7 +518,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     let entry = yields.get(key);
     if (!entry || entry.epoch !== (chunk.epoch ?? 0)) {
       if (yields.size > 4096) yields.clear();
-      entry = {epoch: chunk.epoch ?? 0, value: yieldAt(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, localIndex(x, y, z), trips)};
+      entry = {epoch: chunk.epoch ?? 0, value: yieldAt(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, localIndex(x, y, z), trips, layer)};
       yields.set(key, entry);
     }
     return entry.value;

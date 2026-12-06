@@ -18,6 +18,7 @@ import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, sa
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke } from './upgrades.js';
 import { maxLamps } from './lamps.js';
+import { layers, validLayer, layerOpen } from './layers.js';
 import { freshResonance, validResonance, resonanceSeconds, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
 import { freshRecast, validRecast, echoTotal, echoGain, recastKit } from './recast.js';
 import { automations, fresh as freshAutomation, validAutomation, repairThresholds, defaultRepairBelow } from './automation.js';
@@ -36,7 +37,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 37;
+export const saveVersion = 38;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -142,6 +143,8 @@ export const migrations = {
   35: s => ({...s, recast: freshRecast()}),
   // Resonant veins: the next window, the open one and how many were caught.
   36: s => ({...s, resonance: {...freshResonance(), nextAt: (s.marketTime ?? 0) + 90}}),
+  // Portal destinations (docs/dig-world-expansion.md §3-2): the world so far is the heap.
+  37: s => ({...s, layer: 'dump', portalTarget: 'dump'}),
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
 // A lot closes once the market clock passes the end of its cycle: a bid at or
@@ -565,6 +568,8 @@ const fresh = () => ({
   cycles: 0,
   recast: freshRecast(),
   resonance: freshResonance(),
+  layer: 'dump',
+  portalTarget: 'dump',
   session: null,
   arrivalRadius: 1.64,
   arrivalStrength: 2.8,
@@ -617,7 +622,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
+    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && layerOpen(s, s.portalTarget) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -824,7 +829,7 @@ export function restoreShare(s) {
 export const partNames = {session: '현재 세계(위치·지형)', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
   specimens: '시료', captures: '포집 대기', auctions: '경매', bids: '입찰', sold: '이번 주기 판매 기록', pureLog: '단일 물질 도감',
   automation: '자동화', topics: '연구 주제', parts: '부품', keep: '보관 표시', elements: '원소', minerals: '광물',
-  variants: '광물 세부종', recast: '재주조 기록', resonance: '공명 광맥', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
+  variants: '광물 세부종', recast: '재주조 기록', resonance: '공명 광맥', layer: '현재 지층', portalTarget: '포탈 목적지', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
 export function diagnoseSave() {
   const raw = localStorage.getItem(saveKey);
   if (raw === null) return null;
@@ -898,7 +903,7 @@ function step(s, operation, session) {
       // Before the first drill the laser only gathers ordinary rock.
       const seed = session.world.seed, epoch = next.epoch ?? 0;
       found = !Number.isSafeInteger(seed) ? {base: 'rock', companion: null}
-        : s.front ? yieldAt(seed, chunk, epoch, index, s.trips ?? 0)
+        : s.front ? yieldAt(seed, chunk, epoch, index, s.trips ?? 0, s.layer)
         : {base: 'rock', baseVariant: rockVariantAt(seed, chunk, epoch, index), companion: null};
       // The block's work key doubles as the id of whatever it uncovers.
       // A pure vein holds only its mineral: no extra discoveries.
@@ -967,7 +972,8 @@ function step(s, operation, session) {
       }
       case 'drill':
         if (!s.front || s.drillCondition === 0) throw Error('드릴을 사용할 수 없습니다.');
-        if (!operation.rest && Math.random() < 0.05) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
+        // Hot layers wear the drill faster (next/layers.js).
+        if (!operation.rest && Math.random() < 0.05 * (layers[s.layer]?.heat ?? 1)) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
         break;
       case 'fire-device': {
         // The fitted, mounted device spends its energy and one point of durability.
@@ -1022,11 +1028,15 @@ function step(s, operation, session) {
         s.arrivalStrength = operation.strength;
         s.arrivalRadius = operation.radius;
         s.trips = (s.trips ?? Number(s.transited)) + 1;
+        // The portal opens where it was tuned; untuned it reaches the heap.
+        s.layer = s.portalTarget;
         s.transited = true;
         s.session = null;
         break;
       case 'reboot':
         s.insight.rebirth = true;
+        // A rebuilt machine wakes in the heap, wherever it was tuned to.
+        s.layer = 'dump';
         if (operation.loss) {
           if (!vector(operation.loss,n => n === 0 || n === 1)) throw Error('화물 기록 오류');
           s.cargo = (s.cargo ?? [0,0,0]).map((n,i) => Math.max(0,n-operation.loss[i]));
@@ -1396,6 +1406,11 @@ function step(s, operation, session) {
         s.actions = {research: 0, equip: 0, repair: 0};
         s.ending = null;
         s.cycles++;
+        break;
+      case 'set-portal-target':
+        // Where the next portal leads: the heap or an Earth layer research has opened.
+        if (!layerOpen(s, operation?.layer)) throw Error('아직 조율할 수 없는 목적지입니다.');
+        s.portalTarget = operation.layer;
         break;
       case 'resonate': {
         // A window opens on a solid block near the machine once its time has
