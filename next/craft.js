@@ -25,7 +25,10 @@ export function craftCost(s, kind) {
 // The hull mends itself from cargo below this mark, cheapest material first.
 export const hullRepairBelow = 95;
 export const hullRepairs = [{cost: {rock: 2}, gain: 5}, {cost: {iron: 1}, gain: 10}];
-export const owned = (s, id) => id === 'rock' ? s?.rocks ?? 0 : s?.minerals?.[id] ?? 0;
+// What the hold carries, and what can be spent: the hold and the sorting
+// portal's store together (next/vault.js).
+export const held = (s, id) => id === 'rock' ? s?.rocks ?? 0 : s?.minerals?.[id] ?? 0;
+export const owned = (s, id) => held(s, id) + (s?.vault?.minerals?.[id] ?? 0);
 export const affords = (s, cost) => Object.entries(cost).every(([id, n]) => owned(s, id) >= n);
 // The repair the cargo can pay for now, or null.
 export const hullRepairFor = s => hullRepairs.find(r => affords(s, r.cost)) ?? null;

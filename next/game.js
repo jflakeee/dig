@@ -7,6 +7,7 @@ import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost } from './upgrades.js';
 import { layers, layerIds, layerOpen, layerDepth } from './layers.js';
+import { inVault, routes, tidiness, sortTopic } from './vault.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle } from './save.js';
@@ -40,7 +41,7 @@ const lowPower = type => '에너지 부족 · 필요 ' + energyCost[type];
 import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, machineLength, wagonLength, crossingCars } from './train.js';
 let crossing = null;
 import { mineralIds, mineralName, variantName, mineralPiece } from './minerals.js';
-import { craftRecipes, craftCost, affords, owned, hullRepairBelow, hullRepairFor } from './craft.js';
+import { craftRecipes, craftCost, affords, owned, hullRepairBelow, hullRepairFor, held } from './craft.js';
 import { elementSymbols } from './elements.js';
 import { specimenById, specimenLabel } from './specimens.js';
 import { findById, findLabel, findPiece, clockText, alienNotes } from './finds.js';
@@ -742,8 +743,8 @@ function automate() {
   }
   // Auto-sell skips kept kinds and leaves `sellKeep` of each mineral for crafting.
   if (isOn(save, 'sell') && full) {
-    const sellable = mineralIds.filter(m => !save.keep?.includes('m:' + m) && owned(save, m) > sellKeep);
-    const id = sellable.length ? sellable.reduce((a, b) => owned(save, b) > owned(save, a) ? b : a) : null;
+    const sellable = mineralIds.filter(m => !save.keep?.includes('m:' + m) && held(save, m) > sellKeep);
+    const id = sellable.length ? sellable.reduce((a, b) => held(save, b) > held(save, a) ? b : a) : null;
     const v = id && Object.entries(variantCounts(save, id)).find(([, n]) => n > 0)?.[0];
     const op = v && {source: 'm', kind: id, variant: v};
     const price = op && sellPrice(save, op);
@@ -1038,7 +1039,7 @@ function cargoCounts(s) {
     counts.set(key, (counts.get(key) ?? 0) + n);
     label.set(key, name);
   };
-  for (const id of mineralIds) if (owned(s, id)) add('m:' + id, mineralName(id), owned(s, id));
+  for (const id of mineralIds) if (held(s, id)) add('m:' + id, mineralName(id), held(s, id));
   for (const p of s.finds ?? []) if (findPiece(p.kind, p.variant)) add('f:' + p.kind, findById(p.kind).name);
   for (const p of s.specimens ?? []) add('s:' + p.kind, p.kind === 'capsule' ? '원소 캡슐' : pieceName(p));
   for (const id of partIds) if (s.parts?.[id]) add('p:' + id, parts[id].name, s.parts[id]);
@@ -1097,6 +1098,33 @@ function gauge(name, fill, value, warn, ceiling = 1) {
   const b = box.lastElementChild;
   if (b.textContent !== value) b.textContent = value;
 }
+// The sorting portal's store: each mineral seen so far, how many wait in the
+// store, whether it is sorted there, and a way back into the hold.
+const withdrawStep = 50;
+function showVault() {
+  const open = studied(save, sortTopic);
+  el('vault-label').hidden = el('vault-list').hidden = !open;
+  if (!open) return;
+  setText(el('vault-label'), '분류 포탈 창고 · 분류 ' + tidiness(save) + '종 · 100개당 1개 수수료 · 적재량에 들지 않음');
+  const kinds = mineralIds.filter(id => save.mineralLog.includes(id) || inVault(save, id));
+  syncRows(el('vault-list'), kinds.map(id => ({key: id})), () => {
+    const li = document.createElement('li');
+    const text = document.createElement('span');
+    const sort = document.createElement('button');
+    const take = document.createElement('button');
+    sort.onclick = () => write({type: 'route', mineral: li.row.key, on: !routes(save, li.row.key)},
+      () => message(mineralName(li.row.key) + (routes(save, li.row.key) ? ' · 창고로 분류' : ' · 화물칸으로')));
+    take.onclick = () => write({type: 'withdraw', mineral: li.row.key, count: withdrawStep}, () => message(mineralName(li.row.key) + ' · 화물칸으로 꺼냄'));
+    li.append(text, sort, take);
+    return li;
+  }, (li, {key}) => {
+    setText(li.firstChild, mineralName(key) + ' · 창고 ' + num(inVault(save, key)));
+    setText(li.children[1], routes(save, key) ? '분류 중' : '분류');
+    li.children[1].setAttribute('aria-pressed', String(routes(save, key)));
+    setText(li.children[2], '꺼내기 ' + withdrawStep);
+    li.children[2].disabled = !inVault(save, key) || load(save) >= capacity(save);
+  });
+}
 function showTrain() {
   const box = el('train');
   box.hidden = !save?.front;
@@ -1117,7 +1145,7 @@ function showTrain() {
   el('remove-wagon').hidden = !save.wagons.length;
   el('remove-wagon').disabled = false;
   // Everything collected: minerals by sub-species, then items by name.
-  const minerals = mineralIds.filter(id => owned(save, id)).map(id => {
+  const minerals = mineralIds.filter(id => held(save, id)).map(id => {
     const parts = Object.entries(variantCounts(save, id)).filter(([, n]) => n > 0);
     const detail = parts.length > 1 || (parts[0] && variantName(id, parts[0][0]) !== mineralName(id))
       ? ' (' + parts.map(([v, n]) => variantName(id, v) + ' ' + n).join(' · ') + ')' : '';
@@ -1125,7 +1153,7 @@ function showTrain() {
     const piece = studied(save, 'mineral_assay') && mineralPiece(id, parts[0]?.[0]);
     const assay = piece ? ' · ' + Object.entries(piece.fractions).sort((a, b) => b[1] - a[1]).slice(0, 2)
       .map(([e, f]) => e + ' ' + Math.round(f * 100) + '%').join('·') : '';
-    return ['m:' + id, '광물 · ' + mineralName(id) + ' × ' + owned(save, id) + detail + assay];
+    return ['m:' + id, '광물 · ' + mineralName(id) + ' × ' + held(save, id) + detail + assay];
   });
   // Items grouped by name; kinds the decomposer can take carry a storage key.
   const items = new Map();
@@ -1139,6 +1167,7 @@ function showTrain() {
   const shown = (rows.length ? rows : [[null, '수집한 광물과 물품이 없습니다.']])
     // Keyed by storage key, or by name for kinds that have none.
     .map(([keep, text]) => ({key: keep ?? text.replace(/ × \d+.*$/, ''), keep, text}));
+  showVault();
   syncRows(el('cargo-list'), shown, row => {
     if (!row.keep) return actionRow();
     // The name opens the item's detail under the row; kept kinds are left

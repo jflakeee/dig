@@ -45,6 +45,7 @@ const topicTable = [
   // Portal tuning (docs/dig-world-expansion.md §3-2): the next portal leads
   // to the real Earth beneath the heap instead.
   ['portal_tuning', '포탈 조율 Ⅰ', 'portal_emission', 40, {Ni: 3, Si: 4}, 180, '포탈 목적지 선택: 지각 · 맨틀'],
+  ['sort_portal', '분류 포탈', 'mineral_assay', 30, {Si: 4, Cu: 2}, 150, '광물 종류별로 채굴 즉시 창고로 보냄 (적재량 제외, 100개당 1개 수수료)'],
   ['portal_tuning_deep', '포탈 조율 Ⅱ', 'portal_tuning', 60, {W: 2, Pt: 1}, 300, '포탈 목적지 선택: 핵'],
 ];
 export const topics = Object.fromEntries(topicTable.map(([id, label, needs, energy, elements, seconds, unlock]) =>

@@ -1347,3 +1347,36 @@ section .item-detail button {
   font-variant-numeric: tabular-nums;
 }
 #resonance[hidden] { display: none; }
+/* The sorting portal's store: one row per mineral, name left, two switches right. */
+#vault-list {
+  margin: 4px 0 12px;
+  padding-left: 0;
+  list-style: none;
+}
+#vault-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  border-bottom: 1px solid #ffffff0d;
+}
+#vault-list li > span {
+  flex: 1;
+  min-width: 0;
+}
+#vault-list button {
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  min-width: 64px;
+  margin: 2px 0;
+  padding: 6px 12px;
+}
+#vault-list button[aria-pressed="true"] {
+  border-color: #7fd3b0;
+  color: #bfe9d6;
+}
+#vault-label {
+  color: var(--muted, #9aa6a8);
+  font-size: var(--text-s);
+}
