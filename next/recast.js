@@ -3,7 +3,9 @@
 // boost from every block ever mined. Trial values.
 import { upgradeCost, echoStep } from './upgrades.js';
 import { wagonCost } from './train.js';
-export const echoBlocks = 20000;
+// 60,000: a player buying every upgrade at once reaches it at about 25
+// game minutes (measured 2026-12-06), so most players near 30-45 (docs/dig-recast.md §3).
+export const echoBlocks = 60000;
 export const freshRecast = () => ({count: 0, echo: 0, mined: 0});
 // Blocks mined over every cast, this one included.
 export const minedTotal = s => (s?.recast?.mined ?? 0) + (s?.blocksMined ?? 0);
