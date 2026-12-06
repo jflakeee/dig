@@ -19,6 +19,7 @@ import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke } from './upgrades.js';
 import { maxLamps } from './lamps.js';
 import { layers, validLayer, layerOpen } from './layers.js';
+import { freshVault, validVault, routes, inVault, vaultFee } from './vault.js';
 import { freshResonance, validResonance, resonanceSeconds, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
 import { freshRecast, validRecast, echoTotal, echoGain, recastKit } from './recast.js';
 import { automations, fresh as freshAutomation, validAutomation, repairThresholds, defaultRepairBelow } from './automation.js';
@@ -37,7 +38,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 38;
+export const saveVersion = 39;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -145,6 +146,8 @@ export const migrations = {
   36: s => ({...s, resonance: {...freshResonance(), nextAt: (s.marketTime ?? 0) + 90}}),
   // Portal destinations (docs/dig-world-expansion.md §3-2): the world so far is the heap.
   37: s => ({...s, layer: 'dump', portalTarget: 'dump'}),
+  // The sorting portal's store (docs/dig-world-expansion.md §4).
+  38: s => ({...s, vault: freshVault()}),
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
 // A lot closes once the market clock passes the end of its cycle: a bid at or
@@ -494,9 +497,21 @@ function spendVariant(s, id, variant) {
   else if (--s.minerals[id] === 0) delete s.minerals[id];
 }
 // Spends n of a mineral, default sub-species first, then in table order.
+// The hold pays first; what it lacks comes from the sorting portal's store.
 function spendMineral(s, id, n) {
-  if (id === 'rock') return spendRocks(s, n);
-  for (let i = 0; i < n; i++) spendVariant(s, id, variants[id].map(e => e[0]).find(v => variantCounts(s, id)[v] > 0));
+  const fromHold = Math.min(n, total(s, id)), rest = n - fromHold;
+  if (rest > inVault(s, id)) throw Error('재료가 부족합니다.');
+  if (rest) {
+    s.vault.minerals[id] -= rest;
+    if (!s.vault.minerals[id]) delete s.vault.minerals[id];
+  }
+  if (id === 'rock') return spendRocks(s, fromHold);
+  for (let i = 0; i < fromHold; i++) spendVariant(s, id, variants[id].map(e => e[0]).find(v => variantCounts(s, id)[v] > 0));
+}
+// A mined piece of a sorted kind goes to the store; every hundredth is the fee.
+function sortAway(s, id) {
+  s.vault.moved++;
+  if (s.vault.moved % vaultFee) s.vault.minerals[id] = (s.vault.minerals[id] ?? 0) + 1;
 }
 // Spends rocks from the default sub-species first, then in table order.
 function spendRocks(s, n) {
@@ -570,6 +585,7 @@ const fresh = () => ({
   resonance: freshResonance(),
   layer: 'dump',
   portalTarget: 'dump',
+  vault: freshVault(),
   session: null,
   arrivalRadius: 1.64,
   arrivalStrength: 2.8,
@@ -622,7 +638,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && layerOpen(s, s.portalTarget) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
+    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && layerOpen(s, s.portalTarget) && validVault(s.vault) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -829,7 +845,7 @@ export function restoreShare(s) {
 export const partNames = {session: '현재 세계(위치·지형)', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
   specimens: '시료', captures: '포집 대기', auctions: '경매', bids: '입찰', sold: '이번 주기 판매 기록', pureLog: '단일 물질 도감',
   automation: '자동화', topics: '연구 주제', parts: '부품', keep: '보관 표시', elements: '원소', minerals: '광물',
-  variants: '광물 세부종', recast: '재주조 기록', resonance: '공명 광맥', layer: '현재 지층', portalTarget: '포탈 목적지', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
+  variants: '광물 세부종', recast: '재주조 기록', resonance: '공명 광맥', layer: '현재 지층', portalTarget: '포탈 목적지', vault: '분류 포탈 창고', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
 export function diagnoseSave() {
   const raw = localStorage.getItem(saveKey);
   if (raw === null) return null;
@@ -1407,6 +1423,23 @@ function step(s, operation, session) {
         s.ending = null;
         s.cycles++;
         break;
+      case 'route': {
+        // Turn sorting of one mineral kind into the store on or off.
+        const id = operation?.mineral;
+        if (!s.topics.done.includes('sort_portal') || !mineralIds.includes(id)) throw Error('분류 포탈을 아직 쓸 수 없습니다.');
+        s.vault.route = operation.on ? [...new Set([...s.vault.route, id])] : s.vault.route.filter(k => k !== id);
+        break;
+      }
+      case 'withdraw': {
+        // Back into the hold, as far as it has room, as the default sub-species.
+        const id = operation?.mineral, n = Math.min(operation?.count ?? 0, inVault(s, id), Math.max(0, capacity(s) - load(s)));
+        if (!Number.isSafeInteger(operation?.count) || operation.count < 1 || n < 1) throw Error('꺼낼 수 없습니다.');
+        s.vault.minerals[id] -= n;
+        if (!s.vault.minerals[id]) delete s.vault.minerals[id];
+        if (id === 'rock') s.rocks += n;
+        else s.minerals[id] = (s.minerals[id] ?? 0) + n;
+        break;
+      }
       case 'set-portal-target':
         // Where the next portal leads: the heap or an Earth layer research has opened.
         if (!layerOpen(s, operation?.layer)) throw Error('아직 조율할 수 없는 목적지입니다.');
@@ -1442,6 +1475,7 @@ function step(s, operation, session) {
         s.minerals = {};
         s.variants = {};
         s.rocks = 0;
+        s.vault = {...s.vault, minerals: {}};
         s.cargo = [0, 0, 0];
         s.credits = 0;
         s.bids = [];
@@ -1514,6 +1548,12 @@ function step(s, operation, session) {
       if (!id) continue;
       if (far) {
         eject(session, found.where, found.id + ':' + id, {mineral: id, variant: variant ?? defaultVariant(id)}, false);
+        continue;
+      }
+      // A sorted kind goes through the small portal into the store, hold or not.
+      if (routes(s, id)) {
+        sortAway(s, id);
+        if (!s.mineralLog.includes(id)) s.mineralLog.push(id);
         continue;
       }
       // With the machine and wagons full, the piece stays where it was mined.
