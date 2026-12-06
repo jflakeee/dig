@@ -47,14 +47,17 @@ try {
     localStorage.setItem('dig-4d-train-v1', '4d-marker');
   }, classic);
   for (const n of [1,2]) {
-    await page.waitForFunction(n => Number(document.querySelector('#rock b').textContent) === n, n);
-    await page.locator('#rock-gain').waitFor();
+    // The top rock count is gone: the save shows each rock come in.
+    await page.waitForFunction(([k, n]) => JSON.parse(localStorage.getItem(k))?.rocks === n, [key, n]);
     const progress = await read();
     const origin = progress.session.world.chunks.find(c => !c.x && !c.y && !c.z);
     assert.equal(origin.air.length,27+n);
   }
   await page.reload();
-  assert.equal(await page.locator('#rock b').textContent(), '2');
+  assert.equal((await read()).rocks, 2);
+  assert.equal(await page.locator('#rock').count(), 0);
+  // Credits show at the top only once the drill is fitted.
+  assert.equal(await page.locator('#credits-top').isVisible(), false);
   assert.equal(await page.locator('#craft').count(),0);
   await page.getByText('기본 드릴 제작 시작',{exact:true}).waitFor();
   const building = await read();
@@ -64,8 +67,8 @@ try {
   await page.getByText('기본 드릴 제작중',{exact:true}).waitFor();
   await page.reload();
   assert.equal((await read()).craftReadyAt,building.craftReadyAt);
-  assert.equal(await page.locator('#rock-gain').isVisible(),false);
   await page.getByText('기본 드릴 장착함',{exact:true}).waitFor();
+  await page.locator('#credits-top').filter({hasText: '크레딧'}).waitFor();
   assert.equal(
     await page
       .getByRole('button', { name: /^(정지|재개|후진)$/, includeHidden: true })
