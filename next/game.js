@@ -173,7 +173,7 @@ let age = 0,
   audio,
   osc,
   gain;
-let contact = null, fracture = null, installedUntil = 0;
+let contact = null, fracture = null, installedUntil = 0, installedPending = false;
 // The block being drilled: its lowest corner, size and how far along the cut is.
 let mining = null;
 let lastRockGain = -Infinity;
@@ -235,6 +235,7 @@ function loadWorld() {
   contact = fracture = null;
   lastRockGain = -Infinity;
   installedUntil = 0;
+  installedPending = false;
   checkpointAge = 0;
   hazardVisible = false;
   discoveryNoticeUntil = 0;
@@ -1630,7 +1631,10 @@ function hud(now = false) {
 // page reloaded just as the drill went on still shows it.
 const mountedKey = 'dig-mounted-at';
 function noteMounted(at) {
+  // Pending until drawn: on a slow device the first frame after mounting can
+  // come later than 3 s, and the notice must still show once.
   installedUntil = at + 3000;
+  installedPending = true;
   try { sessionStorage.setItem(mountedKey, String(at)); } catch { /* the notice just shows here */ }
 }
 function syncSave(force = false) {
@@ -2854,7 +2858,7 @@ function frame(time) {
     );
     const now = Date.now();
     const notice = save?.craftReadyAt ? (now < save.craftReadyAt-fabricationMs+950 ?
-      '기본 드릴 제작 시작' : '기본 드릴 제작중') : now < installedUntil ? '기본 드릴 장착함' : '';
+      '기본 드릴 제작 시작' : '기본 드릴 제작중') : installedPending || now < installedUntil ? '기본 드릴 장착함' : '';
     const toast = el('fabrication');
     if (toast.textContent !== notice) {
       // The mounted notice stays 3 s from when it is first drawn: on a slow
@@ -2863,6 +2867,11 @@ function frame(time) {
       toast.textContent = notice;
       toast.hidden = !notice;
       if (notice) toast.animate([{opacity:0},{opacity:1}],{duration:160});
+    }
+    // Once on screen the pending notice runs on its 3 s from then.
+    if (installedPending && toast.textContent === '기본 드릴 장착함') {
+      installedPending = false;
+      installedUntil = Math.max(installedUntil, now + 3000);
     }
     if (osc && audio) osc.frequency.setTargetAtTime(contact ? 110+contact.heat*145 : 99,audio.currentTime,0.07);
     if (gain)
