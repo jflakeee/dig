@@ -6,6 +6,7 @@ import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost } from './upgrades.js';
+import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare } from './save.js';
 import { massText } from './composition.js';
@@ -1728,7 +1729,7 @@ async function write(op, after) {
   hud();
   const type = op?.type ?? op;
   try {
-    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','take-stored','repair-hull','patch-hull'].includes(type)
+    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','take-stored','repair-hull','patch-hull','resonate'].includes(type)
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
@@ -2513,7 +2514,11 @@ function fireDevices(dt) {
     const taken = new Set(aims.map(a => a.target.join()));
     const cells = exposedCells(world, pos, Math.ceil(spec.range)), open = [];
     for (let i = 0; i < cells.length; i += 3) if (!taken.has(cells[i] + ',' + cells[i + 1] + ',' + cells[i + 2])) open.push(cells[i], cells[i + 1], cells[i + 2]);
-    const target = pickTarget(open, pos, spec.range, near, isMineral);
+    // A ringing block in range is the first target (docs/dig-resonance.md).
+    const ring = resonantNow(save) && save.resonance.cell, ringKey = ring && ring.join();
+    const ringOk = ring && !taken.has(ringKey) && world.solid(...ring) &&
+      Math.hypot(...ring.map((v, i) => v + 0.5 - pos[i])) <= spec.range;
+    const target = ringOk ? ring.slice() : pickTarget(open, pos, spec.range, near, isMineral);
     if (!target) continue;
     // A weapon locks on first: the target is outlined for a moment, then hit.
     const whole = bigBlock(world.solid, world.seed, target, blockOptions());
@@ -2538,6 +2543,50 @@ function fireDevices(dt) {
     strike('micro_missile', blastCells(world.solid, f.target.map(v => v + 0.5), spec.radius), f.from, f.target.map(v => v + 0.5), f.mount);
   }
   deviceWaiting = waiting;
+}
+// Resonant veins (docs/dig-resonance.md): when the save's time comes, a solid
+// block 4-10 m out and 20-60° off the heading starts to ring for 13 s.
+let resonanceTry = -Infinity, resonanceSeen = null;
+function resonate() {
+  const r = save.resonance;
+  if (r && resonanceSeen !== null && r.caught > resonanceSeen) {
+    discoveryNoticeUntil = age + 3;
+    el('discovery-notice').textContent = '공명 광맥 포착 · 순물질 덩어리';
+  }
+  resonanceSeen = r?.caught ?? 0;
+  if (!r || busy || resonantNow(save) || (save.marketTime ?? 0) < r.nextAt || age - resonanceTry < 5) return;
+  resonanceTry = age;
+  const f = forward(yaw, pitch);
+  const u = Math.abs(f[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  const dot = u.reduce((n, v, i) => n + v * f[i], 0);
+  const a = u.map((v, i) => v - dot * f[i]), an = Math.hypot(...a), ua = a.map(v => v / an);
+  const ub = [f[1] * ua[2] - f[2] * ua[1], f[2] * ua[0] - f[0] * ua[2], f[0] * ua[1] - f[1] * ua[0]];
+  const reach = Math.max(resonanceNear, bodyRadius(save) + 2);
+  for (let i = 0; i < 12; i++) {
+    const dir = offPath(f, ua, ub, Math.random(), Math.random());
+    const d = reach + Math.random() * Math.max(0, resonanceFar - reach);
+    const cell = pos.map((v, k) => Math.floor(v + dir[k] * d));
+    if (!world.solid(...cell)) continue;
+    write({type: 'resonate', cell}, () => {
+      discoveryNoticeUntil = age + 3;
+      el('discovery-notice').textContent = '공명 광맥 · 13초 안에 깨면 덩어리 ' + num(lumpSize(cellsPerStroke(save))) + '개';
+    });
+    return;
+  }
+}
+// The open window: time left, and an arrow at the screen edge when the block is off screen.
+const arrows = ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'];
+function showResonance() {
+  const out = el('resonance'), on = !!save?.front && resonantNow(save);
+  out.hidden = !on;
+  if (!on) return;
+  const left = Math.max(0, Math.ceil(save.resonance.until - save.marketTime));
+  const [x, y, z] = render.project(save.resonance.cell.map(v => v + 0.5));
+  const behind = z > 1, off = behind || Math.abs(x) > 0.85 || Math.abs(y) > 0.85;
+  const angle = Math.atan2(behind ? -y : y, behind ? -x : x);
+  const arrow = off ? ' ' + arrows[((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8] : '';
+  const text = '공명 광맥 · ' + left + '초' + arrow;
+  if (out.textContent !== text) out.textContent = text;
 }
 // Snake: a nearly full hold adds a wagon by itself, at most one every three
 // seconds, when the materials are there.
@@ -2610,6 +2659,7 @@ function tick(dt) {
   if (save?.front) notePure();
   if (save?.front) fireDevices(dt);
   if (save?.front) growTrain();
+  if (save?.front) resonate();
   if (save?.front) flushCrumble();
   const d = forward(yaw, pitch);
   if (!save.front) {
@@ -2870,6 +2920,7 @@ function frame(time) {
         blockOptions: save?.front ? blockOptions() : [1],
         mining: save?.front && save.drillCondition !== 0 ? mining : null,
         aims: aims.map(a => ({corner: a.corner, size: a.size, progress: Math.min(1, (age - a.start) / aimSeconds)})),
+        resonance: save?.front && resonantNow(save) ? save.resonance.cell : null,
         viewReach: save?.front ? viewReach(save) : 15,
         sideLamps: save?.front ? lampCount(save) : 0,
         glow: save?.front ? level(save, 'glow') : 0,
@@ -2888,6 +2939,7 @@ function frame(time) {
       },
       time / 1000,
     );
+    showResonance();
     const now = Date.now();
     const notice = save?.craftReadyAt ? (now < save.craftReadyAt-fabricationMs+950 ?
       '기본 드릴 제작 시작' : '기본 드릴 제작중') : installedPending || now < installedUntil ? '기본 드릴 장착함' : '';
