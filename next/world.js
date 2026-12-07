@@ -112,14 +112,20 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       if (kind === 'lava' && !cx && !cy && !cz) kind = 'rock';
       // An ice moon has no melt: open space instead.
       if (kind === 'lava' && !layerEnv(layer).lava) kind = 'empty';
+      // A planet's ground ends at y = 0: the chunks above are open sky
+      // (docs/dig-exoplanets.md §5).
+      const planet = layerEnv(layer).body === 'planet';
+      if (planet && cy >= 1) kind = 'sky';
       cached = makeChunk(cx, cy, cz, kind, kind === 'rock' ? 0 : Math.floor(terrainRandom(id + ':seed') * 0x100000000),
         kind === 'warehouse' ? pureStore(seed, [cx, cy, cz], epoch) : null);
       cached.epoch = epoch;
+      // The ground layer's chunks are open above the surface.
+      if (planet && cy === 0) cached.surface = true;
       if (kind === 'loose') cached.ejected = looseLumps(seed, [cx, cy, cz], epoch, layer);
       // The body's scale when this chunk first appeared fixes its block sizes.
       cached.scale = Math.round(body / radius * 100) / 100;
       // The guaranteed tutorial entrance stands alone in its chunk.
-      if (!(tutorial && !cx && !cy && !cz) && kind !== 'lava') schedulePortal(cached, [cx, cy, cz], id + ':portal:');
+      if (!(tutorial && !cx && !cy && !cz) && kind !== 'lava' && kind !== 'sky') schedulePortal(cached, [cx, cy, cz], id + ':portal:');
       let draw = 0;
       if (!tutorial && hasMouth && cx===0 && cy===0 && cz===0 && !saved)
         cached.hazard = arrivalHazard(() => terrainRandom(id + ':hazard:' + draw++));
@@ -270,8 +276,10 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     }
     return {dir, strength: f.strength, varied: f.varied};
   }
+  // A planet pulls everything down (docs/dig-exoplanets.md §4).
+  const planetPull = layerEnv(layer).gravity ?? 0;
   function gravity(p, active = portals()) {
-    const pull = [0, 0, 0];
+    const pull = [0, -planetPull, 0];
     const micro = microgravity(p), shaping = micro && !micro.forming ? forming(p) : null;
     for (const f of [micro, shaping]) if (f) for (let i = 0; i < 3; i++) pull[i] += f.dir[i] * f.strength;
     for (const portal of active) {
@@ -687,7 +695,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     get version() { return version; },
     tutorial,
     solid,
-    dig, lavaAt, lavaHeat, lavaTouch, lavaDistance,
+    dig, lavaAt, lavaHeat, lavaTouch, lavaDistance, planetPull,
     stream,
     blockers,
     trace,

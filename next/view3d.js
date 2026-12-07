@@ -115,6 +115,12 @@ function instancedTerrain(scene, material, geometries) {
 }
 
 // Rare minerals glow faintly where their veins are exposed: level 0–3.
+// A fixed sample in [0, 1) for star `i`, channel `k`.
+function shadeOf(i, k) {
+  let h = Math.imul(i + 1, 2654435761) ^ Math.imul(k + 7, 40503);
+  h = Math.imul(h ^ (h >>> 15), 2246822519);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+}
 export const veinGlow = {ilmenite: 1, wolframite: 1, gold: 2, silver_ore: 2, platinum: 3, diamond: 3};
 // The glow level rides in the red channel: the stone red (always below 2)
 // plus twice the level; the shader splits them again.
@@ -272,8 +278,43 @@ export function createView3d(canvas) {
   scene.fog = new THREE.FogExp2(0x07090a, baseFog);
   const fogBase = new THREE.Color(0x07090a), fogTint = new THREE.Color();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60);
+  // A planet's sky (docs/dig-exoplanets.md §5): its colour fills the background
+  // above ground and 200 fixed stars ride with the camera.
+  const skyColors = {iron_world: 0x4a2c18, carbon_world: 0x16123a, ice_moon: 0x56677a, strange_world: 0x2a1840};
+  const voidColor = new THREE.Color(theme.void), skyTint = new THREE.Color();
+  // The sky is a dome around the camera: its colour above the horizon, the
+  // usual dark below, so gaps between ground stones still read as dark.
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(48, 24, 12), new THREE.MeshBasicMaterial({
+    vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false, transparent: true, opacity: 0}));
+  dome.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(dome.geometry.attributes.position.count * 3), 3));
+  dome.visible = false;
+  dome.renderOrder = -2;
+  function paintDome() {
+    const at = dome.geometry.attributes.position, color = dome.geometry.attributes.color, mix = new THREE.Color();
+    for (let i = 0; i < at.count; i++) {
+      const up = at.getY(i) / 48, k = Math.min(1, Math.max(0, (up + 0.05) / 0.35));
+      mix.copy(voidColor).lerp(skyTint, k * k * (3 - 2 * k));
+      color.setXYZ(i, mix.r, mix.g, mix.b);
+    }
+    color.needsUpdate = true;
+  }
+  let domeSky = null, domeAt = 0;
+  const stars = (() => {
+    const points = new Float32Array(600);
+    for (let i = 0; i < 200; i++) {
+      const u = shadeOf(i, 1), v = shadeOf(i, 2) * 0.9 + 0.1, a = 2 * Math.PI * u, r = Math.sqrt(1 - v * v);
+      points.set([45 * r * Math.cos(a), 45 * v, 45 * r * Math.sin(a)], i * 3);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(points, 3));
+    const p = new THREE.Points(geometry, new THREE.PointsMaterial({color: 0xe8ecff, size: 1.6, sizeAttenuation: false,
+      fog: false, transparent: true, opacity: 0, depthWrite: false}));
+    p.visible = false;
+    p.renderOrder = -1;
+    return p;
+  })();
   const fillLight = new THREE.AmbientLight(0xb8c4d0, 0.02);
-  scene.add(camera, fillLight);
+  scene.add(camera, fillLight, dome, stars);
 
   // The work lamp: one wide spotlight that casts shadows, so nothing behind rock
   // is lit. A cookie keeps the old look: a bright core beam inside dimmer
@@ -879,7 +920,27 @@ export function createView3d(canvas) {
     // The brightness upgrade thins the dust further.
     scene.fog.density = baseFog * baseReach / reach * glowLight(s.glow).fog;
     // Inside a pure vein the dust takes a little (15%) of the mineral's colour.
-    const want = s.pure ? fogBase.clone().lerp(fogTint.setRGB(...mineralTint(s.pure).map(v => v * 0.25)), 0.15) : fogBase;
+    let want = s.pure ? fogBase.clone().lerp(fogTint.setRGB(...mineralTint(s.pure).map(v => v * 0.25)), 0.15) : fogBase;
+    // Above a planet's ground the sky shows; underground the dark returns.
+    const open = s.sky && pos[1] > -1 ? Math.min(1, (pos[1] + 1) / 2) : 0;
+    if (s.sky) {
+      skyTint.set(skyColors[s.sky] ?? 0x202430);
+      // The strange world's sky drifts slowly through its hues.
+      if (s.sky === 'strange_world') skyTint.offsetHSL((now / 60) % 1, 0, 0);
+    }
+    // Repainted when the planet changes, and every half second for the drifting sky.
+    if (s.sky && (domeSky !== s.sky || (s.sky === 'strange_world' && now - domeAt > 0.5))) {
+      paintDome();
+      domeSky = s.sky;
+      domeAt = now;
+    }
+    if (open) want = want.clone().lerp(skyTint, 0.3 * open);
+    stars.visible = dome.visible = !!s.sky;
+    const fade = 1 - Math.exp(-3 * dt);
+    stars.material.opacity += ((open ? 0.85 * open : 0) - stars.material.opacity) * fade;
+    dome.material.opacity += (open - dome.material.opacity) * fade;
+    stars.position.copy(camera.position);
+    dome.position.copy(camera.position);
     scene.fog.color.lerp(want, 1 - Math.exp(-2 * dt));
     if ((built.world !== world || built.version !== world.version || built.cell !== cell || built.minerals !== minerals) && now - built.at >= rebuildGap) {
       const t0 = performance.now();

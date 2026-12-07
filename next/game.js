@@ -836,12 +836,15 @@ function showMounting() {
 }
 function showMicro() {
   // A portal forming here reads first: as microgravity that keeps growing.
-  const f = save?.front ? world.forming(pos) ?? world.microgravity(pos) : null;
+  // On a planet its weight reads on the same arrow when nothing else does.
+  const f = save?.front ? world.forming(pos) ?? world.microgravity(pos) ??
+    (world.planetPull ? {dir: [0, -1, 0], strength: world.planetPull / 2, planet: true} : null) : null;
   let text = '';
   // The direction is shown by a see-through 3D arrow at the centre of the
   // view, pointing the field's real way (view3d.js); the text stays here.
   microField = f ? {dir: f.dir, strength: f.strength, forming: !!f.forming} : null;
-  if (f) text = '미세중력 감지 · 세기 ' + f.strength.toFixed(2) + (f.forming ? ' · 점점 강해짐' : f.varied ? ' · 위치마다 변함' : '');
+  if (f?.planet) text = '행성 중력 · 세기 ' + f.strength.toFixed(2);
+  else if (f) text = '미세중력 감지 · 세기 ' + f.strength.toFixed(2) + (f.forming ? ' · 점점 강해짐' : f.varied ? ' · 위치마다 변함' : '');
   // A portal onto a loose cluster pulls nothing: the sensor names it instead.
   else if (save?.front && sensor) {
     // A portal onto lava keeps it beyond, but the sensor warns of the heat.
@@ -2846,6 +2849,8 @@ function tick(dt) {
     }
   }
   const pull = entered ? [0, 0, 0] : world.gravity(pos);
+  // The drive holds half of a planet's weight (docs/dig-exoplanets.md §4).
+  if (!entered) pull[1] += world.planetPull / 2;
   // The probe extends beyond one integration step so the entire body fits.
   world.setBody(bodyRadius(save));
   const probe = offset(pos, d, 0.7 * bodyRadius(save) / baseRadius);
@@ -3006,6 +3011,8 @@ function frame(time) {
         sideLamps: save?.front ? lampCount(save) : 0,
         glow: save?.front ? level(save, 'glow') : 0,
         pure: pureHere,
+        // A planet's sky shows from the surface (docs/dig-exoplanets.md §5).
+        sky: isPlanet(save?.layer) && save?.transited ? save.layer : null,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age, since: age - b.placed})),
         flares: flares.map(f => ({from: f.from, to: f.to, age: age - f.start})),
         flights: flights.map(f => ({id: f.id, to: f.target.map(v => v + 0.5), t: (age - f.start) / flightSeconds})),

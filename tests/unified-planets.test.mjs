@@ -103,3 +103,47 @@ test('the save aims at a planet only once it is open and a transit lands there',
   assert.equal(s.layer, 'carbon_world');
   assert.equal(migrations[40]({version: 40, a: 1}).a, 1);
 });
+
+test('a planet: ground below y = 0, open sky above with no portals, and everything weighs down', async t => {
+  const w = createWorld(false, () => 0, 1.64, 2.8, undefined, () => 0, 5, 'iron_world', 'rock');
+  w.dig(0, 40, 0);
+  w.dig(40, -5, 0);
+  const chunks = w.snapshot().chunks;
+  const origin = chunks.find(c => !c.x && !c.y && !c.z), sky = chunks.find(c => c.y === 1);
+  assert.equal(origin.surface, true);
+  assert.equal(sky.kind, 'sky');
+  assert.equal(sky.faces.length, 0);
+  assert.ok(chunks.find(c => c.x === 1 && c.y === 0).surface);
+  assert.ok(!w.solid(5, 3, 5) && !w.solid(5, 16, 5) && !w.solid(0, 40, 0));
+  assert.ok(w.solid(5, -3, 5) && w.solid(5, 0, 5));
+  assert.equal(w.planetPull, 0.6);
+  // Far from the arrival portal, in a chunk with no field, the pull is straight down.
+  const far = [40.5, 5.5, 0.5];
+  if (!w.microgravity(far)) assert.deepEqual(w.gravity(far, []), [0, -0.6, 0]);
+  // Earth has none of this.
+  const earth = createWorld(false, () => 0, 1.64, 2.8, undefined, () => 0, 5, 'crust', 'rock');
+  earth.dig(0, 40, 0);
+  assert.ok(!earth.snapshot().chunks.some(c => c.surface || c.kind === 'sky'));
+  assert.equal(earth.planetPull, 0);
+  // The save keeps a planet world.
+  const data = mockStorage(t);
+  start(data, {});
+  const s = await commit(0, 'checkpoint', {pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: w.snapshot()});
+  assert.ok(s.session.world.chunks.some(c => c.kind === 'sky'));
+  const again = createWorld(false, () => 0, 1.64, 2.8, JSON.parse(JSON.stringify(s.session.world)));
+  assert.ok(!again.solid(5, 3, 5) && again.solid(5, -3, 5));
+});
+
+test('on a planet lava runs down out of a cut shell', () => {
+  // Chunk 1,0,0 is lava under the open sky; the planet pulls it down.
+  const w = createWorld(false, () => 0, 1.64, 2.8, undefined,
+    key => key.startsWith('1,0,0:') && key.endsWith(':kind') ? 0.78 : 0, 5, 'carbon_world', 'rock');
+  w.dig(20, -10, 0);
+  assert.ok(w.lavaAt(20, -10, 0) && !w.lavaAt(20, 3, 0), 'molten below ground only');
+  if (!w.microgravity([20.5, -10.5, 0.5])) {
+    // y -15 is the bottom shell; below it, chunk 1,-1,0 is rock, opened here.
+    assert.ok(w.dig(20, -15, 0) && w.dig(20, -16, 0));
+    w.advance(0.5);
+    assert.ok(w.lavaAt(20, -15, 0) && w.lavaAt(20, -16, 0));
+  }
+});

@@ -12,10 +12,12 @@ const side = 32;
 // A lava chunk is molten inside a one-cell basalt shell on its faces: the
 // shell can be mined, the molten core cannot.
 export function lavaCore(c, x, y, z) {
-  if (c?.kind !== 'lava') return false;
+  if (c?.kind !== 'lava' || (c.surface && y >= 1)) return false;
   return [x, y, z].every(v => { const l = (v + 15) & 31; return l > 0 && l < side - 1; });
 }
 export function naturalSolid(c, x, y, z) {
+  // A planet's surface chunk is open above the ground (docs/dig-exoplanets.md §5).
+  if (c.surface && y >= 1) return false;
   if (!c.kind || c.kind === 'rock' || c.kind === 'lava') return true;
   // The opening laser needs three mineable cells even in an open starter room.
   if (c.starterRocks && x === 0 && y === 0 && z >= 2 && z <= 4) return true;
