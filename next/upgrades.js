@@ -51,7 +51,8 @@ export const bodyRadius = s => baseRadius * (1 + 0.2 * level(s, 'body')) * growt
 // broken (docs/dig-sphere-mounts.md; the same rule as equipment.js working).
 export const fittedCount = (s, kind) => (s?.mounts ?? []).filter(p => p?.kind === kind && p.durability > 0 && !(p.readyAt > (s.marketTime ?? 0))).length;
 // The base drill and one for each fitted drill piece.
-export const drillCount = s => 1 + fittedCount(s, 'mount_drill');
+// Fitted exchangers take a drill's place (docs/dig-exchanger.md §4).
+export const drillCount = s => 1 + fittedCount(s, 'mount_drill') + fittedCount(s, 'exchanger');
 // Fitted lamps light their directions, up to the nine that leave none dark.
 export const lampCount = s => Math.min(maxLamps, fittedCount(s, 'mount_lamp'));
 // Thrusters: ×1.08 speed and ×1.1 turning each, at most ×2.
@@ -88,7 +89,9 @@ export const aperture = (s, n = level(s, 'exchanger_size')) => apertureStep * (1
 export const upgradeLimit = (s, id) => id === 'exchanger_size' && aperture(s, level(s, id) + 1) > 2 * bodyRadius(s) + 1e-9 ? '기체 지름 한계' : null;
 // Pieces the open link carries in a second, and how long one link can last
 // (each second costs 1 energy, so no longer than the energy held).
-export const exchangerBatch = s => 1 + level(s, 'exchanger_size');
+// Exchangers held in storage carry decompositions alongside the built-in one (§3).
+export const spareExchangers = s => (s?.finds ?? []).filter(p => p.kind === 'exchanger').length;
+export const exchangerBatch = s => (1 + level(s, 'exchanger_size')) * (1 + spareExchangers(s));
 export const linkSeconds = s => 3 * level(s, 'exchanger_link');
 // The decomposition loss falls with the aperture, never below 6%.
 export const lossFloor = 0.06;

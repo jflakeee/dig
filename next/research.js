@@ -48,9 +48,18 @@ const topicTable = [
   ['sort_portal', '분류 포탈', 'mineral_assay', 30, {Si: 4, Cu: 2}, 150, '광물 종류별로 채굴 즉시 창고로 보냄 (적재량 제외, 100개당 1개 수수료)'],
   ['portal_tuning_deep', '포탈 조율 Ⅱ', 'portal_tuning', 60, {W: 2, Pt: 1}, 300, '포탈 목적지 선택: 핵'],
   ['portal_tuning_far', '포탈 조율 Ⅲ', 'portal_tuning_deep', 90, {Pt: 2, W: 2, C: 4}, 450, '포탈 목적지 선택: 외계행성'],
+  // After an ending the exchanger is known for a small portal (docs/dig-exchanger.md §3):
+  // these show only once that many endings have been seen.
+  ['exchanger_twin', '교환기 증설 Ⅰ', null, 60, {Ni: 2, Si: 4, Cu: 2}, 240, '교환기 +1 (장비) · 보관 중인 교환기는 분해를 함께 나름', 1],
+  ['exchanger_triple', '교환기 증설 Ⅱ', 'exchanger_twin', 80, {Ni: 3, Pt: 1, Cu: 3}, 360, '교환기 +1 (장비)', 2],
+  ['exchanger_drill', '교환 드릴', 'exchanger_twin', 60, {W: 1, Ni: 2, Si: 2}, 300, '교환기를 드릴 칸에 장착 · 블록을 삼켜 창고로 · 용암 코어도 삼킴', 1],
 ];
-export const topics = Object.fromEntries(topicTable.map(([id, label, needs, energy, elements, seconds, unlock]) =>
-  [id, {id, label, needs, energy, elements, seconds, unlock}]));
+export const topics = Object.fromEntries(topicTable.map(([id, label, needs, energy, elements, seconds, unlock, endings = 0]) =>
+  [id, {id, label, needs, energy, elements, seconds, unlock, endings}]));
+// A topic shows once enough endings have been seen.
+export const topicShown = (s, id) => (s?.endingsSeen?.length ?? 0) >= (topics[id]?.endings ?? 0);
+// Studying one of these hands over a new exchanger piece.
+export const exchangerTopics = ['exchanger_twin', 'exchanger_triple'];
 export const topicIds = Object.keys(topics);
 export const studied = (s, id) => !!s?.topics?.done.includes(id);
 export const freshTopics = () => ({done: [], job: null});

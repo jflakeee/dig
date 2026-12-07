@@ -23,7 +23,8 @@ const session = hull => {
 };
 
 test('every slot item has a recipe', () => {
-  assert.deepEqual(Object.keys(craftRecipes).sort(), Object.keys(slots).sort());
+  // The exchanger comes from research, never the workbench.
+  assert.deepEqual(Object.keys(craftRecipes).sort(), Object.keys(slots).filter(k => k !== 'exchanger').sort());
 });
 
 test('crafting spends minerals and stores the piece at full durability', async t => {
