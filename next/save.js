@@ -730,6 +730,7 @@ function validSession(s) {
         Array.isArray(c.debris.parts) && c.debris.parts.every(p => p && vector(p.point) && vector(p.speed) &&
         Number.isFinite(p.mass) && p.mass > 0))) &&
       (c.starterRocks === undefined || typeof c.starterRocks === 'boolean') &&
+      (c.surface === undefined || (c.surface === true && c.y === 0)) &&
       (c.scale === undefined || (Number.isFinite(c.scale) && c.scale >= 0.5 && c.scale <= 100)) &&
       (c.ejected === undefined || (Array.isArray(c.ejected) && c.ejected.every(validEjected))) &&
       // Run-out lava and the basalt it cools into (docs/dig-portal-gravity-lava.md §4).
@@ -737,7 +738,7 @@ function validSession(s) {
         Array.isArray(e) && e.length === 2 && Number.isInteger(e[0]) && e[0] >= 0 && e[0] < 32768 && Number.isFinite(e[1])))) &&
       (c.basalt === undefined || (Array.isArray(c.basalt) && c.basalt.length <= 2048 && c.basalt.every(n =>
         Number.isInteger(n) && n >= 0 && n < 32768))) &&
-      (c.kind === undefined || (['rock','cave','empty','warehouse','loose','lava'].includes(c.kind) &&
+      (c.kind === undefined || (['rock','cave','empty','warehouse','loose','lava','sky'].includes(c.kind) &&
         Number.isSafeInteger(c.seed) && c.seed >= 0 && c.seed <= 0xffffffff)) &&
       // A single-substance store floats up to 40 goods of its one kind (next/pure.js).
       (c.store === undefined || (c.kind === 'warehouse' && c.store && ['stock', 'capsules'].includes(c.store.type) &&
