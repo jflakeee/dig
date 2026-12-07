@@ -3,7 +3,7 @@ import { roll } from './roll.js';
 import { arrivalHazard, senseHazard } from './hazards.js';
 import { simulate, hitHull, contactDamage } from './debris.js';
 import { terrainKind, makeChunk, naturalSolid, identify, lavaCore } from './chunk-terrain.js';
-import { rollBeyond, arrivalKind, looseLumps, shellYield } from './beyond.js';
+import { rollBeyond, arrivalKind, looseLumps, shellYield, surfaceFinds } from './beyond.js';
 import { layerEnv } from './layers.js';
 // One cell is half a metre. Coordinates name a voxel by its lower corner.
 export const radius = 0.92;
@@ -122,6 +122,9 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       // The ground layer's chunks are open above the surface.
       if (planet && cy === 0) cached.surface = true;
       if (kind === 'loose') cached.ejected = looseLumps(seed, [cx, cy, cz], epoch, layer);
+      // A fresh arrival on a planet finds things lying on the surface.
+      if (planet && !tutorial && !saved && !cx && !cy && !cz && !epoch)
+        cached.ejected = [...(cached.ejected ?? []), ...surfaceFinds(seed, layer)];
       // The body's scale when this chunk first appeared fixes its block sizes.
       cached.scale = Math.round(body / radius * 100) / 100;
       // The guaranteed tutorial entrance stands alone in its chunk.

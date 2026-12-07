@@ -11,7 +11,7 @@ import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, sortTopic } from './vault.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
-import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle } from './save.js';
+import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid, volumeFree } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, fitted, drillInterval, sensorRange, anchorMass } from './equipment.js';
@@ -449,12 +449,13 @@ function showTrade() {
   box.hidden = !save?.front;
   if (!panel || box.hidden) return;
   const cycle = marketCycle(save.marketTime);
-  const trader = traderOf(save.marketSeed, cycle);
+  // On a planet the quotes come from another universe's market (save.js sellSeed).
+  const trader = traderOf(sellSeed(save), cycle);
   const reserved = reservedCredits(save);
   showCredits();
   const collapse = valueCollapse(save);
   const left = Math.ceil((cycle + 1) * cycleSeconds - save.marketTime);
-  el('trader').textContent = '거래 상대 · 알 수 없음 · 신호 #' + trader.signal + ' · 시세 갱신까지 ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') +
+  el('trader').textContent = '거래 상대 · 알 수 없음' + (sellSeed(save) !== save.marketSeed ? ' · 다른 우주의 시장' : '') + ' · 신호 #' + trader.signal + ' · 시세 갱신까지 ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') +
     '\n' + traderLook(trader.id, recall(save)) + (collapse ? '\n' + collapseNotes[collapse] : '');
   // What the machine has come to suspect about the other side, step by step.
   const guesses = insightStages.slice(0, insightStage(save) + 1).map(st => st.text);

@@ -3,6 +3,7 @@
 // through it. A loose cluster holds minerals too thinly to be felt: no pull.
 import { roll } from './roll.js';
 import { blockYield, variantOf } from './minerals.js';
+import { finds } from './finds.js';
 
 // [kind, share, strength range]. Trial values.
 export const beyondTable = [
@@ -67,4 +68,26 @@ export function shellYield(found, sample) {
   const hot = [out.base, out.companion].find(id => heatMinerals.includes(id));
   out.bonus = hot && sample < 0.5 ? hot : null;
   return out;
+}
+
+// What lies on a planet's surface where the machine arrives (docs/dig-exoplanets.md §5):
+// 8-16 pieces, two in five a part of an alien lifeform, the rest lumps of the
+// planet's own minerals. Pure, so the save can rebuild one taken before its first checkpoint.
+const aliens = finds.filter(f => f.category === 'alien' && f.weight > 0);
+export function surfaceFinds(seed, layer) {
+  const key = 'surface:0,0,0:0:';
+  const r = k => roll(seed, key + k);
+  const count = 8 + Math.floor(r('count') * 9);
+  return Array.from({length: count}, (_, i) => {
+    const point = [0.5 + (r(i + 'x') - 0.5) * 26, 1.5 + r(i + 'y') * 3, 0.5 + (r(i + 'z') - 0.5) * 26];
+    const base = {id: key + i, point, speed: [0, 0, 0], cooldown: 0};
+    if (r(i + 'alien') < 0.4) {
+      let pick = r(i + 'kind') * aliens.reduce((n, f) => n + f.weight, 0), f = aliens.at(-1);
+      for (const a of aliens) { if (pick < a.weight) { f = a; break; } pick -= a.weight; }
+      return {...base, piece: {id: key + i, kind: f.id, variant: f.variants[0].variant}};
+    }
+    const y = blockYield(seed, [0, 0, 0], 0, 8192 + i, k => roll(seed, key + k), layer);
+    const id = [y.base, y.companion].find(m => m && m !== 'rock') ?? 'rock';
+    return {...base, mineral: id, variant: variantOf(id, r(i + 'v'))};
+  });
 }
