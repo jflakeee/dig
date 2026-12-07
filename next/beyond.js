@@ -1,0 +1,59 @@
+// What lies beyond a portal decides its pull (docs/dig-portal-gravity-lava.md §2).
+// A portal has no gravity of its own: the mass of the terrain it joins pulls
+// through it. A loose cluster holds minerals too thinly to be felt: no pull.
+import { roll } from './roll.js';
+import { blockYield, variantOf } from './minerals.js';
+
+// [kind, share, strength range]. Trial values.
+export const beyondTable = [
+  ['rock', 0.55, [2.4, 4.8]],
+  ['cave', 0.20, [1.2, 2.4]],
+  ['lava', 0.05, [3.0, 4.8]],
+  ['loose', 0.15, [0, 0]],
+  ['empty', 0.05, [0.4, 0.8]],
+];
+export const beyondKinds = ['rock', 'cave', 'lava', 'loose', 'empty', 'warehouse'];
+export const beyondNames = {rock: '암반', cave: '동굴', lava: '용암', loose: '느슨한 군집', empty: '빈 공간', warehouse: '창고'};
+
+// `kindRoll` picks the terrain, `strengthRoll` the pull within its range;
+// `splitRoll` divides the open share between empty space and a warehouse.
+export function rollBeyond(kindRoll, strengthRoll, splitRoll = 0) {
+  let sum = 0;
+  for (const [kind, share, [low, high]] of beyondTable) {
+    sum += share;
+    if (kindRoll < sum || kind === 'empty') {
+      const beyond = kind === 'empty' && splitRoll >= 0.5 ? 'warehouse' : kind;
+      return {beyond, strength: Math.round((low + (high - low) * strengthRoll) * 1000) / 1000};
+    }
+  }
+}
+// Saves from before v40 kept only a strength.
+export function inferBeyond(strength) {
+  if (!(strength >= 0.8)) return 'empty';
+  return strength < 2.4 ? 'cave' : 'rock';
+}
+// The chunk a portal lands in: lava keeps its distance (the arrival chunk is
+// rock, its neighbour the lava, docs §3).
+export const arrivalKind = beyond => beyond === 'lava' ? 'rock' : beyond;
+
+// A loose cluster's floating lumps: 32-64, mostly one mineral but mixed.
+// Pure, so the save can rebuild a lump the world made before its first checkpoint.
+export function looseLumps(seed, chunk, epoch = 0, layer = 'dump') {
+  const key = 'loose:' + chunk.join(',') + ':' + epoch + ':';
+  const r = k => roll(seed, key + k);
+  const mineral = i => {
+    const y = blockYield(seed, chunk, epoch, 4096 + i, k => roll(seed, key + k), layer);
+    return [y.base, y.companion].find(id => id && id !== 'rock') ?? 'iron';
+  };
+  const main = mineral(0);
+  const count = 32 + Math.floor(r('count') * 33);
+  return Array.from({length: count}, (_, i) => {
+    const id = r(i + 'mix') < 0.6 ? main : mineral(i + 1);
+    return {
+      id: key + i,
+      point: chunk.map((n, a) => n * 32 + 0.5 + (r(i + 'p' + a) - 0.5) * 26),
+      speed: [0, 0, 0], cooldown: 0,
+      mineral: id, variant: variantOf(id, r(i + 'v')),
+    };
+  });
+}

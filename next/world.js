@@ -3,6 +3,7 @@ import { roll } from './roll.js';
 import { arrivalHazard, senseHazard } from './hazards.js';
 import { simulate, hitHull, contactDamage } from './debris.js';
 import { terrainKind, makeChunk, naturalSolid, identify } from './chunk-terrain.js';
+import { rollBeyond, arrivalKind, looseLumps } from './beyond.js';
 // One cell is half a metre. Coordinates name a voxel by its lower corner.
 export const radius = 0.92;
 export const exitMouth = [0.5, 0.5, -0.98];
@@ -64,7 +65,7 @@ export function blockingCells(cells, from, step) {
 }
 // Metres within which a single-substance store's goods are drawn to the machine.
 export const storeDraw = 8;
-export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed, layer = 'dump') {
+export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed, layer = 'dump', beyond = null) {
   seed = (saved?.seed ?? seed ?? Math.random() * 4294967296) >>> 0;
   // The Earth layer the portal reached (next/layers.js); a saved world keeps its own.
   layer = saved?.layer ?? layer;
@@ -95,10 +96,13 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     if (!cached && create) {
       const epoch = generations.get(key) ?? 0;
       const id = key + ':' + epoch;
-      const kind = terrainKind(terrainRandom(id + ':kind'));
+      // A fresh arrival lands in the terrain its portal reached (docs/dig-portal-gravity-lava.md §2).
+      const arriving = !tutorial && beyond && !saved && !cx && !cy && !cz && !epoch;
+      const kind = arriving ? arrivalKind(beyond) : terrainKind(terrainRandom(id + ':kind'));
       cached = makeChunk(cx, cy, cz, kind, kind === 'rock' ? 0 : Math.floor(terrainRandom(id + ':seed') * 0x100000000),
         kind === 'warehouse' ? pureStore(seed, [cx, cy, cz], epoch) : null);
       cached.epoch = epoch;
+      if (kind === 'loose') cached.ejected = looseLumps(seed, [cx, cy, cz], epoch, layer);
       // The body's scale when this chunk first appeared fixes its block sizes.
       cached.scale = Math.round(body / radius * 100) / 100;
       // The guaranteed tutorial entrance stands alone in its chunk.
@@ -133,8 +137,10 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       const width = 1 + Math.floor(random(id + 'width') * side);
       for (let i = 0; i < 3; i++)
         if (i !== axis) point[i] += Math.floor(random(id + 'offset' + i) * (side - width + 1)) - (side - width) / 2;
+      // The terrain beyond sets the pull; a loose cluster has none.
+      const far = rollBeyond(random(id + 'beyond'), random(id + 'strength'), random(id + 'beyond-split'));
       chunk.faces.push({point, axis, sign, chunk: owner, exit: false,
-        radius: width / 2, strength: 0.8 + random(id + 'strength') * 4,
+        radius: width / 2, strength: far.strength, beyond: far.beyond,
         ready, cleared: elapsed, cause});
   }
   function enter(chunk) {
@@ -222,7 +228,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function forming(p) {
     const key = p.map(v => chunkOf(Math.floor(v))).join(',');
     const chunk = chunks.get(key);
-    const face = chunk?.faces.find(f => elapsed < f.ready && elapsed >= f.ready - formingSeconds);
+    // A portal onto a loose cluster has no pull, forming or open.
+    const face = chunk?.faces.find(f => f.strength > 0 && elapsed < f.ready && elapsed >= f.ready - formingSeconds);
     if (!face) return null;
     const gap = face.point.map((v, i) => v - p[i]);
     const distance = Math.hypot(...gap) || 1;
