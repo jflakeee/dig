@@ -10,6 +10,9 @@ export const upgrades = {
   collector: {label: '흡입기 강화', max: Infinity, cost: {copper_ore: 3, nickel_ore: 1, rock: 8}, effect: '드롭 흡입 거리 +1 m'},
   glow: {label: '조명 밝기', max: glowMax, cost: {quartz: 3, copper_ore: 2, coal: 4}, effect: '조명 밝기·거리 +5 m · 먼지 옅어짐 (' + glowMax + '단계면 청크 전체가 밝음)'},
   reach: {label: '채굴 사거리', max: Infinity, cost: {iron: 4, graphite: 1, rock: 8}, effect: '드릴이 닿는 거리 +0.5 m · 전진 중에도 앞 블록 채굴'},
+  // The exchanger is a small portal inside the machine (docs/dig-exchanger.md §2).
+  exchanger_size: {label: '교환기 입구 확대', max: Infinity, cost: {copper_ore: 3, quartz: 2, rock: 6}, effect: '입구 +0.2 m · 연결 1초에 분해 +1개 · 분해 손실 −0.5%p (최저 6%) · 입구는 기체 지름까지'},
+  exchanger_link: {label: '교환기 연결 연장', max: Infinity, cost: {copper_ore: 2, nickel_ore: 1, quartz: 2}, effect: '연결 +3초 · 연결 중 분해는 개당 에너지 대신 1초에 에너지 1'},
 };
 export const upgradeIds = Object.keys(upgrades);
 // Milestones break the exponential cost wall (reports/인크리멘털 게임 설계
@@ -35,7 +38,7 @@ export const costKnee = 10, costGrowth = 1.12;
 export const costScale = (next, capped) => next * (capped ? 1 : costGrowth ** Math.max(0, next - costKnee));
 export function upgradeCost(s, id) {
   const next = level(s, id) + 1;
-  if (next > upgrades[id].max) return null;
+  if (next > upgrades[id].max || upgradeLimit(s, id)) return null;
   const scale = costScale(next, Number.isFinite(upgrades[id].max));
   return Object.fromEntries(Object.entries(upgrades[id].cost).map(([k, n]) => [k, Math.ceil(n * scale)]));
 }
@@ -78,6 +81,18 @@ export const cellsPerStroke = s => { const {start, power} = cutCap(s); return Ma
 export const viewReach = s => Math.min(30, 15 + 3 * lampCount(s));
 // Extra forward reach of the drills, in metres (docs/dig-survivor-loop.md §3).
 export const drillReach = s => 0.5 * level(s, 'reach');
+// The exchanger (docs/dig-exchanger.md §2). Its aperture opens to the body,
+// so it can never be wider than the machine; it waits for the body to grow.
+export const apertureStep = 0.2;
+export const aperture = (s, n = level(s, 'exchanger_size')) => apertureStep * (1 + n);
+export const upgradeLimit = (s, id) => id === 'exchanger_size' && aperture(s, level(s, id) + 1) > 2 * bodyRadius(s) + 1e-9 ? '기체 지름 한계' : null;
+// Pieces the open link carries in a second, and how long one link can last
+// (each second costs 1 energy, so no longer than the energy held).
+export const exchangerBatch = s => 1 + level(s, 'exchanger_size');
+export const linkSeconds = s => 3 * level(s, 'exchanger_link');
+// The decomposition loss falls with the aperture, never below 6%.
+export const lossFloor = 0.06;
+export const feeCut = s => 0.005 * level(s, 'exchanger_size');
 export const validUpgrades = u => u && typeof u === 'object' && Object.keys(u).length === upgradeIds.length &&
   upgradeIds.every(id => Number.isSafeInteger(u[id]) && u[id] >= 0 && u[id] <= upgrades[id].max);
 

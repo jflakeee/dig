@@ -46,7 +46,7 @@ test('a recast resets the economy, keeps the rest and pays the kit', async t => 
   const data = mockStorage(t);
   const fitted = {id: 'd', kind: 'mount_drill', variant: 'standard', durability: 100};
   start(data, {blocksMined: 65000, rocks: 500, minerals: {iron: 90, coal: 4}, mineralLog: ['rock', 'iron', 'coal'], elementLog: ['Fe'], credits: 1200,
-    upgrades: {body: 3, wagon: 2, bore: 5, collector: 1, reach: 1, glow: 1}, wagons: ['wagon-1', 'wagon-2'], wagonCount: 2,
+    upgrades: {body: 3, wagon: 2, bore: 5, collector: 1, reach: 1, glow: 1, exchanger_size: 1, exchanger_link: 1}, wagons: ['wagon-1', 'wagon-2'], wagonCount: 2,
     mounts: [fitted, null, null, null, null, null, null, null, null, null], research: ['layered_foil'], endingsSeen: ['made'],
     elements: {Fe: 40}});
   await assert.rejects(commit(0, {type: 'recast'}), /확인 후/);
