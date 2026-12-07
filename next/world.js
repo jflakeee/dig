@@ -4,6 +4,7 @@ import { arrivalHazard, senseHazard } from './hazards.js';
 import { simulate, hitHull, contactDamage } from './debris.js';
 import { terrainKind, makeChunk, naturalSolid, identify, lavaCore } from './chunk-terrain.js';
 import { rollBeyond, arrivalKind, looseLumps, shellYield } from './beyond.js';
+import { layerEnv } from './layers.js';
 // One cell is half a metre. Coordinates name a voxel by its lower corner.
 export const radius = 0.92;
 export const exitMouth = [0.5, 0.5, -0.98];
@@ -109,6 +110,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       const beside = !!lavaSide && !epoch && [cx, cy, cz].every((n, i) => n === lavaSide[i]);
       let kind = arriving ? arrivalKind(beyond) : beside ? 'lava' : terrainKind(terrainRandom(id + ':kind'));
       if (kind === 'lava' && !cx && !cy && !cz) kind = 'rock';
+      // An ice moon has no melt: open space instead.
+      if (kind === 'lava' && !layerEnv(layer).lava) kind = 'empty';
       cached = makeChunk(cx, cy, cz, kind, kind === 'rock' ? 0 : Math.floor(terrainRandom(id + ':seed') * 0x100000000),
         kind === 'warehouse' ? pureStore(seed, [cx, cy, cz], epoch) : null);
       cached.epoch = epoch;
@@ -149,6 +152,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
         if (i !== axis) point[i] += Math.floor(random(id + 'offset' + i) * (side - width + 1)) - (side - width) / 2;
       // The terrain beyond sets the pull; a loose cluster has none.
       const far = rollBeyond(random(id + 'beyond'), random(id + 'strength'), random(id + 'beyond-split'));
+      if (far.beyond === 'lava' && !layerEnv(layer).lava) far.beyond = 'empty';
       chunk.faces.push({point, axis, sign, chunk: owner, exit: false,
         radius: width / 2, strength: far.strength, beyond: far.beyond,
         ready, cleared: elapsed, cause});
@@ -231,7 +235,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       return last.f;
     }
     let f = null;
-    if (roll(seed, id + 'exists') < microgravityChance) {
+    // Some planets hold far more fields (docs/dig-exoplanets.md §4).
+    if (roll(seed, id + 'exists') < (layerEnv(layer).micro ?? microgravityChance)) {
       const z = 2 * roll(seed, id + 'z') - 1, a = 2 * Math.PI * roll(seed, id + 'a'), r = Math.sqrt(1 - z * z);
       f = {dir: [r * Math.cos(a), z, r * Math.sin(a)], strength: 0.15 + 0.45 * roll(seed, id + 'strength'),
         varied: roll(seed, id + 'varied') < 0.4};
@@ -611,7 +616,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   }
   function pureAt(p) {
     const chunk = chunkAt(...p.map(Math.floor), false);
-    return chunk ? pureVein(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, trips) : null;
+    return chunk ? pureVein(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, trips, layer) : null;
   }
   // The single-substance store of the chunk holding a point, or null.
   function storeAt(p) {

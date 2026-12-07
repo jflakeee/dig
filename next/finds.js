@@ -84,8 +84,18 @@ const pick = (entries, sample) => {
 };
 // One find from fixed samples, weighted per item. Equipment keeps a
 // durability between 15 and 95%; a desk clock keeps the minute it stopped.
-export function rollFind(random, key) {
-  const f = pick(finds.map(entry => [entry, entry.weight]), random(key + 'item'));
+// `unknownBoost` multiplies the chance of an unknown material: a planet made by
+// another me holds more of them (docs/dig-exoplanets.md §2). The extra share is
+// drawn from a separate sample, so a boost of 1 rolls exactly as before.
+const unknownShare = (() => {
+  const all = finds.reduce((n, f) => n + f.weight, 0);
+  return finds.filter(f => f.category === 'unknown').reduce((n, f) => n + f.weight, 0) / all;
+})();
+export function rollFind(random, key, unknownBoost = 1) {
+  let f = pick(finds.map(entry => [entry, entry.weight]), random(key + 'item'));
+  if (unknownBoost > 1 && f.category !== 'unknown' &&
+      random(key + 'unknown-boost') < (unknownBoost - 1) * unknownShare / (1 - unknownShare))
+    f = pick(finds.filter(entry => entry.category === 'unknown').map(entry => [entry, entry.weight]), random(key + 'unknown-item'));
   const piece = {kind: f.id, variant: pick(f.variants.map(v => [v.variant, v.share]), random(key + 'variant'))};
   if (f.category === 'equipment') piece.durability = 15 + Math.floor(random(key + 'durability') * 81);
   if (f.id === 'desk_clock') piece.stoppedAt = Math.floor(random(key + 'time') * 720);

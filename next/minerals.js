@@ -21,6 +21,10 @@ export const minerals = [
   ['wolframite', '철망간중석', [0.85, 0.62, 0.45]],
   ['platinum', '백금', [1.22, 1.24, 1.3]],
   ['diamond', '다이아몬드', [1.5, 1.6, 1.75]],
+  // Found only on planets of another universe (docs/dig-exoplanets.md §3).
+  ['moissanite', '탄화규소', [0.7, 1.05, 0.95]],
+  ['water_ice', '얼음', [1.2, 1.32, 1.5]],
+  ['methane_ice', '메탄 하이드레이트', [1.1, 1.18, 1.3]],
 ];
 export const mineralIds = minerals.map(([id]) => id);
 export const mineralName = id => minerals.find(m => m[0] === id)?.[1] ?? id;
@@ -47,6 +51,9 @@ export const variants = {
   wolframite: [['ferberite', '철중석', 5000, {Fe: 1, W: 1, O: 4}], ['huebnerite', '망간중석', 5000, {Mn: 1, W: 1, O: 4}]],
   platinum: [['native', '자연백금', 7000, {Pt: 1}], ['sperrylite', '스페릴라이트', 3000, {Pt: 1, As: 2}]],
   diamond: [['diamond', '다이아몬드', 10000, {C: 1}]],
+  moissanite: [['moissanite', '모아사나이트', 10000, {Si: 1, C: 1}]],
+  water_ice: [['water_ice', '물 얼음', 10000, {H: 2, O: 1}]],
+  methane_ice: [['clathrate', '메탄 클라스레이트', 10000, {C: 1, H: 6, O: 1}]],
 };
 export const defaultVariant = id => variants[id][0][0];
 export const variantName = (id, variant) => variants[id]?.find(v => v[0] === variant)?.[1] ?? variant;
@@ -93,6 +100,29 @@ export const layerTables = {
     [1000, 'gold', [['silver_ore', 1000], ['platinum', 2000]]],
     [1000, null, [['platinum', 6000], ['wolframite', 2000], ['ilmenite', 2000]]],
   ],
+  // Planets of another universe (docs/dig-exoplanets.md §2). Trial values.
+  iron_world: [
+    [500, 'rock', []],
+    [5500, 'iron', [['nickel_ore', 4000], ['chromite', 2000]]],
+    [2500, 'nickel_ore', [['iron', 3000]]],
+    [1000, 'chromite', [['platinum', 1500]]],
+    [500, null, [['platinum', 7000], ['wolframite', 3000]]],
+  ],
+  carbon_world: [
+    [2500, 'rock', [['quartz', 2000]]],
+    [3000, 'graphite', [['diamond', 800]]],
+    [2500, 'moissanite', [['graphite', 2000]]],
+    [1200, 'coal', [['graphite', 2000]]],
+    [800, null, [['diamond', 6000], ['moissanite', 4000]]],
+  ],
+  ice_moon: [
+    [1000, 'rock', []],
+    [5000, 'water_ice', [['methane_ice', 1500]]],
+    [2500, 'methane_ice', [['water_ice', 3000]]],
+    [1000, 'quartz', []],
+    [500, null, [['iron', 5000], ['nickel_ore', 5000]]],
+  ],
+  strange_world: table,
 };
 // Index of the band holding a sample in [0, 1).
 function band(shares, sample) {

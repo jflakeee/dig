@@ -6,7 +6,7 @@ import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost } from './upgrades.js';
-import { layers, layerIds, layerOpen, layerDepth } from './layers.js';
+import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, sortTopic } from './vault.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize } from './resonance.js';
@@ -1335,17 +1335,22 @@ function showLayout() {
 function showPortalTarget() {
   const open = layerIds.filter(id => layerOpen(save, id));
   el('portal-target').hidden = el('portal-target-label').hidden = open.length < 2;
+  // Earth's layers on one row, the planets of another universe on the next.
+  const planets = open.filter(isPlanet);
+  el('portal-planet').hidden = el('portal-planet-label').hidden = !planets.length;
   if (open.length < 2) return;
-  syncRows(el('portal-target'), open.map(id => ({key: id, label: layers[id].label})), () => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.setAttribute('role', 'radio');
-    b.onclick = () => write({type: 'set-portal-target', layer: b.row.key}, () => message('포탈 목적지 · ' + layers[b.row.key].label));
-    return b;
-  }, (b, r) => {
-    setText(b, r.label);
-    b.setAttribute('aria-checked', String((save.portalTarget ?? 'dump') === r.key));
-  });
+  for (const [box, ids] of [['portal-target', open.filter(id => !isPlanet(id))], ['portal-planet', planets]]) {
+    syncRows(el(box), ids.map(id => ({key: id, label: layers[id].label})), () => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.onclick = () => write({type: 'set-portal-target', layer: b.row.key}, () => message('포탈 목적지 · ' + layers[b.row.key].label));
+      return b;
+    }, (b, r) => {
+      setText(b, r.label);
+      b.setAttribute('aria-checked', String((save.portalTarget ?? 'dump') === r.key));
+    });
+  }
 }
 // Recasting preview: the echo it would bring, the cut after, the starting
 // kit and what goes and stays (docs/dig-recast.md §6).
@@ -2479,7 +2484,7 @@ function move(dt, speed = velocity) {
       loadWorld();
       setTimeout(() => el('transit-fade').classList.remove('on'), reducedMotion ? 0 : 200);
       const depth = layerDepth(save.layer, world.seed);
-      message('포탈 통과 완료' + (depth ? ' · ' + layers[save.layer].label + ' · 깊이 ' + num(depth) + ' km' : '') + ' · ' + beyondNames[save.arrivalBeyond ?? 'rock']);
+      message('포탈 통과 완료' + (depth ? ' · ' + layers[save.layer].label + ' · 깊이 ' + num(depth) + ' km' : isPlanet(save.layer) ? ' · ' + layers[save.layer].label : '') + ' · ' + beyondNames[save.arrivalBeyond ?? 'rock']);
       // The clock cannot tell whether this is the past or the future.
       el('memory-line').textContent = arrivalReading(save.marketSeed, save.trips).line;
       memoryUntil = age + 8;
@@ -2912,8 +2917,10 @@ function tick(dt) {
       write({type: 'drill', cell: cut[0], cells: cut});
     }
   }
+  // A planet may weigh the drive down or make the hull slide (docs/dig-exoplanets.md §4).
+  const env = layerEnv(save?.layer);
   velocity = velocity.map(
-    (n, i) => n + ((d[i] * 1.9 * speedFactor(save) * (save?.front ? thrust(save) : 1) - n) * 3 + pull[i]) * dt,
+    (n, i) => n + ((d[i] * 1.9 * speedFactor(save) * (save?.front ? thrust(save) : 1) * env.thrust - n) * env.grip + pull[i]) * dt,
   );
   // Turning redirects propulsion. Inertia and portal pull may deflect the hull
   // sideways, but never translate it behind its current heading.

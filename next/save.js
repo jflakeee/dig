@@ -40,7 +40,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 40;
+export const saveVersion = 41;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -156,6 +156,8 @@ export const migrations = {
     session: s.session?.world ? {...s.session, world: {...s.session.world, chunks: s.session.world.chunks.map(c =>
       Array.isArray(c?.faces) ? {...c, faces: c.faces.map(f => f && f.beyond === undefined ? {...f, beyond: inferBeyond(f.strength)} : f)} : c)}}
       : s.session}),
+  // Planets of another universe join the destinations (docs/dig-exoplanets.md §8): values only.
+  40: s => ({...s}),
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
 // A lot closes once the market clock passes the end of its cycle: a bid at or
@@ -945,7 +947,7 @@ function step(s, operation, session) {
       // The block's work key doubles as the id of whatever it uncovers.
       // A pure vein holds only its mineral: no extra discoveries.
       if (s.front && Number.isSafeInteger(seed) && !found.pure)
-        found.discovery = blockDiscovery(seed, chunk.join(',') + ':' + epoch + ':cell' + index);
+        found.discovery = blockDiscovery(seed, chunk.join(',') + ':' + epoch + ':cell' + index, undefined, s.layer === 'strange_world' ? 3 : 1);
       found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0);
       found.where = {chunk, epoch, cell: operation.cell, seed: seed ?? 0};
     }
