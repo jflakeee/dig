@@ -53,6 +53,7 @@ const topicTable = [
   ['exchanger_twin', '교환기 증설 Ⅰ', null, 60, {Ni: 2, Si: 4, Cu: 2}, 240, '교환기 +1 (장비) · 보관 중인 교환기는 분해를 함께 나름', 1],
   ['exchanger_triple', '교환기 증설 Ⅱ', 'exchanger_twin', 80, {Ni: 3, Pt: 1, Cu: 3}, 360, '교환기 +1 (장비)', 2],
   ['exchanger_drill', '교환 드릴', 'exchanger_twin', 60, {W: 1, Ni: 2, Si: 2}, 300, '교환기를 드릴 칸에 장착 · 블록을 삼켜 창고로 · 용암 코어도 삼킴', 1],
+  ['exchanger_emit', '교환기 방출', 'exchanger_drill', 60, {Cu: 3, Si: 3, O: 2}, 300, '장착한 교환기로 물·용암을 내보냄 · 물과 용암이 닿으면 광석', 1],
 ];
 export const topics = Object.fromEntries(topicTable.map(([id, label, needs, energy, elements, seconds, unlock, endings = 0]) =>
   [id, {id, label, needs, energy, elements, seconds, unlock, endings}]));

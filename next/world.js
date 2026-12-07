@@ -3,7 +3,7 @@ import { roll } from './roll.js';
 import { arrivalHazard, senseHazard } from './hazards.js';
 import { simulate, hitHull, contactDamage } from './debris.js';
 import { terrainKind, makeChunk, naturalSolid, identify, lavaCore } from './chunk-terrain.js';
-import { rollBeyond, arrivalKind, looseLumps, shellYield, surfaceFinds } from './beyond.js';
+import { rollBeyond, arrivalKind, looseLumps, shellYield, surfaceFinds, oreYield } from './beyond.js';
 import { layerEnv } from './layers.js';
 // One cell is half a metre. Coordinates name a voxel by its lower corner.
 export const radius = 0.92;
@@ -176,7 +176,14 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     // Flowing lava cannot be cut; cooled basalt breaks away unpaid, so it is
     // cleared here and never reported as mined (docs/dig-portal-gravity-lava.md §4).
     const flow = flowOf(chunk);
-    if (flow.hot.has(index)) return;
+    if (flow.hot.has(index) || flow.wet.has(index)) return;
+    // An ore block set from water and lava breaks away and pays (docs/dig-exchanger.md §6).
+    if (flow.ore.has(index)) {
+      flow.ore.delete(index);
+      keepFlow(chunk);
+      version++;
+      return mined ? true : undefined;
+    }
     if (flow.cold.has(index)) {
       if (mined) { flow.cold.delete(index); keepFlow(chunk); version++; }
       return;
@@ -298,9 +305,9 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function solid(x,y,z) {
     const c = chunkAt(x,y,z,true), index = localIndex(x,y,z);
     if (naturalSolid(c,x,y,z) && !c.air.has(index)) return true;
-    if (!c.lava && !c.basalt) return false;
+    if (!c.lava && !c.basalt && !c.water && !c.ore) return false;
     const flow = flowOf(c);
-    return flow.hot.has(index) || flow.cold.has(index);
+    return flow.hot.has(index) || flow.cold.has(index) || flow.wet.has(index) || flow.ore.has(index);
   }
   // Lava that has run out of a lava chunk (docs §4): `lava` holds [cell, time
   // it cools], `basalt` the cells it left behind once cooled. Kept as arrays
@@ -308,16 +315,20 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   const flows = new WeakMap();
   function flowOf(c) {
     let f = flows.get(c);
-    if (!f) flows.set(c, f = {hot: new Map(c.lava ?? []), cold: new Set(c.basalt ?? [])});
+    if (!f) flows.set(c, f = {hot: new Map(c.lava ?? []), cold: new Set(c.basalt ?? []),
+      wet: new Map(c.water ?? []), ore: new Set(c.ore ?? [])});
     return f;
   }
   function keepFlow(c) {
     const f = flowOf(c);
     if (f.hot.size) c.lava = Array.from(f.hot); else delete c.lava;
     if (f.cold.size) c.basalt = Array.from(f.cold); else delete c.basalt;
+    // Water the exchanger let out, and the ore it set with lava (docs/dig-exchanger.md §5-6).
+    if (f.wet.size) c.water = Array.from(f.wet); else delete c.water;
+    if (f.ore.size) c.ore = Array.from(f.ore); else delete c.ore;
   }
   const cellAt = (c, index) => [c.x * side - 15 + (index >> 10), c.y * side - 15 + ((index >> 5) & 31), c.z * side - 15 + (index & 31)];
-  const flowStep = 0.25, flowCap = 24, flowMax = 2048, coolSeconds = 60, pourDelay = 20;
+  const flowStep = 0.25, flowCap = 24, flowMax = 2048, coolSeconds = 60, pourDelay = 20, drySeconds = 60, oreMax = 512;
   let flowTime = 0, flowTick = 0;
   // One step: every molten cell with open space on its downhill side runs one
   // cell that way. Downhill is the nearest axis to the local gravity; with no
@@ -325,9 +336,9 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function flowLava() {
     flowTick++;
     let changed = false;
-    const sources = [];
+    const sources = [], wets = [];
     for (const c of chunks.values()) {
-      if (!c.lava && !c.basalt && c.kind !== 'lava') continue;
+      if (!c.lava && !c.basalt && !c.water && !c.ore && c.kind !== 'lava') continue;
       const f = flowOf(c);
       for (const [index, at] of f.hot) {
         if (elapsed >= at) {
@@ -335,6 +346,13 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
           if (f.cold.size < flowMax) f.cold.add(index);
           changed = true;
         } else sources.push(cellAt(c, index));
+      }
+      // Water dries away; where it touches run-out lava, the lava sets into ore
+      // and the water goes up as steam.
+      for (const [index, at] of f.wet) {
+        if (elapsed >= at) { f.wet.delete(index); changed = true; continue; }
+        const cell = cellAt(c, index);
+        if (quench(cell)) { f.wet.delete(index); changed = true; } else wets.push(cell);
       }
       if (changed) keepFlow(c);
       // Molten core cells beside a cut in the shell.
@@ -369,16 +387,66 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       next[axis] += Math.sign(g[axis]);
       if (!solid(...next)) changed = fill(next, added) || changed;
     }
+    // Water runs by the same rule; it never cools, only dries.
+    for (const cell of wets) {
+      const g = gravity(cell.map(v => v + 0.5), active);
+      const size = Math.hypot(...g);
+      if (!(size > 1e-6)) continue;
+      if (size < 0.15 && roll(seed, 'wet:' + flowTick + ':' + cell.join()) >= size / 0.15) continue;
+      const axis = g.map(Math.abs).indexOf(Math.max(...g.map(Math.abs)));
+      const next = cell.slice();
+      next[axis] += Math.sign(g[axis]);
+      if (solid(...next)) continue;
+      const c = chunkAt(...cell, true), f = flowOf(c), left = f.wet.get(localIndex(...cell));
+      if (fill(next, added, true, left)) {
+        f.wet.delete(localIndex(...cell));
+        keepFlow(c);
+        changed = true;
+      }
+    }
     if (changed) version++;
   }
-  function fill(cell, added) {
+  // A water cell beside run-out lava: the lava cell becomes ore. True when it did.
+  function quench(cell) {
+    for (let a = 0; a < 3; a++)
+      for (const d of [-1, 1]) {
+        const n = cell.slice();
+        n[a] += d;
+        const c = chunkAt(...n, false);
+        if (!c?.lava) continue;
+        const f = flowOf(c), index = localIndex(...n);
+        if (!f.hot.has(index) || f.ore.size >= oreMax) continue;
+        f.hot.delete(index);
+        f.ore.add(index);
+        keepFlow(c);
+        steam.push({point: n.map(v => v + 0.5), at: elapsed});
+        return true;
+      }
+    return false;
+  }
+  const steam = [];
+  // Lava runs and stays put once it lands; water moves on, keeping its drying time.
+  function fill(cell, added, wet = false, until) {
     const c = chunkAt(...cell, true), f = flowOf(c);
-    if ((added.get(c) ?? 0) >= flowCap || f.hot.size >= flowMax) return false;
+    if ((added.get(c) ?? 0) >= flowCap || (wet ? f.wet : f.hot).size >= flowMax) return false;
     added.set(c, (added.get(c) ?? 0) + 1);
     f.cold.delete(localIndex(...cell));
-    f.hot.set(localIndex(...cell), elapsed + coolSeconds);
+    if (wet) f.wet.set(localIndex(...cell), until ?? elapsed + drySeconds);
+    else f.hot.set(localIndex(...cell), elapsed + coolSeconds);
     keepFlow(c);
     return true;
+  }
+  // The exchanger lets water or lava out into an open cell (docs/dig-exchanger.md §5).
+  function emit(kind, cell) {
+    if (solid(...cell)) return false;
+    if (!fill(cell, new Map(), kind === 'water')) return false;
+    version++;
+    return true;
+  }
+  // Steam puffs from the last few seconds, for the view.
+  function steamNear() {
+    while (steam.length && (elapsed - steam[0].at > 2 || steam.length > 64)) steam.shift();
+    return steam;
   }
   function stream(pos) {
     const next = pos.map(chunkOf);
@@ -649,8 +717,9 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     const c = chunkAt(x, y, z, false);
     if (!c) return null;
     if (molten(c, x, y, z)) return 1;
-    if (!c.lava && !c.basalt) return null;
+    if (!c.lava && !c.basalt && !c.water) return null;
     const f = flowOf(c), index = localIndex(x, y, z);
+    if (f.wet.has(index)) return 'water';
     if (f.hot.has(index)) return Math.max(0, Math.min(1, (f.hot.get(index) - elapsed) / coolSeconds));
     return f.cold.has(index) ? 'basalt' : null;
   }
@@ -675,6 +744,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function mineralAt(x, y, z) {
     const chunk = chunkAt(x, y, z, false);
     if (!chunk) return null;
+    // Ore blocks are not cached: they come and go.
+    if (chunk.ore && flowOf(chunk).ore.has(localIndex(x, y, z))) return {...oreYield(seed, layer, [chunk.x, chunk.y, chunk.z], localIndex(x, y, z)), ore: true};
     const key = ((x + 1e5) * 2e5 + (y + 1e5)) * 2e5 + (z + 1e5);
     let entry = yields.get(key);
     if (!entry || entry.epoch !== (chunk.epoch ?? 0)) {
@@ -687,7 +758,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     return entry.value;
   }
   return {
-    mineralAt, setTrips, setSwallow, pureAt, storeAt, scaleAt,
+    mineralAt, setTrips, setSwallow, emit, steamNear, pureAt, storeAt, scaleAt,
     seed,
     get elapsed() { return elapsed; },
     get hazard() { return chunks.get('0,0,0')?.hazard; },

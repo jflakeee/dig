@@ -91,3 +91,14 @@ export function surfaceFinds(seed, layer) {
     return {...base, mineral: id, variant: variantOf(id, r(i + 'v'))};
   });
 }
+
+// An ore block set where the exchanger's water met lava (docs/dig-exchanger.md §6):
+// a mineral of the layer's table other than rock; heat minerals pay one more
+// half the time, as at a lava chunk's shell. Pure, so the save can pay it.
+export function oreYield(seed, layer, chunk, index) {
+  const key = 'ore:' + chunk.join(',') + ':' + index + ':';
+  const r = k => roll(seed, key + k);
+  const y = blockYield(seed, chunk, 0, 16384 + index, r, layer);
+  const base = [y.base, y.companion].find(id => id && id !== 'rock') ?? 'iron';
+  return {base, baseVariant: variantOf(base, r('v')), companion: null, bonus: heatMinerals.includes(base) && r('heat') < 0.5 ? base : null};
+}

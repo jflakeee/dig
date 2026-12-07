@@ -19,7 +19,7 @@ import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
 import { maxLamps } from './lamps.js';
 import { layers, validLayer, layerOpen, isPlanet } from './layers.js';
-import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds } from './beyond.js';
+import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield } from './beyond.js';
 import { lavaCore } from './chunk-terrain.js';
 import { freshVault, validVault, routes, inVault, vaultFee } from './vault.js';
 import { freshResonance, validResonance, resonanceSeconds, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
@@ -40,7 +40,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 43;
+export const saveVersion = 44;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -162,6 +162,8 @@ export const migrations = {
   41: s => ({...s, upgrades: {...s.upgrades, exchanger_size: 0, exchanger_link: 0}, link: null}),
   // Water and lava kept through the exchanger (docs/dig-exchanger.md §4-5).
   42: s => ({...s, fluids: freshFluids()}),
+  // Water cells and ore blocks on chunks (docs/dig-exchanger.md §5-6): values only.
+  43: s => ({...s}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -780,6 +782,11 @@ function validSession(s) {
         Array.isArray(e) && e.length === 2 && Number.isInteger(e[0]) && e[0] >= 0 && e[0] < 32768 && Number.isFinite(e[1])))) &&
       (c.basalt === undefined || (Array.isArray(c.basalt) && c.basalt.length <= 2048 && c.basalt.every(n =>
         Number.isInteger(n) && n >= 0 && n < 32768))) &&
+      // Water from the exchanger and the ore it sets with lava (docs/dig-exchanger.md §5-6).
+      (c.water === undefined || (Array.isArray(c.water) && c.water.length <= 2048 && c.water.every(e =>
+        Array.isArray(e) && e.length === 2 && Number.isInteger(e[0]) && e[0] >= 0 && e[0] < 32768 && Number.isFinite(e[1])))) &&
+      (c.ore === undefined || (Array.isArray(c.ore) && c.ore.length <= 512 && new Set(c.ore).size === c.ore.length && c.ore.every(n =>
+        Number.isInteger(n) && n >= 0 && n < 32768))) &&
       (c.kind === undefined || (['rock','cave','empty','warehouse','loose','lava','sky'].includes(c.kind) &&
         Number.isSafeInteger(c.seed) && c.seed >= 0 && c.seed <= 0xffffffff)) &&
       // A single-substance store floats up to 40 goods of its one kind (next/pure.js).
@@ -979,7 +986,9 @@ function step(s, operation, session) {
       const next = find(session.world);
       if (!next || !savedAir(next, index)) throw Error('채굴 기록이 바뀌었습니다.');
       const prior = find(s.session?.world);
-      if (prior && (prior.epoch ?? 0) === (next.epoch ?? 0) && savedAir(prior, index)) return false;
+      // An ore block the committed world holds and the new one no longer does pays its mineral.
+      const ore = !!prior && (prior.epoch ?? 0) === (next.epoch ?? 0) && !!prior.ore?.includes(index) && !next.ore?.includes(index);
+      if (!ore && prior && (prior.epoch ?? 0) === (next.epoch ?? 0) && savedAir(prior, index)) return false;
       // Before the first drill the laser only gathers ordinary rock.
       const seed = session.world.seed, epoch = next.epoch ?? 0;
       found = !Number.isSafeInteger(seed) ? {base: 'rock', companion: null}
@@ -990,7 +999,11 @@ function step(s, operation, session) {
       if (type === 'drill' && s.front && swallowing(s) &&
         roll(seed ?? 0, chunk.join(',') + ':' + epoch + ':cell' + index + ':swallow') < fittedCount(s, 'exchanger') / drillCount(s)) swallowed = 'block';
       // A lava chunk's molten core cannot be drilled; its basalt shell pays heat minerals half again.
-      if (next.kind === 'lava' && lavaCore(next, ...operation.cell)) {
+      if (ore) {
+        found = Number.isSafeInteger(seed) ? oreYield(seed, s.layer, chunk, index) : {base: 'rock', companion: null};
+        found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0) + ':ore' + s.blocksMined;
+        found.where = {chunk, epoch, cell: operation.cell, seed: seed ?? 0};
+      } else if (next.kind === 'lava' && lavaCore(next, ...operation.cell)) {
         // Only the exchanger takes the molten core: a unit of lava, nothing mined.
         if (type !== 'drill' || !s.front || !swallowing(s)) throw Error('용암은 채굴할 수 없습니다.');
         s.fluids.lava = Math.min(fluidCap, s.fluids.lava + 1);
@@ -1516,6 +1529,15 @@ function step(s, operation, session) {
         s.ending = null;
         s.cycles++;
         break;
+      case 'emit': {
+        // The fitted exchanger lets out a unit of water or lava; the world
+        // places the cell (docs/dig-exchanger.md §5).
+        const what = operation?.what;
+        if (!s.front || !studied(s, 'exchanger_emit') || !swallowing(s) || !['water', 'lava'].includes(what)) throw Error('방출할 수 없습니다.');
+        if (s.fluids[what] < 1) throw Error(what === 'water' ? '물이 없습니다.' : '용암이 없습니다.');
+        s.fluids[what]--;
+        break;
+      }
       case 'melt': {
         // Ice through the exchanger comes back as water, one for one (docs/dig-exchanger.md §4).
         const n = operation?.count;

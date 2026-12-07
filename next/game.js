@@ -1131,7 +1131,35 @@ function showFluids() {
   const n = Math.min(ice, room);
   setText(el('melt-ice'), n > 0 ? '얼음 녹이기 · ' + n + '개 → 물 ' + n : ice ? '물 보관 가득' : '녹일 얼음 없음');
   el('melt-ice').disabled = n <= 0;
+  el('emit-fluid').hidden = !studied(save, 'exchanger_emit');
+  setText(el('emit-fluid'), !swallowing(save) ? '방출 · 교환기를 드릴 칸에 장착' : emitting ? '방출 중 · ' + fluidNames[emitting] + ' (눌러서 바꾸기)' : '방출 끔 (눌러서 물 → 용암)');
+  el('emit-fluid').disabled = !swallowing(save);
 }
+// Letting water or lava out of the fitted exchanger, a unit a second (docs/dig-exchanger.md §5).
+const fluidNames = {water: '물', lava: '용암'};
+let emitting = null, emitAt = 0;
+const canEmit = () => !!save?.front && studied(save, 'exchanger_emit') && swallowing(save);
+function emitFluid() {
+  if (!emitting || busy || age < emitAt) return;
+  if (!canEmit()) { emitting = null; return; }
+  emitAt = age + 1;
+  if ((save.fluids?.[emitting] ?? 0) < 1) {
+    message('방출 중지 · ' + fluidNames[emitting] + ' 없음');
+    emitting = null;
+    return;
+  }
+  // Ahead of the machine; lava keeps 1.5 m clear of the body.
+  const d = forward(yaw, pitch), reach = bodyRadius(save) + (emitting === 'lava' ? 2 : 0.8);
+  const cell = pos.map((v, i) => Math.floor(v + d[i] * reach));
+  if (!world.emit(emitting, cell)) return;
+  write({type: 'emit', what: emitting});
+}
+el('emit-fluid').onclick = () => {
+  emitting = emitting === null ? 'water' : emitting === 'water' ? 'lava' : null;
+  emitAt = age;
+  message(emitting ? '방출 · ' + fluidNames[emitting] + ' · 1초에 1' : '방출 끔');
+  showFluids();
+};
 el('melt-ice').onclick = () => {
   const n = Math.min(held(save, 'water_ice') + inVault(save, 'water_ice'), fluidCap - save.fluids.water);
   if (n > 0) write({type: 'melt', count: n}, () => message('얼음 ' + n + '개 → 물 ' + n));
@@ -2764,6 +2792,7 @@ function tick(dt) {
   world.advance(dt);
   world.setTrips(save?.trips ?? 0);
   world.setSwallow(swallowing(save));
+  if (save?.front) emitFluid();
   if (save?.front) notePure();
   if (save?.front) fireDevices(dt);
   if (save?.front) growTrain();
