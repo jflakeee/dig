@@ -181,7 +181,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       if (mined) { flow.cold.delete(index); keepFlow(chunk); version++; }
       return;
     }
-    if (!naturalSolid(chunk,x,y,z) || chunk.air.has(index) || lavaCore(chunk, x, y, z)) return;
+    // Only a fitted exchanger takes the molten core (docs/dig-exchanger.md §4).
+    if (!naturalSolid(chunk,x,y,z) || chunk.air.has(index) || (lavaCore(chunk, x, y, z) && !swallowLava)) return;
     chunk.air.add(index);
     version++;
     // Face counts are still kept for saves, but clearing a face no longer opens anything.
@@ -344,7 +345,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
             for (const d of [-1, 1]) {
               const n = cell.slice();
               n[a] += d;
-              if (lavaCore(c, ...n)) sources.push(n);
+              if (molten(c, ...n)) sources.push(n);
             }
         }
     }
@@ -615,6 +616,10 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   const yields = new Map();
   // Portal trips so far: pure veins grow more common with them (next/pure.js).
   let trips = 0;
+  // A core cell the exchanger swallowed is a hole until run-out lava fills it.
+  function molten(c, x, y, z) { return lavaCore(c, x, y, z) && !c.air.has(localIndex(x, y, z)); }
+  let swallowLava = false;
+  function setSwallow(on) { swallowLava = !!on; }
   function setTrips(n) {
     if (n === trips) return;
     trips = n;
@@ -636,14 +641,14 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   // A molten cell of a lava chunk.
   function lavaAt(x, y, z) {
     const c = chunkAt(x, y, z, false);
-    return !!c && (lavaCore(c, x, y, z) || (!!c.lava && flowOf(c).hot.has(localIndex(x, y, z))));
+    return !!c && (molten(c, x, y, z) || (!!c.lava && flowOf(c).hot.has(localIndex(x, y, z))));
   }
   // How hot a molten cell still is: 1 for the core, falling to 0 as run-out
   // lava cools; null where there is none. Cooled basalt reads 'basalt'.
   function lavaHeat(x, y, z) {
     const c = chunkAt(x, y, z, false);
     if (!c) return null;
-    if (lavaCore(c, x, y, z)) return 1;
+    if (molten(c, x, y, z)) return 1;
     if (!c.lava && !c.basalt) return null;
     const f = flowOf(c), index = localIndex(x, y, z);
     if (f.hot.has(index)) return Math.max(0, Math.min(1, (f.hot.get(index) - elapsed) / coolSeconds));
@@ -682,7 +687,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     return entry.value;
   }
   return {
-    mineralAt, setTrips, pureAt, storeAt, scaleAt,
+    mineralAt, setTrips, setSwallow, pureAt, storeAt, scaleAt,
     seed,
     get elapsed() { return elapsed; },
     get hazard() { return chunks.get('0,0,0')?.hazard; },

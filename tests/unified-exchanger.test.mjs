@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commit, readSave, saveKey, migrations, decompositionPreview, linkReady } from '../next/save.js';
+import { commit, readSave, saveKey, migrations, decompositionPreview, linkReady, swallowing, sellPrice } from '../next/save.js';
+import { topics, topicShown } from '../next/research.js';
+import { createWorld, cellOwner } from '../next/world.js';
+import { roll } from '../next/roll.js';
+import { drillCount } from '../next/upgrades.js';
 import { upgradeCost, upgradeLimit, aperture, exchangerBatch, linkSeconds, feeCut } from '../next/upgrades.js';
 import { energyCost } from '../next/energy.js';
 
@@ -14,7 +18,7 @@ function mockStorage(t) {
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{locks:{request:async(k,f)=>f()}}});
   return data;
 }
-const start = extra => ({...readSave(), front: 'drill-1', drills: ['drill-1'], elements: {}, variants: {}, link: null, ...extra});
+const start = extra => ({...readSave(), front: 'drill-1', drills: ['drill-1'], elements: {}, variants: {}, link: null, fluids: {water: 0, lava: 0}, ...extra});
 const ups = (size, link, body = 0) => ({body, wagon: 0, bore: 0, collector: 0, reach: 0, glow: 0, exchanger_size: size, exchanger_link: link});
 
 test('the aperture opens 0.2 m a level and never wider than the body', () => {
@@ -90,4 +94,92 @@ test('v41 saves gain the exchanger levels and no link', t => {
   mockStorage(t);
   const s = migrations[41]({upgrades: {body: 1, wagon: 0, bore: 0, collector: 0, reach: 0, glow: 0}});
   assert.deepEqual([s.upgrades.exchanger_size, s.upgrades.exchanger_link, s.link], [0, 0, null]);
+});
+
+// After the endings: research, the exchanger piece and the exchange drill (docs/dig-exchanger.md §3-4).
+const drillTopics = {done: ['exchanger_twin', 'exchanger_drill'], job: null};
+const exchanger = {id: 'exchanger-exchanger_twin', kind: 'exchanger', variant: 'standard', durability: 100};
+
+test('exchanger research shows only after endings and hands over a piece', async t => {
+  const data = mockStorage(t);
+  assert.ok(!topicShown({endingsSeen: []}, 'exchanger_twin'));
+  assert.ok(topicShown({endingsSeen: ['portal']}, 'exchanger_twin') && !topicShown({endingsSeen: ['portal']}, 'exchanger_triple'));
+  assert.ok(topicShown({}, 'mineral_assay'));
+  const t0 = topics.exchanger_twin;
+  const rich = {energy: 100, elements: Object.fromEntries(Object.entries(t0.elements).map(([e, g]) => [e, g * 2])), elementLog: Object.keys(t0.elements)};
+  data.set(saveKey, JSON.stringify(start(rich)));
+  await assert.rejects(commit(readSave().revision, {type: 'study-topic', id: 'exchanger_twin'}), /연구할 수 없는/);
+  data.set(saveKey, JSON.stringify(start({...rich, endingsSeen: ['portal'], marketTime: 0})));
+  let s = await commit(readSave().revision, {type: 'study-topic', id: 'exchanger_twin'});
+  // The market clock runs the topic out.
+  data.set(saveKey, JSON.stringify({...s, marketTime: t0.seconds + 1}));
+  s = await commit(readSave().revision, {type: 'checkpoint'});
+  assert.ok(s.topics.done.includes('exchanger_twin'));
+  assert.deepEqual(s.finds.filter(p => p.kind === 'exchanger').map(p => p.id), ['exchanger-exchanger_twin']);
+  // Held in storage it carries decompositions alongside the built-in one.
+  assert.equal(exchangerBatch(s), 2);
+  // It is never traded, and goes on a mount only once the exchange drill is studied.
+  assert.equal(sellPrice(s, {source: 'f', id: exchanger.id}), null);
+  await assert.rejects(commit(s.revision, {type: 'equip', id: exchanger.id}), /교환 드릴 연구/);
+});
+
+const lavaWorld = () => createWorld(false, () => 0, 1.64, 2.8, undefined,
+  key => key.startsWith('1,0,0:') && key.endsWith(':kind') ? 0.78 : 0, 5);
+const session = world => ({pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: world.snapshot()});
+const swallowRoll = cell => {
+  const {chunk, index} = cellOwner(...cell);
+  return roll(5, chunk.join(',') + ':0:cell' + index + ':swallow');
+};
+
+test('a fitted exchanger swallows one drill\'s share of blocks into the store', async t => {
+  const data = mockStorage(t);
+  const base = start({energy: 50, endingsSeen: ['portal'], topics: drillTopics, mounts: [exchanger], finds: []});
+  assert.ok(swallowing(base) && drillCount(base) === 2);
+  const cells = Array.from({length: 12}, (_, i) => [2 + i, 0, 0]);
+  const eaten = cells.find(c => swallowRoll(c) < 0.5), kept = cells.find(c => swallowRoll(c) >= 0.5);
+  for (const [cell, swallowed] of [[eaten, true], [kept, false]]) {
+    data.set(saveKey, JSON.stringify(base));
+    const w = lavaWorld();
+    w.dig(...cell);
+    const s = await commit(readSave().revision, {type: 'drill', cell}, session(w));
+    const stored = Object.values(s.vault.minerals).reduce((n, v) => n + v, 0);
+    if (swallowed) {
+      assert.ok(stored >= 1 && s.rocks === 0 && Object.keys(s.minerals).length === 0, 'all of it went to the store');
+      assert.equal(s.energy, 50, 'no dust, no energy');
+    } else {
+      assert.equal(stored, 0);
+      assert.equal(s.energy, 50.5);
+    }
+  }
+});
+
+test('the exchange drill takes the molten core as lava; a drill alone cannot', async t => {
+  const data = mockStorage(t);
+  data.set(saveKey, JSON.stringify(start({energy: 50, endingsSeen: ['portal'], topics: drillTopics, mounts: [exchanger], finds: []})));
+  const w = lavaWorld();
+  w.stream([32, 0, 0]);
+  assert.ok(!w.dig(18, 0, 0));
+  w.setSwallow(true);
+  assert.ok(w.dig(18, 0, 0), 'the exchanger takes the core');
+  assert.ok(!w.lavaAt(18, 0, 0), 'a hole until run-out lava fills it');
+  const s = await commit(readSave().revision, {type: 'drill', cell: [18, 0, 0]}, session(w));
+  assert.equal(s.fluids.lava, 1);
+  assert.equal(s.blocksMined, readSave().blocksMined);
+  // Without the exchanger fitted the save refuses it.
+  data.set(saveKey, JSON.stringify(start({energy: 50, topics: {done: [], job: null}, mounts: [], fluids: {water: 0, lava: 0}, session: null})));
+  await assert.rejects(commit(readSave().revision, {type: 'drill', cell: [18, 0, 0]}, session(w)), /용암은 채굴할 수 없습니다/);
+});
+
+test('ice melts into water one for one, within the cap', async t => {
+  const data = mockStorage(t);
+  data.set(saveKey, JSON.stringify(start({minerals: {water_ice: 5}, endingsSeen: ['portal'], topics: drillTopics})));
+  const s = await commit(readSave().revision, {type: 'melt', count: 3});
+  assert.deepEqual([s.minerals.water_ice, s.fluids.water], [2, 3]);
+  await assert.rejects(commit(s.revision, {type: 'melt', count: 3}), /재료가 부족/);
+  data.set(saveKey, JSON.stringify(start({minerals: {water_ice: 5}, topics: {done: [], job: null}})));
+  await assert.rejects(commit(readSave().revision, {type: 'melt', count: 1}), /녹일 수 없습니다/);
+});
+
+test('v42 saves gain empty fluids', () => {
+  assert.deepEqual(migrations[42]({}).fluids, {water: 0, lava: 0});
 });

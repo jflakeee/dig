@@ -13,13 +13,15 @@ export const slots = {
   mount_drill: {slot: 'drill', label: '드릴', effect: '드릴 +1개 · 한 번에 깎는 블록이 드릴 수만큼 늘어남'},
   mount_lamp: {slot: 'lamp', label: '조명', effect: '보조 조명 +1 · 시야 +3칸 (최대 30칸)'},
   thruster: {slot: 'thruster', label: '추진기', effect: '전진 속도 +8% · 방향 전환 +10% (곱으로 쌓임, 최대 ×2)'},
+  // An exchanger on a drill mount swallows blocks whole (docs/dig-exchanger.md §4).
+  exchanger: {slot: 'drill', label: '교환 드릴', effect: '드릴 1개 대신 · 블록을 삼켜 창고로 (마모 없음, 에너지 회복 없음) · 용암 코어도 삼켜 용암으로 보관'},
   anchor_chain: {slot: 'chain', label: '고정 체인', effect: '채굴 중 이 칸 방향으로 체인을 쏴 고정 · 충돌 밀림 감소 · 돌지 않고 기체 방향에 고정'},
 };
 // Whether a kind can be fitted on a mount (its device group, or null).
 export const slotOf = kind => slots[kind]?.slot ?? null;
 // Seconds of game time a fitted piece takes to mount before it works
 // (docs/dig-survivor-loop.md §6). Trial values.
-export const mountSeconds = {mining_laser: 5, micro_missile: 6, time_bomb: 4, flare: 3, mount_drill: 4, mount_lamp: 3, thruster: 4, anchor_chain: 3};
+export const mountSeconds = {mining_laser: 5, micro_missile: 6, time_bomb: 4, flare: 3, mount_drill: 4, mount_lamp: 3, thruster: 4, anchor_chain: 3, exchanger: 4};
 // The fitted pieces with their mount numbers.
 export const fitted = s => (s?.mounts ?? []).flatMap((p, at) => p ? [{at, piece: p}] : []);
 // Seconds left before a mount's piece works, 0 when ready or empty.

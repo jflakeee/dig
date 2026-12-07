@@ -16,7 +16,7 @@ import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById } from './endings.js';
 import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance } from './train.js';
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
-import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut } from './upgrades.js';
+import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
 import { maxLamps } from './lamps.js';
 import { layers, validLayer, layerOpen, isPlanet } from './layers.js';
 import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds } from './beyond.js';
@@ -30,7 +30,7 @@ import { valueOf } from './trade.js';
 import { fresh as freshInsight, validInsight, addTrace, traceKey, urgentRatio } from './insight.js';
 import { portalCost, researchProgress } from './portal.js';
 import { energyCap, energyCost, energyGain, addEnergy, validEnergy } from './energy.js';
-import { topics, freshTopics, validTopics, studied, ceramicRocks, maintainCost, maintainGain } from './research.js';
+import { topics, freshTopics, validTopics, studied, ceramicRocks, maintainCost, maintainGain, topicShown, exchangerTopics } from './research.js';
 export { ceramicRocks };
 import { parts, partsOf, partPiece, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, validParts, partCount, takeParts } from './parts.js';
 export const rocksPerCeramic = 3;
@@ -40,7 +40,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 42;
+export const saveVersion = 43;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -160,7 +160,16 @@ export const migrations = {
   40: s => ({...s}),
   // The exchanger's aperture and link (docs/dig-exchanger.md §2).
   41: s => ({...s, upgrades: {...s.upgrades, exchanger_size: 0, exchanger_link: 0}, link: null}),
+  // Water and lava kept through the exchanger (docs/dig-exchanger.md §4-5).
+  42: s => ({...s, fluids: freshFluids()}),
 };
+// Fluids held through the exchanger: units, each at most `fluidCap`.
+export const fluidCap = 500;
+export const freshFluids = () => ({water: 0, lava: 0});
+const validFluids = f => !!f && typeof f === 'object' && Object.keys(f).length === 2 &&
+  ['water', 'lava'].every(k => Number.isSafeInteger(f[k]) && f[k] >= 0 && f[k] <= fluidCap);
+// A fitted exchanger swallows what the drills touch (docs/dig-exchanger.md §4).
+export const swallowing = s => studied(s, 'exchanger_drill') && fittedCount(s, 'exchanger') > 0;
 // On a planet the drone reaches the market of another universe: its own
 // traders and quotes (docs/dig-exoplanets.md §6). Auctions keep the usual seed.
 export const sellSeed = s => isPlanet(s?.layer) && s.transited
@@ -239,6 +248,8 @@ function finishTopic(s) {
   if (!job || s.marketTime < job.endsAt) return;
   s.topics.done.push(job.id);
   s.topics.job = null;
+  // A new exchanger arrives as a piece of equipment (docs/dig-exchanger.md §3).
+  if (exchangerTopics.includes(job.id)) s.finds.push({id: 'exchanger-' + job.id, kind: 'exchanger', variant: 'standard', durability: 100});
 }
 function finishAutomation(s) {
   const job = s.automation.job;
@@ -295,6 +306,8 @@ function tradeTarget(s, op) {
     (p.kind === 'capsule' ? p.element === op.element : p.variant === op.variant)) : -1;
   if (at < 0) return null;
   const piece = list[at];
+  // An exchanger is a part of the machine's own portal: never traded.
+  if (piece.kind === 'exchanger') return null;
   return {thing: piece, piece, origin: op.source === 's' ? 'specimens' : 'finds',
     key: op.source + ':' + piece.kind + ':' + (piece.element ?? piece.variant), take: () => list.splice(at, 1)};
 }
@@ -624,6 +637,7 @@ const fresh = () => ({
   layer: 'dump',
   portalTarget: 'dump',
   vault: freshVault(),
+  fluids: freshFluids(),
   session: null,
   arrivalRadius: 1.64,
   arrivalStrength: 2.8,
@@ -677,7 +691,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && layerOpen(s, s.portalTarget) && validVault(s.vault) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
+    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && layerOpen(s, s.portalTarget) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -948,7 +962,7 @@ export async function commit(revision, operation, session) {
 // Applies one operation to the save; false when it changes nothing.
 function step(s, operation, session) {
     const type = operation?.type ?? operation;
-    let found = null;
+    let found = null, swallowed = null;
     // Active work draws on the energy buffer; a failed operation throws and the save is untouched.
     // A held exchanger link carries a decomposition instead of its energy.
     const cost = type === 'decompose' && decompositionPreview(s, operation) && linkPiece(s) ? 0 : energyCost[type] ?? 0;
@@ -971,18 +985,27 @@ function step(s, operation, session) {
       found = !Number.isSafeInteger(seed) ? {base: 'rock', companion: null}
         : s.front ? yieldAt(seed, chunk, epoch, index, s.trips ?? 0, s.layer)
         : {base: 'rock', baseVariant: rockVariantAt(seed, chunk, epoch, index), companion: null};
-      // A lava chunk's molten core cannot be mined; its basalt shell pays heat minerals half again.
-      if (next.kind === 'lava') {
-        if (lavaCore(next, ...operation.cell)) throw Error('용암은 채굴할 수 없습니다.');
-        found = shellYield(found, roll(seed ?? 0, chunk.join(',') + ':' + epoch + ':cell' + index + ':heat'));
+      // A fitted exchanger swallows a drilled block whole: one drill's share of
+      // the cut, picked per cell by the seed (docs/dig-exchanger.md §4).
+      if (type === 'drill' && s.front && swallowing(s) &&
+        roll(seed ?? 0, chunk.join(',') + ':' + epoch + ':cell' + index + ':swallow') < fittedCount(s, 'exchanger') / drillCount(s)) swallowed = 'block';
+      // A lava chunk's molten core cannot be drilled; its basalt shell pays heat minerals half again.
+      if (next.kind === 'lava' && lavaCore(next, ...operation.cell)) {
+        // Only the exchanger takes the molten core: a unit of lava, nothing mined.
+        if (type !== 'drill' || !s.front || !swallowing(s)) throw Error('용암은 채굴할 수 없습니다.');
+        s.fluids.lava = Math.min(fluidCap, s.fluids.lava + 1);
+        found = null;
+        swallowed = 'lava';
+      } else {
+        if (next.kind === 'lava') found = shellYield(found, roll(seed ?? 0, chunk.join(',') + ':' + epoch + ':cell' + index + ':heat'));
+        // The block's work key doubles as the id of whatever it uncovers.
+        // A pure vein holds only its mineral: no extra discoveries.
+        if (s.front && Number.isSafeInteger(seed) && !found.pure)
+          found.discovery = blockDiscovery(seed, chunk.join(',') + ':' + epoch + ':cell' + index, undefined,
+            {unknown: s.layer === 'strange_world' ? 3 : 1, alien: next.surface ? 3 : 1});
+        found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0);
+        found.where = {chunk, epoch, cell: operation.cell, seed: seed ?? 0};
       }
-      // The block's work key doubles as the id of whatever it uncovers.
-      // A pure vein holds only its mineral: no extra discoveries.
-      if (s.front && Number.isSafeInteger(seed) && !found.pure)
-        found.discovery = blockDiscovery(seed, chunk.join(',') + ':' + epoch + ':cell' + index, undefined,
-          {unknown: s.layer === 'strange_world' ? 3 : 1, alien: next.surface ? 3 : 1});
-      found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0);
-      found.where = {chunk, epoch, cell: operation.cell, seed: seed ?? 0};
     }
     switch (type) {
       case 'blast':
@@ -1046,7 +1069,8 @@ function step(s, operation, session) {
       case 'drill':
         if (!s.front || s.drillCondition === 0) throw Error('드릴을 사용할 수 없습니다.');
         // Hot layers wear the drill faster (next/layers.js).
-        if (!operation.rest && Math.random() < 0.05 * (layers[s.layer]?.heat ?? 1)) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
+        // What the exchanger swallows wears no drill.
+        if (!operation.rest && !swallowed && Math.random() < 0.05 * (layers[s.layer]?.heat ?? 1)) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
         break;
       case 'fire-device': {
         // The fitted, mounted device spends its energy and one point of durability.
@@ -1128,6 +1152,7 @@ function step(s, operation, session) {
         const index = s.finds.findIndex(p => p.id === operation?.id);
         const kind = index >= 0 && s.finds[index].kind;
         if (!s.front || !slotOf(kind)) throw Error('장착할 장비가 없습니다.');
+        if (kind === 'exchanger' && !studied(s, 'exchanger_drill')) throw Error('교환 드릴 연구가 필요합니다.');
         fitMounts(s);
         const at = operation.mount === undefined ? freeMount(s.mounts, kind) : operation.mount;
         if (!Number.isInteger(at) || at < 0 || at >= s.mounts.length) throw Error('빈 장착 공간이 없습니다.');
@@ -1359,7 +1384,7 @@ function step(s, operation, session) {
       case 'study-topic': {
         // One topic at a time; its prerequisite first. Element grams are spent at the start.
         const t = topics[operation?.id];
-        if (!s.front || !t || studied(s, t.id) || s.topics.job || (t.needs && !studied(s, t.needs))) throw Error('연구할 수 없는 주제입니다.');
+        if (!s.front || !t || !topicShown(s, t.id) || studied(s, t.id) || s.topics.job || (t.needs && !studied(s, t.needs))) throw Error('연구할 수 없는 주제입니다.');
         for (const [e, g] of Object.entries(t.elements)) if ((s.elements[e] ?? 0) < g) throw Error('연구에 필요한 원소가 부족합니다.');
         if (s.energy < t.energy) throw Error('에너지 부족 · 필요 ' + t.energy + ' (보유 ' + s.energy + ')');
         s.energy -= t.energy;
@@ -1491,6 +1516,15 @@ function step(s, operation, session) {
         s.ending = null;
         s.cycles++;
         break;
+      case 'melt': {
+        // Ice through the exchanger comes back as water, one for one (docs/dig-exchanger.md §4).
+        const n = operation?.count;
+        if (!s.front || !studied(s, 'exchanger_drill') || !Number.isSafeInteger(n) || n < 1) throw Error('녹일 수 없습니다.');
+        if (s.fluids.water + n > fluidCap) throw Error('물 보관 한도 ' + fluidCap);
+        spendMineral(s, 'water_ice', n);
+        s.fluids.water += n;
+        break;
+      }
       case 'route': {
         // Turn sorting of one mineral kind into the store on or off.
         const id = operation?.mineral;
@@ -1616,7 +1650,8 @@ function step(s, operation, session) {
       r.cell = null;
     }
     // Breaking the block recovers energy from its dust; past the cap it is lost.
-    if (found && s.front && energyGain[type]) addEnergy(s, energyGain[type]);
+    // A swallowed block is not broken to dust: no energy comes back (§4).
+    if (found && s.front && energyGain[type] && !swallowed) addEnergy(s, energyGain[type]);
     // Broken from afar (remote devices) beyond the collector's reach, the yield
     // drops where the block was. Drills cut what they touch, so they always collect.
     const far = remoteTypes.has(type) && !!(found?.where && session?.pos &&
@@ -1627,8 +1662,9 @@ function step(s, operation, session) {
         eject(session, found.where, found.id + ':' + id + tag, {mineral: id, variant: variant ?? defaultVariant(id)}, false);
         continue;
       }
-      // A sorted kind goes through the small portal into the store, hold or not.
-      if (routes(s, id)) {
+      // A sorted kind goes through the small portal into the store, hold or not;
+      // a swallowed block goes there whole.
+      if (swallowed || routes(s, id)) {
         sortAway(s, id);
         if (!s.mineralLog.includes(id)) s.mineralLog.push(id);
         continue;

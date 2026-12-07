@@ -11,13 +11,13 @@ import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, sortTopic } from './vault.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
-import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed, linkReady } from './save.js';
+import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed, linkReady, swallowing, fluidCap } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid, volumeFree } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, fitted, drillInterval, sensorRange, anchorMass } from './equipment.js';
 import { mountCount, mountDirections, toWorld } from './mounts.js';
 import { flightSeconds } from './turret.js';
-import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain } from './research.js';
+import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain, topicShown } from './research.js';
 import { automations, automationIds, isOn, nextThreshold } from './automation.js';
 import { arrivalReading } from './arrival.js';
 import { valueCollapse, collapseNotes, showsEndless } from './value.js';
@@ -613,8 +613,8 @@ function showTopics() {
   showPortalTarget();
   const job = save.topics.job;
   el('topic-status').textContent = job ? '· ' + topics[job.id].label + ' 남은 ' + Math.max(0, Math.ceil(job.endsAt - save.marketTime)) + '초'
-    : '· ' + save.topics.done.length + ' / ' + topicIds.length;
-  syncRows(el('topic-list'), readyFirst('topics', topicIds, topicRank).map(key => ({key})), () => {
+    : '· ' + save.topics.done.length + ' / ' + topicIds.filter(id => topicShown(save, id)).length;
+  syncRows(el('topic-list'), readyFirst('topics', topicIds.filter(id => topicShown(save, id)), topicRank).map(key => ({key})), () => {
     const act = document.createElement('button');
     const li = costRow(act);
     act.onclick = () => {
@@ -771,7 +771,7 @@ function automate() {
     if (!el('read-film').hidden) { el('read-film').click(); return true; }
   }
   if (isOn(save, 'equip')) {
-    const p = freeMounts() > 0 && save.finds.find(q => slotOf(q.kind) && q.durability > 0);
+    const p = freeMounts() > 0 && save.finds.find(q => slotOf(q.kind) && q.durability > 0 && (q.kind !== 'exchanger' || studied(save, 'exchanger_drill')));
     if (p) { write({type: 'equip', id: p.id}, () => message('자동 장착 · ' + pieceName(p))); return true; }
   }
   if (isOn(save, 'upgrade')) {
@@ -1121,7 +1121,23 @@ function gauge(name, fill, value, warn, ceiling = 1) {
 // The sorting portal's store: each mineral seen so far, how many wait in the
 // store, whether it is sorted there, and a way back into the hold.
 const withdrawStep = 50;
+// Water and lava held through the exchanger, and melting ice (docs/dig-exchanger.md §4).
+function showFluids() {
+  const open = studied(save, 'exchanger_drill');
+  el('fluid-label').hidden = el('melt-ice').hidden = !open;
+  if (!open) return;
+  const ice = held(save, 'water_ice') + inVault(save, 'water_ice'), room = fluidCap - save.fluids.water;
+  setText(el('fluid-label'), '교환기 보관 · 물 ' + save.fluids.water + ' · 용암 ' + save.fluids.lava + ' (각 최대 ' + fluidCap + ')');
+  const n = Math.min(ice, room);
+  setText(el('melt-ice'), n > 0 ? '얼음 녹이기 · ' + n + '개 → 물 ' + n : ice ? '물 보관 가득' : '녹일 얼음 없음');
+  el('melt-ice').disabled = n <= 0;
+}
+el('melt-ice').onclick = () => {
+  const n = Math.min(held(save, 'water_ice') + inVault(save, 'water_ice'), fluidCap - save.fluids.water);
+  if (n > 0) write({type: 'melt', count: n}, () => message('얼음 ' + n + '개 → 물 ' + n));
+};
 function showVault() {
+  showFluids();
   const open = studied(save, sortTopic);
   el('vault-label').hidden = el('vault-list').hidden = !open;
   if (!open) return;
@@ -2747,6 +2763,7 @@ function tick(dt) {
   age += dt;
   world.advance(dt);
   world.setTrips(save?.trips ?? 0);
+  world.setSwallow(swallowing(save));
   if (save?.front) notePure();
   if (save?.front) fireDevices(dt);
   if (save?.front) growTrain();

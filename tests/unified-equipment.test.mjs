@@ -21,7 +21,7 @@ const drilling = extra => ({...readSave(), front: 'drill-1', drills: ['drill-1']
 test('equipment is the mount pieces: remote devices, drills, lamps, thrusters and chains', () => {
   const equipment = finds.filter(f => f.category === 'equipment').map(f => f.id).sort();
   assert.deepEqual(Object.keys(slots).sort(), equipment);
-  assert.deepEqual(Object.keys(craftRecipes).sort(), equipment);
+  assert.deepEqual(Object.keys(craftRecipes).sort(), equipment.filter(k => k !== 'exchanger'));
   assert.deepEqual(new Set(Object.values(slots).map(s => s.slot)), new Set(['weapon', 'dropper', 'flare', 'drill', 'lamp', 'thruster', 'chain']));
   // The effects of the removed pieces are now fixed base values.
   assert.deepEqual([drillInterval({}), sensorRange({})], [1, 32]);
