@@ -153,3 +153,67 @@ test('the save pays basalt from the shell and refuses the molten core', async t 
   chunk.air = [...chunk.air, index];
   await assert.rejects(commit(s.revision, {type: 'drill', cell: [18, 0, 0]}, forged), /용암은 채굴할 수 없습니다/);
 });
+
+// A seed whose lava chunk 1,0,0 holds a steady field along -x (toward the
+// origin) of at least 0.15, and one with no field there.
+function fieldSeeds() {
+  let toward = null, none = null;
+  for (let seed = 1; seed < 3000 && (toward === null || none === null); seed++) {
+    const w = lavaWorld(seed);
+    const f = w.microgravity([20.5, 0.5, 0.5]);
+    if (!f && none === null) none = seed;
+    if (f && !f.varied && f.strength >= 0.15 && -f.dir[0] > Math.max(Math.abs(f.dir[1]), Math.abs(f.dir[2]))) toward ??= seed;
+  }
+  return {toward, none};
+}
+
+test('lava runs downhill out of a cut shell, cools to unpaid basalt in 60 s, and never runs without gravity', () => {
+  const {toward, none} = fieldSeeds();
+  assert.ok(toward && none);
+  const calm = lavaWorld(none);
+  calm.dig(17, 0, 0);
+  calm.advance(5);
+  assert.ok(!calm.lavaAt(17, 0, 0), 'with no gravity the melt stays behind the shell');
+  const w = lavaWorld(toward);
+  assert.ok(w.dig(17, 0, 0));
+  w.advance(0.25);
+  assert.ok(w.lavaAt(17, 0, 0) && w.solid(17, 0, 0) && w.lavaHeat(17, 0, 0) > 0.99);
+  assert.equal(w.dig(17, 0, 0), undefined, 'flowing lava cannot be cut');
+  // Saved and read back, the run-out lava keeps its cooling time.
+  const again = createWorld(false, () => 0, 1.64, 2.8, JSON.parse(JSON.stringify(w.snapshot())));
+  assert.ok(again.lavaAt(17, 0, 0));
+  w.advance(30);
+  assert.ok(Math.abs(w.lavaHeat(17, 0, 0) - 0.5) < 0.02, 'it cools over a minute');
+  w.advance(30.25);
+  assert.equal(w.lavaHeat(17, 0, 0), 'basalt');
+  assert.ok(w.solid(17, 0, 0) && !w.lavaAt(17, 0, 0));
+  // Basalt breaks away but is never reported as mined; the melt runs in again.
+  assert.equal(w.dig(17, 0, 0), undefined);
+  assert.ok(!w.solid(17, 0, 0));
+  w.advance(0.25);
+  assert.ok(w.lavaAt(17, 0, 0));
+});
+
+test('at most 24 cells run per chunk per step', () => {
+  const w = lavaWorld(fieldSeeds().toward);
+  for (let y = 0; y < 8; y++) for (let z = 0; z < 8; z++) w.dig(17, y, z);
+  w.advance(0.25);
+  const chunk = w.snapshot().chunks.find(c => c.x === 1 && !c.y && !c.z);
+  assert.equal(chunk.lava.length, 24);
+});
+
+test('an exit whose far side is lava pushes it out of its mouth after twenty seconds; the save keeps it', async t => {
+  const w = createWorld(false, () => 0, 1.64, 3.5, undefined, undefined, 808, 'dump', 'lava');
+  w.advance(19.9);
+  assert.ok(!w.lavaAt(0, 0, -1));
+  w.advance(1.1);
+  assert.ok(w.lavaAt(0, 0, -1), 'poured into the mouth');
+  w.advance(3);
+  // Pushed away from the exit, toward the machine's side.
+  assert.ok(w.lavaAt(0, 0, 0));
+  assert.ok(w.lavaTouch([0.5, 0.5, 1.5], 0.8));
+  const data = mockStorage(t);
+  start(data, {});
+  const s = await commit(0, 'checkpoint', {pos: [0.5, 0.5, 1.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: w.snapshot()});
+  assert.ok(s.session.world.chunks.find(c => !c.x && !c.y && !c.z).lava.length >= 2);
+});
