@@ -84,18 +84,21 @@ const pick = (entries, sample) => {
 };
 // One find from fixed samples, weighted per item. Equipment keeps a
 // durability between 15 and 95%; a desk clock keeps the minute it stopped.
-// `unknownBoost` multiplies the chance of an unknown material: a planet made by
-// another me holds more of them (docs/dig-exoplanets.md §2). The extra share is
-// drawn from a separate sample, so a boost of 1 rolls exactly as before.
-const unknownShare = (() => {
-  const all = finds.reduce((n, f) => n + f.weight, 0);
-  return finds.filter(f => f.category === 'unknown').reduce((n, f) => n + f.weight, 0) / all;
-})();
-export function rollFind(random, key, unknownBoost = 1) {
+// `boost` multiplies the chance of a category: a planet made by another me
+// holds more unknown materials, its surface more alien parts
+// (docs/dig-exoplanets.md §2, §5). A number boosts unknown materials. The extra
+// share is drawn from separate samples, so no boost rolls exactly as before.
+const shareOf = category => finds.filter(f => f.category === category).reduce((n, f) => n + f.weight, 0) /
+  finds.reduce((n, f) => n + f.weight, 0);
+const shares = {unknown: shareOf('unknown'), alien: shareOf('alien')};
+export function rollFind(random, key, boost = 1) {
+  const boosts = typeof boost === 'number' ? {unknown: boost} : boost;
   let f = pick(finds.map(entry => [entry, entry.weight]), random(key + 'item'));
-  if (unknownBoost > 1 && f.category !== 'unknown' &&
-      random(key + 'unknown-boost') < (unknownBoost - 1) * unknownShare / (1 - unknownShare))
-    f = pick(finds.filter(entry => entry.category === 'unknown').map(entry => [entry, entry.weight]), random(key + 'unknown-item'));
+  for (const category of ['unknown', 'alien']) {
+    const b = boosts[category] ?? 1, p = shares[category];
+    if (b > 1 && f.category !== category && random(key + category + '-boost') < (b - 1) * p / (1 - p))
+      f = pick(finds.filter(entry => entry.category === category).map(entry => [entry, entry.weight]), random(key + category + '-item'));
+  }
   const piece = {kind: f.id, variant: pick(f.variants.map(v => [v.variant, v.share]), random(key + 'variant'))};
   if (f.category === 'equipment') piece.durability = 15 + Math.floor(random(key + 'durability') * 81);
   if (f.id === 'desk_clock') piece.stoppedAt = Math.floor(random(key + 'time') * 720);

@@ -18,8 +18,8 @@ import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, sa
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke } from './upgrades.js';
 import { maxLamps } from './lamps.js';
-import { layers, validLayer, layerOpen } from './layers.js';
-import { beyondKinds, inferBeyond, looseLumps, shellYield } from './beyond.js';
+import { layers, validLayer, layerOpen, isPlanet } from './layers.js';
+import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds } from './beyond.js';
 import { lavaCore } from './chunk-terrain.js';
 import { freshVault, validVault, routes, inVault, vaultFee } from './vault.js';
 import { freshResonance, validResonance, resonanceSeconds, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
@@ -159,6 +159,10 @@ export const migrations = {
   // Planets of another universe join the destinations (docs/dig-exoplanets.md §8): values only.
   40: s => ({...s}),
 };
+// On a planet the drone reaches the market of another universe: its own
+// traders and quotes (docs/dig-exoplanets.md §6). Auctions keep the usual seed.
+export const sellSeed = s => isPlanet(s?.layer) && s.transited
+  ? (s.marketSeed ^ Math.floor(roll(s.marketSeed, 'market:' + s.layer) * 0x100000000)) >>> 0 : s.marketSeed;
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
 // A lot closes once the market clock passes the end of its cycle: a bid at or
 // above the other bidders' ceiling wins and pays, otherwise the reserve is released.
@@ -301,7 +305,7 @@ export function sellAllQuote(s) {
     if (s.keep?.includes('m:' + id)) continue;
     for (const [variant, n] of Object.entries(variantCounts(s, id))) {
       const op = {source: 'm', kind: id, variant}, t = n > 0 && tradeTarget(s, op);
-      const base = t && sellQuote(s.marketSeed, marketCycle(s.marketTime), t.thing, t.key);
+      const base = t && sellQuote(sellSeed(s), marketCycle(s.marketTime), t.thing, t.key);
       if (!base) continue;
       // Each unit at its own place in this cycle's volume (all sub-species of a mineral count together).
       const before = soldThisCycle(s, id) + (counted[id] ?? 0);
@@ -324,7 +328,7 @@ function countSold(s, id, n) {
 // Price of the next unit; a mineral is cheaper the more of it went this cycle.
 export function sellPrice(s, op) {
   const t = tradeTarget(s, op);
-  const base = t && sellQuote(s.marketSeed, marketCycle(s.marketTime), t.thing, t.key);
+  const base = t && sellQuote(sellSeed(s), marketCycle(s.marketTime), t.thing, t.key);
   if (!base || !t.thing.mineral) return base;
   return Math.max(1, Math.round(base * volumeFactor(soldThisCycle(s, t.thing.mineral) + 1)));
 }
@@ -948,7 +952,8 @@ function step(s, operation, session) {
       // The block's work key doubles as the id of whatever it uncovers.
       // A pure vein holds only its mineral: no extra discoveries.
       if (s.front && Number.isSafeInteger(seed) && !found.pure)
-        found.discovery = blockDiscovery(seed, chunk.join(',') + ':' + epoch + ':cell' + index, undefined, s.layer === 'strange_world' ? 3 : 1);
+        found.discovery = blockDiscovery(seed, chunk.join(',') + ':' + epoch + ':cell' + index, undefined,
+          {unknown: s.layer === 'strange_world' ? 3 : 1, alien: next.surface ? 3 : 1});
       found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0);
       found.where = {chunk, epoch, cell: operation.cell, seed: seed ?? 0};
     }
@@ -1540,7 +1545,11 @@ function step(s, operation, session) {
         const prior = (s.session?.world?.chunks ?? []).flatMap(c => c.ejected ?? []).find(e => e.id === operation?.id) ??
           (!s.session && s.arrivalBeyond === 'loose' && typeof operation?.id === 'string' && operation.id.startsWith('loose:0,0,0:0:') &&
             Number.isSafeInteger(session?.world?.seed) &&
-            looseLumps(session.world.seed, [0, 0, 0], 0, session.world.layer ?? s.layer).find(e => e.id === operation.id) || undefined);
+            looseLumps(session.world.seed, [0, 0, 0], 0, session.world.layer ?? s.layer).find(e => e.id === operation.id) || undefined) ??
+          // Likewise a piece lying on a planet's surface at arrival.
+          (!s.session && isPlanet(s.layer) && typeof operation?.id === 'string' && operation.id.startsWith('surface:0,0,0:0:') &&
+            Number.isSafeInteger(session?.world?.seed) &&
+            surfaceFinds(session.world.seed, s.layer).find(e => e.id === operation.id) || undefined);
         const still = (session?.world?.chunks ?? []).some(c => (c.ejected ?? []).some(e => e.id === operation?.id));
         if (!s.front || !prior || still) throw Error('회수할 수 있는 조각이 없습니다.');
         if (load(s) >= capacity(s)) throw Error('화물칸이 가득 찼습니다.');

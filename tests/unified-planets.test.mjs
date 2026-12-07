@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commit, readSave, saveKey, migrations } from '../next/save.js';
+import { commit, readSave, saveKey, migrations, sellSeed, sellPrice } from '../next/save.js';
+import { surfaceFinds } from '../next/beyond.js';
 import { blockYield, layerTables, mineralIds, variants, elementUnits } from '../next/minerals.js';
 import { layers, layerOpen, layerEnv, isPlanet, unknownsSeen } from '../next/layers.js';
 import { pureVein } from '../next/pure.js';
@@ -146,4 +147,53 @@ test('on a planet lava runs down out of a cut shell', () => {
     w.advance(0.5);
     assert.ok(w.lavaAt(20, -15, 0) && w.lavaAt(20, -16, 0));
   }
+});
+
+test('a planet arrival finds 8-16 pieces on the surface; one taken before the first save counts once', async t => {
+  const w = createWorld(false, undefined, 2, 3, undefined, undefined, 77, 'iron_world', 'rock');
+  const lying = w.snapshot().chunks.find(c => !c.x && !c.y && !c.z).ejected;
+  assert.deepEqual(lying, surfaceFinds(77, 'iron_world'));
+  assert.ok(lying.length >= 8 && lying.length <= 16);
+  assert.ok(lying.every(e => e.point[1] > 1 && (e.piece ? findById(e.piece.kind).category === 'alien' : mineralIds.includes(e.mineral))));
+  // Across seeds about two in five are alien parts.
+  const all = Array.from({length: 60}, (_, i) => surfaceFinds(i + 1, 'ice_moon')).flat();
+  const alien = all.filter(e => e.piece).length / all.length;
+  assert.ok(alien > 0.3 && alien < 0.5, String(alien));
+  assert.ok(all.filter(e => !e.piece).some(e => e.mineral === 'water_ice'));
+  // No surface on Earth.
+  assert.ok(!createWorld(false, undefined, 2, 3, undefined, undefined, 77, 'crust', 'rock').snapshot().chunks[0].ejected?.some(e => e.id.startsWith('surface:')));
+  const data = mockStorage(t);
+  start(data, {topics: {done: ['mineral_assay', 'portal_emission', 'portal_tuning', 'portal_tuning_deep', 'portal_tuning_far'], job: null}});
+  let s = await commit(0, {type: 'set-portal-target', layer: 'iron_world'});
+  s = await commit(s.revision, {type: 'transit', radius: 2, opening: 2, strength: 3, beyond: 'rock'});
+  const world = createWorld(false, undefined, s.arrivalRadius, s.arrivalStrength, undefined, undefined, 77, s.layer, s.arrivalBeyond);
+  const alienPiece = world.ejected().map(e => e.item).find(e => e.piece);
+  world.takeEjected(alienPiece.point, [0, 0, 0], 0.5);
+  const session = {hull: 100, pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], drift: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: world.snapshot()};
+  s = await commit(s.revision, {type: 'collect-ejected', id: alienPiece.id}, session);
+  assert.ok(s.finds.some(f => f.kind === alienPiece.piece.kind) && s.findLog.includes(alienPiece.piece.kind));
+  await assert.rejects(commit(s.revision, {type: 'collect-ejected', id: alienPiece.id}, session), /조각이 없습니다/);
+});
+
+test('the surface rolls alien parts about three times as often', () => {
+  const alien = boost => {
+    let n = 0;
+    for (let i = 0; i < 20000; i++) n += findById(rollFind(k => roll(13, k), 'a' + i + ':', boost).kind).category === 'alien';
+    return n / 20000;
+  };
+  const base = alien({}), boosted = alien({alien: 3});
+  assert.ok(boosted > base * 2.5 && boosted < base * 3.5, base + ' → ' + boosted);
+});
+
+test('on a planet the drone sells into another universe; auctions and Earth keep the usual seed', t => {
+  mockStorage(t);
+  const earth = {marketSeed: 4242, layer: 'core', transited: true};
+  assert.equal(sellSeed(earth), 4242);
+  assert.equal(sellSeed({...earth, layer: 'ice_moon', transited: false}), 4242);
+  const ice = sellSeed({...earth, layer: 'ice_moon'}), iron = sellSeed({...earth, layer: 'iron_world'});
+  assert.ok(ice !== 4242 && iron !== ice && Number.isSafeInteger(ice));
+  // Over a few cycles the same piece fetches a different price somewhere.
+  const at = (layer, time) => sellPrice({...readSave(), front: 'drill-1', marketSeed: 4242, marketTime: time, transited: true, layer,
+    minerals: {...readSave().minerals, iron: 5}}, {source: 'm', kind: 'iron', variant: 'hematite'});
+  assert.ok([0, 300, 600, 900].some(time => at('iron_world', time) !== at('core', time)));
 });

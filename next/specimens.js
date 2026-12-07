@@ -115,7 +115,7 @@ function weighted(entries, sample) {
 // What the extra discovery roll of a drilled block yields, if anything.
 // Specimens are fixed by the cell; a capsule's element depends on which
 // elements are already registered, so it is drawn when the block is paid.
-export function blockDiscovery(seed, key, random = k => roll(seed, k), unknownBoost = 1) {
+export function blockDiscovery(seed, key, random = k => roll(seed, k), boost = 1) {
   key += ':discovery' + specimenVersion + ':';
   if (random(key + 'rate') >= discoveryRate) return null;
   const kind = random(key + 'kind');
@@ -125,7 +125,7 @@ export function blockDiscovery(seed, key, random = k => roll(seed, k), unknownBo
   }
   if (kind < specimenShare + capsuleShare) return {kind: 'capsule', sample: random(key + 'capsule'), form: capsuleForm(random(key + 'capsule-form'))};
   if (kind < specimenShare + capsuleShare + selfShare) return {self: random(key + 'self')};
-  return {find: rollFind(random, key + 'find-', unknownBoost)};
+  return {find: rollFind(random, key + 'find-', boost)};
 }
 // Capsule element: capsule-only symbols weigh 3, others 1, registered ones a
 // quarter. After `capsuleGuarantee` capsules in a row with registered
