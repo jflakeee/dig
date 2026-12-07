@@ -7,6 +7,7 @@ import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost } from './upgrades.js';
 import { layers, layerIds, layerOpen, layerDepth } from './layers.js';
+import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, sortTopic } from './vault.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
@@ -246,7 +247,7 @@ function loadWorld() {
   discoveryNoticeUntil = 0;
   laserJob = null;
   hull = session?.hull ?? 100;
-  world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer);
+  world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer, save?.arrivalBeyond);
   pos = session?.pos ?? [0.5, 0.5, 0.5];
   velocity = session?.velocity ?? [0, 0, 0];
   drift = session?.drift ?? [0,0,0];
@@ -841,8 +842,11 @@ function showMicro() {
   // view, pointing the field's real way (view3d.js); the text stays here.
   microField = f ? {dir: f.dir, strength: f.strength, forming: !!f.forming} : null;
   if (f) text = '미세중력 감지 · 세기 ' + f.strength.toFixed(2) + (f.forming ? ' · 점점 강해짐' : f.varied ? ' · 위치마다 변함' : '');
+  // A portal onto a loose cluster pulls nothing: the sensor names it instead.
+  else if (save?.front && sensor && world.portals().some(p => !p.exit && p.strength === 0 &&
+    Math.hypot(...p.point.map((v, i) => v - pos[i])) <= sensorRange(save))) text = '포탈 감지 · 중력 없음 · 느슨한 군집';
   const out = el('micro');
-  if (!out.textContent && text) announce('미세중력 감지');
+  if (!out.textContent && text) announce(text.split(' · ')[0]);
   if (out.textContent !== text) out.textContent = text;
   out.hidden = !text;
 }
@@ -1789,7 +1793,7 @@ async function write(op, after) {
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
-      const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1), save.portalTarget);
+      const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1), save.portalTarget, op.beyond);
       session = {hull,pos:[0.5,0.5,0.5],velocity:[0,0,0],drift,yaw:0,pitch:0,sensor:false,entered:-1,world:destination.snapshot()};
     }
     const before = save;
@@ -2460,11 +2464,11 @@ function move(dt, speed = velocity) {
       setTimeout(() => el('transit-fade').classList.remove('on'), 3000);
     }
     // The arrival keeps the portal's own radius; wagons pass by its working (grown) opening.
-    write({type: 'transit', radius: entered.radius, opening: world.portalRadius(entered), strength: entered.strength}, () => {
+    write({type: 'transit', radius: entered.radius, opening: world.portalRadius(entered), strength: entered.strength, beyond: entered.beyond ?? inferBeyond(entered.strength)}, () => {
       loadWorld();
       setTimeout(() => el('transit-fade').classList.remove('on'), reducedMotion ? 0 : 200);
       const depth = layerDepth(save.layer, world.seed);
-      message('포탈 통과 완료' + (depth ? ' · ' + layers[save.layer].label + ' · 깊이 ' + num(depth) + ' km' : ''));
+      message('포탈 통과 완료' + (depth ? ' · ' + layers[save.layer].label + ' · 깊이 ' + num(depth) + ' km' : '') + ' · ' + beyondNames[save.arrivalBeyond ?? 'rock']);
       // The clock cannot tell whether this is the past or the future.
       el('memory-line').textContent = arrivalReading(save.marketSeed, save.trips).line;
       memoryUntil = age + 8;

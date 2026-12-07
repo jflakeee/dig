@@ -19,6 +19,7 @@ import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke } from './upgrades.js';
 import { maxLamps } from './lamps.js';
 import { layers, validLayer, layerOpen } from './layers.js';
+import { beyondKinds, inferBeyond, looseLumps } from './beyond.js';
 import { freshVault, validVault, routes, inVault, vaultFee } from './vault.js';
 import { freshResonance, validResonance, resonanceSeconds, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
 import { freshRecast, validRecast, echoTotal, echoGain, recastKit } from './recast.js';
@@ -38,7 +39,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 39;
+export const saveVersion = 40;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -148,6 +149,12 @@ export const migrations = {
   37: s => ({...s, layer: 'dump', portalTarget: 'dump'}),
   // The sorting portal's store (docs/dig-world-expansion.md §4).
   38: s => ({...s, vault: freshVault()}),
+  // The terrain beyond a portal sets its pull (docs/dig-portal-gravity-lava.md §5):
+  // older portals kept only a strength, so the terrain is read back from it.
+  39: s => ({...s, arrivalBeyond: inferBeyond(s.arrivalStrength ?? 2.8),
+    session: s.session?.world ? {...s.session, world: {...s.session.world, chunks: s.session.world.chunks.map(c =>
+      Array.isArray(c?.faces) ? {...c, faces: c.faces.map(f => f && f.beyond === undefined ? {...f, beyond: inferBeyond(f.strength)} : f)} : c)}}
+      : s.session}),
 };
 export const reservedCredits = s => (s.bids ?? []).reduce((n, b) => n + b.amount, 0);
 // A lot closes once the market clock passes the end of its cycle: a bid at or
@@ -589,6 +596,7 @@ const fresh = () => ({
   session: null,
   arrivalRadius: 1.64,
   arrivalStrength: 2.8,
+  arrivalBeyond: 'rock',
 });
 const unreadable = '저장 기록을 읽을 수 없습니다. 원본을 보존했습니다.';
 const vector = (v, valid = Number.isFinite) => Array.isArray(v) && v.length === 3 && v.every(n => valid(n));
@@ -721,7 +729,7 @@ function validSession(s) {
       (c.starterRocks === undefined || typeof c.starterRocks === 'boolean') &&
       (c.scale === undefined || (Number.isFinite(c.scale) && c.scale >= 0.5 && c.scale <= 100)) &&
       (c.ejected === undefined || (Array.isArray(c.ejected) && c.ejected.every(validEjected))) &&
-      (c.kind === undefined || (['rock','cave','empty','warehouse'].includes(c.kind) &&
+      (c.kind === undefined || (['rock','cave','empty','warehouse','loose'].includes(c.kind) &&
         Number.isSafeInteger(c.seed) && c.seed >= 0 && c.seed <= 0xffffffff)) &&
       // A single-substance store floats up to 40 goods of its one kind (next/pure.js).
       (c.store === undefined || (c.kind === 'warehouse' && c.store && ['stock', 'capsules'].includes(c.store.type) &&
@@ -739,7 +747,8 @@ function validSession(s) {
         f && vector(f.chunk, Number.isSafeInteger) && vector(f.point) && [0,1,2].includes(f.axis) &&
         [-1,1].includes(f.sign) && f.exit === false && Number.isFinite(f.ready) && Number.isFinite(f.cleared) &&
         (f.cause === undefined || ['initial','mined','debris','random'].includes(f.cause)) &&
-        Number.isFinite(f.radius) && f.radius > 0 && Number.isFinite(f.strength) && f.strength > 0));
+        Number.isFinite(f.radius) && f.radius > 0 && Number.isFinite(f.strength) && f.strength >= 0 &&
+        beyondKinds.includes(f.beyond)));
 }
 // Runs the migrations up to the current version; throws when one is missing.
 function migrate(s) {
@@ -776,7 +785,8 @@ function invalid(s) {
         s.front === 'drill-1' &&
         s.drills[0] === s.front)
     ) ||
-    (s.arrivalStrength !== undefined && !(Number.isFinite(s.arrivalStrength) && s.arrivalStrength > 0)) ||
+    (s.arrivalStrength !== undefined && !(Number.isFinite(s.arrivalStrength) && s.arrivalStrength >= 0)) ||
+    !beyondKinds.includes(s.arrivalBeyond) ||
     (s.arrivalRadius !== undefined && !(Number.isFinite(s.arrivalRadius) && s.arrivalRadius > 0 && s.arrivalRadius <= 16)) ||
     (s.trips !== undefined && (!Number.isSafeInteger(s.trips) || s.trips < 0)) ||
     typeof s.transited !== 'boolean' ||
@@ -842,7 +852,7 @@ export function restoreShare(s) {
 // makes the rest load again. The world in play is tried first (it is the
 // largest and is rebuilt on the spot), then every other part. Returns
 // {key, repaired} or null when no single part explains it.
-export const partNames = {session: '현재 세계(위치·지형)', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
+export const partNames = {session: '현재 세계(위치·지형)', arrivalBeyond: '도착 지형', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
   specimens: '시료', captures: '포집 대기', auctions: '경매', bids: '입찰', sold: '이번 주기 판매 기록', pureLog: '단일 물질 도감',
   automation: '자동화', topics: '연구 주제', parts: '부품', keep: '보관 표시', elements: '원소', minerals: '광물',
   variants: '광물 세부종', recast: '재주조 기록', resonance: '공명 광맥', layer: '현재 지층', portalTarget: '포탈 목적지', vault: '분류 포탈 창고', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
@@ -1038,11 +1048,15 @@ function step(s, operation, session) {
         s.drills.push(s.front);
         break;
       case 'transit':
-        if (!s.front) throw Error('이동 기록이 바뀌었습니다.');
+        // The new world's first chunk is the terrain the portal reached.
+        // A request without it (an older page) reads it from the strength.
+        const beyond = operation.beyond ?? inferBeyond(operation.strength);
+        if (!s.front || !beyondKinds.includes(beyond)) throw Error('이동 기록이 바뀌었습니다.');
         // Wagons do not fit through a small portal and stay in the departing chunk.
         if (!((operation.opening ?? operation.radius) >= wagonClearance)) dropWagons(s, [...s.wagons]);
         s.arrivalStrength = operation.strength;
         s.arrivalRadius = operation.radius;
+        s.arrivalBeyond = beyond;
         s.trips = (s.trips ?? Number(s.transited)) + 1;
         // The portal opens where it was tuned; untuned it reaches the heap.
         s.layer = s.portalTarget;
@@ -1507,7 +1521,12 @@ function step(s, operation, session) {
       case 'collect-ejected': {
         // The piece must lie in the saved world and be gone from the one sent now;
         // a full train still cannot take it back.
-        const prior = (s.session?.world?.chunks ?? []).flatMap(c => c.ejected ?? []).find(e => e.id === operation?.id);
+        // A loose cluster's lump the world made before its first save is rebuilt
+        // from the arrival chunk (only while nothing of the new world is saved yet).
+        const prior = (s.session?.world?.chunks ?? []).flatMap(c => c.ejected ?? []).find(e => e.id === operation?.id) ??
+          (!s.session && s.arrivalBeyond === 'loose' && typeof operation?.id === 'string' && operation.id.startsWith('loose:0,0,0:0:') &&
+            Number.isSafeInteger(session?.world?.seed) &&
+            looseLumps(session.world.seed, [0, 0, 0], 0, session.world.layer ?? s.layer).find(e => e.id === operation.id) || undefined);
         const still = (session?.world?.chunks ?? []).some(c => (c.ejected ?? []).some(e => e.id === operation?.id));
         if (!s.front || !prior || still) throw Error('회수할 수 있는 조각이 없습니다.');
         if (load(s) >= capacity(s)) throw Error('화물칸이 가득 찼습니다.');

@@ -84,7 +84,8 @@ test('a new chunk rolls one random portal; it forms for a minute, then opens and
   assert.ok(shaping.forming && shaping.dir[0] < 0 && shaping.seconds === 60);
   w.advance(30);
   const half = w.forming([0.5, 0.5, 0.5]);
-  assert.ok(Math.abs(half.strength - 0.8 * 0.2 * 0.5) < 1e-9, 'the pull grows toward a fifth of the strength');
+  // random 0 reaches rock beyond: the weakest rock pull, 2.4.
+  assert.ok(Math.abs(half.strength - 2.4 * 0.2 * 0.5) < 1e-9, 'the pull grows toward a fifth of the strength');
   assert.ok(w.gravity([0.5, 0.5, 0.5], [])[0] < 0, 'the forming pull is real');
   w.advance(30);
   const gate = w.portals().find(p => !p.exit);
@@ -114,7 +115,9 @@ test('starter attraction is weak and ordinary portal strength is sampled once', 
     const world = createWorld(false, () => roll, undefined, undefined, undefined, () => 0);
     world.advance(361);
     const gate = world.portals().find(p => !p.exit);
-    assert.equal(gate.strength, 0.8 + roll * 4);
+    // The roll reaches rock beyond, whose pull spans 2.4-4.8.
+    assert.equal(gate.beyond, 'rock');
+    assert.equal(gate.strength, Math.round((2.4 + roll * 2.4) * 1000) / 1000);
     const exit = createWorld(false, () => 0, gate.radius, gate.strength);
     assert.equal(exit.portals()[0].strength, gate.strength);
     assert.ok(exit.gravity([0.5,0.5,0])[2] > 0);
