@@ -11,9 +11,9 @@ const yieldOf = (base, companion) => {
   return {base: b, companion: c};
 };
 
-test('the catalog has 16 distinct minerals and every table share sums to one', () => {
-  assert.equal(mineralIds.length, 16);
-  assert.equal(new Set(mineralIds).size, 16);
+test('the catalog has 19 distinct minerals (three from planets) and every table share sums to one', () => {
+  assert.equal(mineralIds.length, 19);
+  assert.equal(new Set(mineralIds).size, 19);
   assert.equal(table.reduce((n, row) => n + row[0], 0), 10000);
   const rare = table.at(-1)[2];
   assert.equal(rare.reduce((n, entry) => n + entry[1], 0), 10000);

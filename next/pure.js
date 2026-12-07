@@ -1,3 +1,4 @@
+import { layerEnv } from './layers.js';
 // Single-substance chunks (docs/dig-pure-chunks.md): a rock chunk whose every
 // block is one mineral of one sub-species. Rolled apart from the terrain kind
 // (same key family, ':pure'), so terrain shapes of saved worlds never change.
@@ -28,13 +29,15 @@ export const pureWeights = (() => {
 const cache = new Map();
 // The vein of a chunk ([x, y, z] coordinate, generation) or null. The start
 // chunk never is one.
-export function pureVein(seed, chunk, epoch, trips) {
+// A planet may hold more pure veins (docs/dig-exoplanets.md §4).
+export function pureVein(seed, chunk, epoch, trips, layer = 'dump') {
   if (!Number.isSafeInteger(seed) || chunk.every(v => v === 0)) return null;
   const id = chunk.join(',') + ':' + (epoch ?? 0);
-  const key = seed + '/' + id + '/' + Math.min(8, trips ?? 0);
+  const factor = layerEnv(layer).pure;
+  const key = seed + '/' + id + '/' + Math.min(8, trips ?? 0) + '/' + factor;
   if (cache.has(key)) return cache.get(key);
   let vein = null;
-  if (terrainKind(roll(seed, id + ':kind')) === 'rock' && roll(seed, id + ':pure') < pureVeinChance(trips)) {
+  if (terrainKind(roll(seed, id + ':kind')) === 'rock' && roll(seed, id + ':pure') < pureVeinChance(trips) * factor) {
     let sample = roll(seed, id + ':pure-mineral'), mineral = pureWeights.at(-1)[0];
     for (const [m, w] of pureWeights) { if (sample < w) { mineral = m; break; } sample -= w; }
     vein = {mineral, variant: variantOf(mineral, roll(seed, id + ':pure-variant')), axis: Math.floor(roll(seed, id + ':pure-axis') * 3)};
@@ -46,7 +49,7 @@ export function pureVein(seed, chunk, epoch, trips) {
 // What a block yields, a pure vein overriding the usual roll: its one mineral
 // and sub-species, no companion.
 export function yieldAt(seed, chunk, epoch, index, trips, layer = 'dump') {
-  const vein = pureVein(seed, chunk, epoch, trips);
+  const vein = pureVein(seed, chunk, epoch, trips, layer);
   return vein ? {base: vein.mineral, baseVariant: vein.variant, companion: null, companionVariant: null, pure: true}
     : blockYield(seed, chunk, epoch, index, undefined, layer);
 }
