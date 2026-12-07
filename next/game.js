@@ -19,6 +19,7 @@ import { mountCount, mountDirections, toWorld } from './mounts.js';
 import { flightSeconds } from './turret.js';
 import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain, topicShown } from './research.js';
 import { automations, automationIds, isOn, nextThreshold } from './automation.js';
+import { eras, eraTopic, dialEras } from './era.js';
 import { arrivalReading } from './arrival.js';
 import { valueCollapse, collapseNotes, showsEndless } from './value.js';
 import { stages as insightStages, insightStage, traceKey } from './insight.js';
@@ -248,7 +249,7 @@ function loadWorld() {
   discoveryNoticeUntil = 0;
   laserJob = null;
   hull = session?.hull ?? 100;
-  world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer, save?.arrivalBeyond);
+  world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer, save?.arrivalBeyond, save?.era ?? 'now');
   pos = session?.pos ?? [0.5, 0.5, 0.5];
   velocity = session?.velocity ?? [0, 0, 0];
   drift = session?.drift ?? [0,0,0];
@@ -1388,7 +1389,25 @@ function showLayout() {
   el('layout-shape').hidden = el('layout-shape-label').hidden = !shapeOk;
 }
 // The portal destination picker: the heap and every layer research opened.
+// The era dial under the destinations (docs/dig-time-travel.md §2): Earth only.
+function showPortalEra() {
+  const open = studied(save, eraTopic);
+  el('portal-era').hidden = el('portal-era-label').hidden = !open;
+  if (!open) return;
+  setText(el('portal-era-label'), '시대' + (isPlanet(save.portalTarget) ? ' (외계행성은 늘 지금)' : ''));
+  syncRows(el('portal-era'), dialEras.map(id => ({key: id, label: eras[id].label})), () => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.onclick = () => write({type: 'set-portal-era', era: b.row.key}, () => message('포탈 시대 · ' + eras[b.row.key].label));
+    return b;
+  }, (b, r) => {
+    setText(b, r.label);
+    b.setAttribute('aria-checked', String((save.portalEra ?? 'now') === r.key));
+  });
+}
 function showPortalTarget() {
+  showPortalEra();
   const open = layerIds.filter(id => layerOpen(save, id));
   el('portal-target').hidden = el('portal-target-label').hidden = open.length < 2;
   // Earth's layers on one row, the planets of another universe on the next.
@@ -1495,7 +1514,8 @@ function showArrivals() {
   const trips = save?.front ? save.trips ?? 0 : 0;
   el('arrival-book').hidden = !trips;
   if (!panel || !trips) return;
-  const lines = Array.from({length: Math.min(8, trips)}, (_, i) => arrivalReading(save.marketSeed, trips - i).line.replace(/^도착 · /, ''));
+  // Only the latest arrival's era is kept; older records stay unsettled.
+  const lines = Array.from({length: Math.min(8, trips)}, (_, i) => arrivalReading(save.marketSeed, trips - i, i ? 'now' : save.era).line.replace(/^도착 · /, ''));
   const list = el('arrival-list');
   syncLines(list, lines);
 }
@@ -1867,7 +1887,7 @@ async function write(op, after) {
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
-      const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1), save.portalTarget, op.beyond);
+      const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1), save.portalTarget, op.beyond, isPlanet(save.portalTarget) ? 'now' : save.portalEra ?? 'now');
       session = {hull,pos:[0.5,0.5,0.5],velocity:[0,0,0],drift,yaw:0,pitch:0,sensor:false,entered:-1,world:destination.snapshot()};
     }
     const before = save;
@@ -2542,9 +2562,9 @@ function move(dt, speed = velocity) {
       loadWorld();
       setTimeout(() => el('transit-fade').classList.remove('on'), reducedMotion ? 0 : 200);
       const depth = layerDepth(save.layer, world.seed);
-      message('포탈 통과 완료' + (depth ? ' · ' + layers[save.layer].label + ' · 깊이 ' + num(depth) + ' km' : isPlanet(save.layer) ? ' · ' + layers[save.layer].label : '') + ' · ' + beyondNames[save.arrivalBeyond ?? 'rock']);
+      message('포탈 통과 완료' + (save.era !== 'now' ? ' · ' + eras[save.era].label : '') + (depth ? ' · ' + layers[save.layer].label + ' · 깊이 ' + num(depth) + ' km' : isPlanet(save.layer) ? ' · ' + layers[save.layer].label : '') + ' · ' + beyondNames[save.arrivalBeyond ?? 'rock']);
       // The clock cannot tell whether this is the past or the future.
-      el('memory-line').textContent = arrivalReading(save.marketSeed, save.trips).line;
+      el('memory-line').textContent = arrivalReading(save.marketSeed, save.trips, save.era).line;
       memoryUntil = age + 8;
     });
   }

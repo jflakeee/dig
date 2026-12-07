@@ -46,9 +46,11 @@ export function valueOf(thing) {
   if (!f) return null;
   if (f.category === 'unknown') return {group: 'artifact', base: Math.round(unknownEstimate[f.id] * 0.35)};
   if (f.category === 'equipment') return {group: 'equipment', base: equipmentValue[f.id] * (thing.durability ?? 100) / 100};
-  if (f.category === 'household') return {group: 'household', base: householdValue[f.id]};
+  // An intact original from before the accident sells for twice as much (docs/dig-time-travel.md §2).
+  const whole = thing.intact ? 2 : 1;
+  if (f.category === 'household') return {group: 'household', base: householdValue[f.id] * whole};
   if (f.category === 'alien') return {group: 'specimen', base: alienValue[f.id]};
-  return {group: 'artifact', base: f.id === 'superheavy_vessel' ? 300 : settingValue[f.setting]};
+  return {group: 'artifact', base: (f.id === 'superheavy_vessel' ? 300 : settingValue[f.setting]) * whole};
 }
 // The offer the answering machine makes this cycle for selling one piece.
 // Selling much of one mineral in a market cycle lowers its price: units past

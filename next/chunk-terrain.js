@@ -1,9 +1,11 @@
+import { warehouseShare } from './era.js';
 // A lava chunk is 3% (docs/dig-portal-gravity-lava.md §3), taken from rock.
-export function terrainKind(roll) {
+// The sorted future takes warehouses out of open space (docs/dig-time-travel.md §2).
+export function terrainKind(roll, era = 'now') {
   if (roll < 0.77) return 'rock';
   if (roll < 0.80) return 'lava';
   if (roll < 0.90) return 'cave';
-  if (roll < 0.97) return 'empty';
+  if (roll < 1 - warehouseShare(era)) return 'empty';
   return 'warehouse';
 }
 export const cargoNames = ['측량 렌즈', '금속 용기', '미확인 결정'];

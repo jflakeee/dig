@@ -3,6 +3,7 @@ import { roll } from './roll.js';
 import { arrivalHazard, senseHazard } from './hazards.js';
 import { simulate, hitHull, contactDamage } from './debris.js';
 import { terrainKind, makeChunk, naturalSolid, identify, lavaCore } from './chunk-terrain.js';
+import { tableLayer } from './era.js';
 import { rollBeyond, arrivalKind, looseLumps, shellYield, surfaceFinds, oreYield } from './beyond.js';
 import { layerEnv } from './layers.js';
 // One cell is half a metre. Coordinates name a voxel by its lower corner.
@@ -66,7 +67,7 @@ export function blockingCells(cells, from, step) {
 }
 // Metres within which a single-substance store's goods are drawn to the machine.
 export const storeDraw = 8;
-export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed, layer = 'dump', beyond = null) {
+export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed, layer = 'dump', beyond = null, era = 'now') {
   seed = (saved?.seed ?? seed ?? Math.random() * 4294967296) >>> 0;
   // The Earth layer the portal reached (next/layers.js); a saved world keeps its own.
   layer = saved?.layer ?? layer;
@@ -108,7 +109,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       const arriving = !tutorial && beyond && !saved && !cx && !cy && !cz && !epoch;
       // Lava keeps off the origin; a portal onto lava lands beside it (docs §3).
       const beside = !!lavaSide && !epoch && [cx, cy, cz].every((n, i) => n === lavaSide[i]);
-      let kind = arriving ? arrivalKind(beyond) : beside ? 'lava' : terrainKind(terrainRandom(id + ':kind'));
+      let kind = arriving ? arrivalKind(beyond) : beside ? 'lava' : terrainKind(terrainRandom(id + ':kind'), era);
       if (kind === 'lava' && !cx && !cy && !cz) kind = 'rock';
       // An ice moon has no melt: open space instead.
       if (kind === 'lava' && !layerEnv(layer).lava) kind = 'empty';
@@ -117,11 +118,11 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       const planet = layerEnv(layer).body === 'planet';
       if (planet && cy >= 1) kind = 'sky';
       cached = makeChunk(cx, cy, cz, kind, kind === 'rock' ? 0 : Math.floor(terrainRandom(id + ':seed') * 0x100000000),
-        kind === 'warehouse' ? pureStore(seed, [cx, cy, cz], epoch) : null);
+        kind === 'warehouse' ? pureStore(seed, [cx, cy, cz], epoch, era) : null);
       cached.epoch = epoch;
       // The ground layer's chunks are open above the surface.
       if (planet && cy === 0) cached.surface = true;
-      if (kind === 'loose') cached.ejected = looseLumps(seed, [cx, cy, cz], epoch, layer);
+      if (kind === 'loose') cached.ejected = looseLumps(seed, [cx, cy, cz], epoch, tableLayer(layer, era));
       // A fresh arrival on a planet finds things lying on the surface.
       if (planet && !tutorial && !saved && !cx && !cy && !cz && !epoch)
         cached.ejected = [...(cached.ejected ?? []), ...surfaceFinds(seed, layer)];
@@ -470,7 +471,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     }
   }
   function snapshot() {
-    return {seed, layer, generations: Array.from(generations), elapsed, center, hasMouth, cargoTime, chunks: Array.from(chunks.values(), chunk => {
+    return {seed, layer, era, generations: Array.from(generations), elapsed, center, hasMouth, cargoTime, chunks: Array.from(chunks.values(), chunk => {
       const {air, ...state} = chunk;
       if (air.size < 1024) return {...state, air: Array.from(air)};
       const bytes = new Uint8Array(side ** 3 / 8);
@@ -700,7 +701,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   }
   function pureAt(p) {
     const chunk = chunkAt(...p.map(Math.floor), false);
-    return chunk ? pureVein(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, trips, layer) : null;
+    return chunk ? pureVein(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, trips, layer, era) : null;
   }
   // The single-substance store of the chunk holding a point, or null.
   function storeAt(p) {
@@ -751,7 +752,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     if (!entry || entry.epoch !== (chunk.epoch ?? 0)) {
       if (yields.size > 4096) yields.clear();
       const at = [chunk.x, chunk.y, chunk.z], index = localIndex(x, y, z);
-      const value = lavaCore(chunk, x, y, z) ? null : yieldAt(seed, at, chunk.epoch ?? 0, index, trips, layer);
+      const value = lavaCore(chunk, x, y, z) ? null : yieldAt(seed, at, chunk.epoch ?? 0, index, trips, layer, era);
       entry = {epoch: chunk.epoch ?? 0, value: chunk.kind === 'lava' && value ? shellYield(value, 1) : value};
       yields.set(key, entry);
     }
