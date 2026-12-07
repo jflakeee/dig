@@ -1678,14 +1678,17 @@ function hud(now = false) {
   el('capture').disabled = false;
   const hazard = world.hazard;
   const alerted = hazardVisible && hazard && !hazard.spent;
-  const hazardKey = alerted ? hazard.kind + (hazard.fuse === null ? '' : ':lit') : '';
+  // A lava chunk is felt by the sensor even out of sight.
+  const molten = !alerted && sensor && save?.front && world.lavaDistance(pos) <= sensorRange(save);
+  const hazardKey = alerted ? hazard.kind + (hazard.fuse === null ? '' : ':lit') : molten ? 'molten' : '';
   if (hazardKey !== announced.hazard) {
     announced.hazard = hazardKey;
     if (alerted) announce(hazard.kind === 'lava' ? '고열 감지 · 방향 전환' : hazard.fuse === null ? '불안정 광물 감지' : '충격 경고', true);
+    else if (molten) announce('고열 감지 · 용암 청크', true);
   }
-  el('hazard-alert').hidden = !alerted;
+  el('hazard-alert').hidden = !alerted && !molten;
   el('hazard-alert').textContent = alerted ? (hazard.kind === 'lava' ? '고열 감지 · 방향 전환' :
-    hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : '';
+    hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : molten ? '고열 감지 · 용암 청크' : '';
   el('stabilize').hidden = !(alerted && hazard.kind === 'volatile' && hazard.fuse !== null && Math.hypot(...hazard.point.map((v,i) => v-pos[i])) <= 2.5);
   el('stabilize').disabled = false;
   const marker = el('sensor');
@@ -2760,7 +2763,9 @@ function tick(dt) {
   hazardVisible = hazard.visible;
   // Studying portal emissions predicts debris paths and softens impacts.
   for (const [loss,cause,origin] of [[damage * impactShare(save),'impact',impactPoint],
-    [hazard.damage,hazard.blast ? 'blast' : 'lava',world.hazard?.point]]) {
+    [hazard.damage,hazard.blast ? 'blast' : 'lava',world.hazard?.point],
+    // A lava chunk's molten core burns the hull on contact (docs/dig-portal-gravity-lava.md §3).
+    [save.front && world.lavaTouch(pos, bodyRadius(save) + 0.2) ? 42 * dt : 0, 'lava', pos]]) {
     if (loss <= 0) continue;
     hull = Math.max(0,hull-loss);
     // Collisions and blasts shake the camera in proportion to the damage; lava burns without a jolt.

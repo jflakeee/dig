@@ -1,5 +1,7 @@
+// A lava chunk is 3% (docs/dig-portal-gravity-lava.md §3), taken from rock.
 export function terrainKind(roll) {
-  if (roll < 0.80) return 'rock';
+  if (roll < 0.77) return 'rock';
+  if (roll < 0.80) return 'lava';
   if (roll < 0.90) return 'cave';
   if (roll < 0.97) return 'empty';
   return 'warehouse';
@@ -7,8 +9,14 @@ export function terrainKind(roll) {
 export const cargoNames = ['측량 렌즈', '금속 용기', '미확인 결정'];
 const side = 32;
 
+// A lava chunk is molten inside a one-cell basalt shell on its faces: the
+// shell can be mined, the molten core cannot.
+export function lavaCore(c, x, y, z) {
+  if (c?.kind !== 'lava') return false;
+  return [x, y, z].every(v => { const l = (v + 15) & 31; return l > 0 && l < side - 1; });
+}
 export function naturalSolid(c, x, y, z) {
-  if (!c.kind || c.kind === 'rock') return true;
+  if (!c.kind || c.kind === 'rock' || c.kind === 'lava') return true;
   // The opening laser needs three mineable cells even in an open starter room.
   if (c.starterRocks && x === 0 && y === 0 && z >= 2 && z <= 4) return true;
   if (c.kind !== 'cave') return false;
@@ -19,7 +27,7 @@ export function naturalSolid(c, x, y, z) {
 
 export function makeChunk(x, y, z, kind, seed, store = null) {
   const chunk = {x,y,z,kind,seed,air:new Set(),remaining:Array(6).fill(1024),faces:[]};
-  if (kind === 'rock') return chunk;
+  if (kind === 'rock' || kind === 'lava') return chunk;
   if (kind === 'cave') {
     for (let a = -15; a <= 16; a++)
       for (let b = -15; b <= 16; b++)

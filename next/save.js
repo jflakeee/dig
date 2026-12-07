@@ -19,7 +19,8 @@ import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke } from './upgrades.js';
 import { maxLamps } from './lamps.js';
 import { layers, validLayer, layerOpen } from './layers.js';
-import { beyondKinds, inferBeyond, looseLumps } from './beyond.js';
+import { beyondKinds, inferBeyond, looseLumps, shellYield } from './beyond.js';
+import { lavaCore } from './chunk-terrain.js';
 import { freshVault, validVault, routes, inVault, vaultFee } from './vault.js';
 import { freshResonance, validResonance, resonanceSeconds, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
 import { freshRecast, validRecast, echoTotal, echoGain, recastKit } from './recast.js';
@@ -729,7 +730,7 @@ function validSession(s) {
       (c.starterRocks === undefined || typeof c.starterRocks === 'boolean') &&
       (c.scale === undefined || (Number.isFinite(c.scale) && c.scale >= 0.5 && c.scale <= 100)) &&
       (c.ejected === undefined || (Array.isArray(c.ejected) && c.ejected.every(validEjected))) &&
-      (c.kind === undefined || (['rock','cave','empty','warehouse','loose'].includes(c.kind) &&
+      (c.kind === undefined || (['rock','cave','empty','warehouse','loose','lava'].includes(c.kind) &&
         Number.isSafeInteger(c.seed) && c.seed >= 0 && c.seed <= 0xffffffff)) &&
       // A single-substance store floats up to 40 goods of its one kind (next/pure.js).
       (c.store === undefined || (c.kind === 'warehouse' && c.store && ['stock', 'capsules'].includes(c.store.type) &&
@@ -931,6 +932,11 @@ function step(s, operation, session) {
       found = !Number.isSafeInteger(seed) ? {base: 'rock', companion: null}
         : s.front ? yieldAt(seed, chunk, epoch, index, s.trips ?? 0, s.layer)
         : {base: 'rock', baseVariant: rockVariantAt(seed, chunk, epoch, index), companion: null};
+      // A lava chunk's molten core cannot be mined; its basalt shell pays heat minerals half again.
+      if (next.kind === 'lava') {
+        if (lavaCore(next, ...operation.cell)) throw Error('용암은 채굴할 수 없습니다.');
+        found = shellYield(found, roll(seed ?? 0, chunk.join(',') + ':' + epoch + ':cell' + index + ':heat'));
+      }
       // The block's work key doubles as the id of whatever it uncovers.
       // A pure vein holds only its mineral: no extra discoveries.
       if (s.front && Number.isSafeInteger(seed) && !found.pure)
@@ -1563,10 +1569,10 @@ function step(s, operation, session) {
     // drops where the block was. Drills cut what they touch, so they always collect.
     const far = remoteTypes.has(type) && !!(found?.where && session?.pos &&
       Math.hypot(...found.where.cell.map((v, i) => v + 0.5 - session.pos[i])) > collectorRange(s));
-    for (const [id, variant] of found ? [[found.base, found.baseVariant], [found.companion, found.companionVariant]] : []) {
+    for (const [id, variant, tag = ''] of found ? [[found.base, found.baseVariant], [found.companion, found.companionVariant], [found.bonus, null, ':heat']] : []) {
       if (!id) continue;
       if (far) {
-        eject(session, found.where, found.id + ':' + id, {mineral: id, variant: variant ?? defaultVariant(id)}, false);
+        eject(session, found.where, found.id + ':' + id + tag, {mineral: id, variant: variant ?? defaultVariant(id)}, false);
         continue;
       }
       // A sorted kind goes through the small portal into the store, hold or not.
@@ -1579,7 +1585,7 @@ function step(s, operation, session) {
       // A full sealed train takes nothing more: the piece is flung out of the machine.
       if (load(s) >= capacity(s)) {
         s.leftBehind++;
-        eject(session, found.where, found.id + ':' + id, {mineral: id, variant: variant ?? defaultVariant(id)});
+        eject(session, found.where, found.id + ':' + id + tag, {mineral: id, variant: variant ?? defaultVariant(id)});
         continue;
       }
       grant(s, id, variant);

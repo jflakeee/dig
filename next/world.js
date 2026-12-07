@@ -2,8 +2,8 @@ import { yieldAt, pureVein, pureStore, gridPoint } from './pure.js';
 import { roll } from './roll.js';
 import { arrivalHazard, senseHazard } from './hazards.js';
 import { simulate, hitHull, contactDamage } from './debris.js';
-import { terrainKind, makeChunk, naturalSolid, identify } from './chunk-terrain.js';
-import { rollBeyond, arrivalKind, looseLumps } from './beyond.js';
+import { terrainKind, makeChunk, naturalSolid, identify, lavaCore } from './chunk-terrain.js';
+import { rollBeyond, arrivalKind, looseLumps, shellYield } from './beyond.js';
 // One cell is half a metre. Coordinates name a voxel by its lower corner.
 export const radius = 0.92;
 export const exitMouth = [0.5, 0.5, -0.98];
@@ -79,6 +79,12 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     point: tutorial ? [0.5, 0.5, 7] : exitMouth, axis: 2, sign: tutorial ? 1 : -1,
     radius: tutorial ? 1.64 : arrivalRadius, strength: tutorial ? 0.6 : arrivalStrength, exit: !tutorial, chunk: [0, 0, 0],
   };
+  // The neighbour of the arrival chunk that is lava when the portal reached lava.
+  const lavaSide = beyond === 'lava' && !saved && !tutorial ? (() => {
+    const face = Math.floor(random('lava-side') * 6), at = [0, 0, 0];
+    at[Math.floor(face / 2)] = face % 2 ? 1 : -1;
+    return at;
+  })() : null;
   // Bumped whenever a cell is opened or a chunk is dropped, so a renderer knows to rebuild.
   let version = 0;
   let body = radius;
@@ -98,7 +104,10 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       const id = key + ':' + epoch;
       // A fresh arrival lands in the terrain its portal reached (docs/dig-portal-gravity-lava.md §2).
       const arriving = !tutorial && beyond && !saved && !cx && !cy && !cz && !epoch;
-      const kind = arriving ? arrivalKind(beyond) : terrainKind(terrainRandom(id + ':kind'));
+      // Lava keeps off the origin; a portal onto lava lands beside it (docs §3).
+      const beside = !!lavaSide && !epoch && [cx, cy, cz].every((n, i) => n === lavaSide[i]);
+      let kind = arriving ? arrivalKind(beyond) : beside ? 'lava' : terrainKind(terrainRandom(id + ':kind'));
+      if (kind === 'lava' && !cx && !cy && !cz) kind = 'rock';
       cached = makeChunk(cx, cy, cz, kind, kind === 'rock' ? 0 : Math.floor(terrainRandom(id + ':seed') * 0x100000000),
         kind === 'warehouse' ? pureStore(seed, [cx, cy, cz], epoch) : null);
       cached.epoch = epoch;
@@ -106,7 +115,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       // The body's scale when this chunk first appeared fixes its block sizes.
       cached.scale = Math.round(body / radius * 100) / 100;
       // The guaranteed tutorial entrance stands alone in its chunk.
-      if (!(tutorial && !cx && !cy && !cz)) schedulePortal(cached, [cx, cy, cz], id + ':portal:');
+      if (!(tutorial && !cx && !cy && !cz) && kind !== 'lava') schedulePortal(cached, [cx, cy, cz], id + ':portal:');
       let draw = 0;
       if (!tutorial && hasMouth && cx===0 && cy===0 && cz===0 && !saved)
         cached.hazard = arrivalHazard(() => terrainRandom(id + ':hazard:' + draw++));
@@ -150,7 +159,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function dig(x, y, z, mined = true) {
     const chunk = chunkAt(x, y, z, true);
     const index = localIndex(x, y, z);
-    if (!naturalSolid(chunk,x,y,z) || chunk.air.has(index)) return;
+    if (!naturalSolid(chunk,x,y,z) || chunk.air.has(index) || lavaCore(chunk, x, y, z)) return;
     chunk.air.add(index);
     version++;
     // Face counts are still kept for saves, but clearing a face no longer opens anything.
@@ -518,6 +527,28 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function storeAt(p) {
     return chunkAt(...p.map(Math.floor), false)?.store ?? null;
   }
+  // A molten cell of a lava chunk.
+  function lavaAt(x, y, z) {
+    return lavaCore(chunkAt(x, y, z, false), x, y, z);
+  }
+  // Whether molten rock lies within `r` of a point: it burns on contact.
+  function lavaTouch(p, r) {
+    for (let x = Math.floor(p[0] - r); x <= Math.floor(p[0] + r); x++)
+      for (let y = Math.floor(p[1] - r); y <= Math.floor(p[1] + r); y++)
+        for (let z = Math.floor(p[2] - r); z <= Math.floor(p[2] + r); z++)
+          if (lavaAt(x, y, z) && Math.hypot(x + 0.5 - p[0], y + 0.5 - p[1], z + 0.5 - p[2]) <= r + 0.5) return true;
+    return false;
+  }
+  // The distance to the nearest loaded lava chunk, for the heat sensor.
+  function lavaDistance(p) {
+    let best = Infinity;
+    for (const c of chunks.values()) {
+      if (c.kind !== 'lava') continue;
+      const gap = [c.x, c.y, c.z].map((n, i) => Math.max(0, n * side - 15 - p[i], p[i] - (n * side + 17)));
+      best = Math.min(best, Math.hypot(...gap));
+    }
+    return best;
+  }
   function mineralAt(x, y, z) {
     const chunk = chunkAt(x, y, z, false);
     if (!chunk) return null;
@@ -525,7 +556,9 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     let entry = yields.get(key);
     if (!entry || entry.epoch !== (chunk.epoch ?? 0)) {
       if (yields.size > 4096) yields.clear();
-      entry = {epoch: chunk.epoch ?? 0, value: yieldAt(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, localIndex(x, y, z), trips, layer)};
+      const at = [chunk.x, chunk.y, chunk.z], index = localIndex(x, y, z);
+      const value = lavaCore(chunk, x, y, z) ? null : yieldAt(seed, at, chunk.epoch ?? 0, index, trips, layer);
+      entry = {epoch: chunk.epoch ?? 0, value: chunk.kind === 'lava' && value ? shellYield(value, 1) : value};
       yields.set(key, entry);
     }
     return entry.value;
@@ -543,7 +576,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     get version() { return version; },
     tutorial,
     solid,
-    dig,
+    dig, lavaAt, lavaTouch, lavaDistance,
     stream,
     blockers,
     trace,
