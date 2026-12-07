@@ -179,11 +179,12 @@ test('save round trip preserves excavation, portal countdown and chunk resets', 
 test('start, neighbours and portal arrivals use the same terrain weights', () => {
   for (let percent = 0; percent < 100; percent++) {
     const roll = () => percent / 100;
-    const expected = percent < 80 ? 'rock' : percent < 90 ? 'cave' : percent < 97 ? 'empty' : 'warehouse';
+    const expected = percent < 77 ? 'rock' : percent < 80 ? 'lava' : percent < 90 ? 'cave' : percent < 97 ? 'empty' : 'warehouse';
     for (const tutorial of [true, false]) {
       const w = createWorld(tutorial, roll);
       w.stream([32,0,0]);
-      assert.deepEqual(w.snapshot().chunks.map(c => c.kind), [expected, expected]);
+      // Lava keeps off the origin, which is rock instead.
+      assert.deepEqual(w.snapshot().chunks.map(c => c.kind), [expected === 'lava' ? 'rock' : expected, expected]);
     }
   }
 });

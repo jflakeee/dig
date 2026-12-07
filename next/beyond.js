@@ -57,3 +57,14 @@ export function looseLumps(seed, chunk, epoch = 0, layer = 'dump') {
     };
   });
 }
+
+// A lava chunk's basalt shell (docs §3): its rock is basalt, and the heat
+// minerals grown beside the melt pay half again (one more, half the time).
+export const heatMinerals = ['chromite', 'platinum', 'diamond'];
+export function shellYield(found, sample) {
+  const out = {...found};
+  if (out.base === 'rock') out.baseVariant = 'basalt';
+  const hot = [out.base, out.companion].find(id => heatMinerals.includes(id));
+  out.bonus = hot && sample < 0.5 ? hot : null;
+  return out;
+}

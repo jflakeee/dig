@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { commit, readSave, saveKey, migrations } from '../next/save.js';
-import { rollBeyond, inferBeyond, looseLumps, arrivalKind } from '../next/beyond.js';
+import { rollBeyond, inferBeyond, looseLumps, arrivalKind, shellYield } from '../next/beyond.js';
+import { terrainKind, lavaCore } from '../next/chunk-terrain.js';
+import { cellOwner } from '../next/world.js';
 import { createWorld } from '../next/world.js';
 
 function mockStorage(t) {
@@ -98,4 +100,56 @@ test('version 39 saves read their portals beyond from the strength', () => {
   assert.equal(s.arrivalBeyond, 'empty');
   assert.deepEqual(s.session.world.chunks[0].faces.map(f => f.beyond), ['cave', 'rock']);
   assert.equal(migrations[39]({session: null}).arrivalBeyond, 'rock');
+});
+
+// Chunk 1,0,0 rolls lava; everything else rolls rock.
+const lavaWorld = (seed = 5) => createWorld(false, () => 0, 1.64, 2.8, undefined,
+  key => key.startsWith('1,0,0:') && key.endsWith(':kind') ? 0.78 : 0, seed);
+
+test('a lava chunk: molten core inside a basalt shell, unmineable, burning, sensed from afar', () => {
+  assert.deepEqual([0.76, 0.78, 0.81].map(terrainKind), ['rock', 'lava', 'cave']);
+  const w = lavaWorld();
+  w.stream([32, 0, 0]);
+  const lava = w.snapshot().chunks.find(c => c.x === 1 && !c.y && !c.z);
+  assert.equal(lava.kind, 'lava');
+  assert.equal(lava.faces.length, 0, 'no portal opens inside the melt');
+  // x 17 is the shell face toward the origin; x 18 is molten.
+  assert.ok(!lavaCore(lava, 17, 0, 0) && lavaCore(lava, 18, 0, 0) && !lavaCore(lava, 18, 16, 0));
+  assert.ok(w.solid(18, 0, 0) && w.lavaAt(18, 0, 0) && !w.lavaAt(17, 0, 0));
+  assert.ok(!w.dig(18, 0, 0), 'the core cannot be mined');
+  assert.equal(w.mineralAt(18, 0, 0), null);
+  const shell = w.mineralAt(17, 0, 0);
+  if (shell.base === 'rock') assert.equal(shell.baseVariant, 'basalt');
+  assert.ok(w.dig(17, 0, 0), 'the shell can');
+  assert.ok(w.lavaTouch([17.5, 0.5, 0.5], 0.6) && !w.lavaTouch([14.5, 0.5, 0.5], 0.6));
+  assert.equal(w.lavaDistance([0.5, 0.5, 0.5]), 16.5);
+  // Heat minerals at the shell pay one more half the time.
+  assert.equal(shellYield({base: 'chromite', companion: null}, 0.2).bonus, 'chromite');
+  assert.equal(shellYield({base: 'iron', companion: 'diamond'}, 0.2).bonus, 'diamond');
+  assert.equal(shellYield({base: 'chromite', companion: null}, 0.7).bonus, null);
+  assert.equal(shellYield({base: 'iron', companion: null}, 0.2).bonus, null);
+});
+
+test('lava keeps off the arrival chunk; a portal onto lava lands beside it', () => {
+  const w = createWorld(false, undefined, 1.64, 3.5, undefined, undefined, 808, 'dump', 'lava');
+  for (const at of [[32, 0, 0], [-32, 0, 0], [0, 32, 0], [0, -32, 0], [0, 0, 32], [0, 0, -32]]) w.dig(...at);
+  const kinds = w.snapshot().chunks.map(c => [[c.x, c.y, c.z].join(), c.kind]);
+  assert.equal(kinds.find(([k]) => k === '0,0,0')[1], 'rock');
+  assert.ok(kinds.some(([k, kind]) => k !== '0,0,0' && kind === 'lava' && k.split(',').map(Number).reduce((n, v) => n + Math.abs(v), 0) === 1));
+});
+
+test('the save pays basalt from the shell and refuses the molten core', async t => {
+  const data = mockStorage(t);
+  start(data, {});
+  const w = lavaWorld();
+  w.dig(17, 0, 0);
+  const session = world => ({pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: world.snapshot()});
+  const s = await commit(0, {type: 'drill', cell: [17, 0, 0]}, session(w));
+  assert.equal(s.variants['rock:basalt'] ?? 0, s.rocks, 'every rock from the shell is basalt');
+  // A forged core cell is refused.
+  const forged = session(w);
+  const {index} = cellOwner(18, 0, 0);
+  const chunk = forged.world.chunks.find(c => c.x === 1 && !c.y && !c.z);
+  chunk.air = [...chunk.air, index];
+  await assert.rejects(commit(s.revision, {type: 'drill', cell: [18, 0, 0]}, forged), /용암은 채굴할 수 없습니다/);
 });

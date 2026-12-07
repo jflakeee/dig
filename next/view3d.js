@@ -389,6 +389,13 @@ export function createView3d(canvas) {
       if (block) [x, y, z] = block.cells[0];
       matrix.makeScale(k, k, k).setPosition(x + k / 2, y + k / 2, z + k / 2);
       // Exposed faces show the block's base mineral once a drill is mounted.
+      // Molten rock glows orange whether or not a drill reads minerals.
+      if (world.lavaAt?.(x, y, z)) {
+        const g = 0.85 + 0.3 * shade(x, y, z);
+        color.setRGB(veinColor(1.9 * g, 3), 0.55 * g, 0.12);
+        terrain.add(stoneVariant(x, y, z), matrix, color);
+        continue;
+      }
       const found = minerals ? world.mineralAt(x, y, z) : null;
       const tint = found ? mineralTint(found.base) : [1, 1, 1];
       const g = 0.82 + 0.36 * shade(x, y, z);
