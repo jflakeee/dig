@@ -102,3 +102,20 @@ export function oreYield(seed, layer, chunk, index) {
   const base = [y.base, y.companion].find(id => id && id !== 'rock') ?? 'iron';
   return {base, baseVariant: variantOf(base, r('v')), companion: null, bonus: heatMinerals.includes(base) && r('heat') < 0.5 ? base : null};
 }
+
+// The accident day's item rain (docs/dig-time-travel.md §3): from 5 s after
+// arrival the exit throws out an everyday item or Earth object every 2 s, at
+// most 40 a world. Pure, so the save can rebuild one taken before its first checkpoint.
+export const rainStart = 5, rainEvery = 2, rainMax = 40;
+// Heavy pieces (500 g and up) strike the hull like debris.
+export const heavyGrams = 500;
+const goods = finds.filter(f => ['household', 'artifact'].includes(f.category) && f.weight > 0 && !f.sensitive && f.id !== 'desk_clock');
+export function rainPiece(seed, n) {
+  const r = k => roll(seed, 'rain:' + n + ':' + k);
+  let pick = r('kind') * goods.reduce((sum, f) => sum + f.weight, 0), f = goods.at(-1);
+  for (const g of goods) { if (pick < g.weight) { f = g; break; } pick -= g.weight; }
+  let v = r('variant') * f.variants.reduce((sum, x) => sum + x.share, 0), variant = f.variants.at(-1).variant;
+  for (const x of f.variants) { if (v < x.share) { variant = x.variant; break; } v -= x.share; }
+  return {id: 'rain:' + n, kind: f.id, variant};
+}
+export const rainHeavy = piece => (finds.find(f => f.id === piece.kind)?.grams ?? 0) >= heavyGrams;

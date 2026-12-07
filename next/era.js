@@ -9,8 +9,8 @@ export const eras = {
 };
 export const eraIds = Object.keys(eras);
 export const eraTopic = 'portal_tuning_era';
-// The eras the dial offers (the accident day comes with its item rain, stage 2).
-export const dialEras = ['before', 'now', 'after'];
+// The eras the dial offers.
+export const dialEras = ['before', 'accident', 'now', 'after'];
 export const validEra = e => eraIds.includes(e);
 // Before the accident there is no heap yet: the heap's place is still crust.
 export const tableLayer = (layer, era) => era === 'before' && layer === 'dump' ? 'crust' : layer;

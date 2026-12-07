@@ -19,7 +19,7 @@ import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
 import { maxLamps } from './lamps.js';
 import { layers, validLayer, layerOpen, isPlanet } from './layers.js';
-import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield } from './beyond.js';
+import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainMax } from './beyond.js';
 import { lavaCore } from './chunk-terrain.js';
 import { validEra, eraTopic, dialEras, goodsShare, intactEra, tableLayer } from './era.js';
 import { freshVault, validVault, routes, inVault, vaultFee } from './vault.js';
@@ -41,7 +41,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 45;
+export const saveVersion = 46;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -167,6 +167,8 @@ export const migrations = {
   43: s => ({...s}),
   // The portal's era dial (docs/dig-time-travel.md §6): everything so far was "now".
   44: s => ({...s, era: 'now', portalEra: 'now'}),
+  // The accident day's item rain counted on the arrival chunk (docs/dig-time-travel.md §3): values only.
+  45: s => ({...s}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -781,6 +783,7 @@ function validSession(s) {
         Number.isFinite(p.mass) && p.mass > 0))) &&
       (c.starterRocks === undefined || typeof c.starterRocks === 'boolean') &&
       (c.surface === undefined || (c.surface === true && c.y === 0)) &&
+      (c.rained === undefined || (Number.isInteger(c.rained) && c.rained > 0 && c.rained <= rainMax && !c.x && !c.y && !c.z)) &&
       (c.scale === undefined || (Number.isFinite(c.scale) && c.scale >= 0.5 && c.scale <= 100)) &&
       (c.ejected === undefined || (Array.isArray(c.ejected) && c.ejected.every(validEjected))) &&
       // Run-out lava and the basalt it cools into (docs/dig-portal-gravity-lava.md §4).
@@ -1654,7 +1657,11 @@ function step(s, operation, session) {
           // Likewise a piece lying on a planet's surface at arrival.
           (!s.session && isPlanet(s.layer) && typeof operation?.id === 'string' && operation.id.startsWith('surface:0,0,0:0:') &&
             Number.isSafeInteger(session?.world?.seed) &&
-            surfaceFinds(session.world.seed, s.layer).find(e => e.id === operation.id) || undefined);
+            surfaceFinds(session.world.seed, s.layer).find(e => e.id === operation.id) || undefined) ??
+          // And a piece of the accident day's item rain.
+          (!s.session && s.era === 'accident' && typeof operation?.id === 'string' && /^rain:\d{1,2}$/.test(operation.id) &&
+            Number(operation.id.slice(5)) < rainMax && Number.isSafeInteger(session?.world?.seed) &&
+            {piece: rainPiece(session.world.seed, Number(operation.id.slice(5)))} || undefined);
         const still = (session?.world?.chunks ?? []).some(c => (c.ejected ?? []).some(e => e.id === operation?.id));
         if (!s.front || !prior || still) throw Error('회수할 수 있는 조각이 없습니다.');
         if (load(s) >= capacity(s)) throw Error('화물칸이 가득 찼습니다.');

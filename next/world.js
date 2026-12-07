@@ -4,7 +4,7 @@ import { arrivalHazard, senseHazard } from './hazards.js';
 import { simulate, hitHull, contactDamage } from './debris.js';
 import { terrainKind, makeChunk, naturalSolid, identify, lavaCore } from './chunk-terrain.js';
 import { tableLayer } from './era.js';
-import { rollBeyond, arrivalKind, looseLumps, shellYield, surfaceFinds, oreYield } from './beyond.js';
+import { rollBeyond, arrivalKind, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainHeavy, rainStart, rainEvery, rainMax } from './beyond.js';
 import { layerEnv } from './layers.js';
 // One cell is half a metre. Coordinates name a voxel by its lower corner.
 export const radius = 0.92;
@@ -377,6 +377,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
         if (!solid(...mouth)) changed = fill(mouth, new Map()) || changed;
         else sources.push(mouth);
       }
+    rain(active);
     const added = new Map();
     for (const cell of sources) {
       const g = gravity(cell.map(v => v + 0.5), active);
@@ -406,6 +407,27 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       }
     }
     if (changed) version++;
+  }
+  // On the accident day the arrival exit throws out goods (docs/dig-time-travel.md §3);
+  // the arrival chunk counts them.
+  function rain(active) {
+    if (era !== 'accident' || tutorial) return;
+    const origin = chunks.get('0,0,0'), p = active.find(q => q === initial);
+    const n = origin?.rained ?? 0;
+    if (!origin || !p || n >= rainMax || elapsed < rainStart + n * rainEvery) return;
+    origin.rained = n + 1;
+    const piece = rainPiece(seed, n), r = k => roll(seed, 'rain:' + n + ':' + k);
+    const out = [0, 0, 0];
+    out[p.axis] = p.sign;
+    const point = p.point.map((v, i) => v + out[i] * 0.6);
+    const speed = out.map((v, i) => v * 4 + (r('s' + i) - 0.5) * 1.5);
+    origin.ejected ??= [];
+    origin.ejected.push({id: piece.id, point, speed, cooldown: 0.3, piece, ...(rainHeavy(piece) ? {heavy: 3} : {})});
+    version++;
+  }
+  // Pieces of the item rain still to come; 0 outside the accident day.
+  function rainLeft() {
+    return era === 'accident' && !tutorial ? rainMax - (chunks.get('0,0,0')?.rained ?? 0) : 0;
   }
   // A water cell beside run-out lava: the lava cell becomes ore. True when it did.
   function quench(cell) {
@@ -620,6 +642,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
           else item.point = point;
         }
         item.cooldown = Math.max(0,(item.cooldown ?? 0)-0.05);
+        // A heavy piece of the item rain strikes the hull once, like debris.
+        if (item.heavy && contact({point: item.point, speed: item.speed, mass: item.heavy}, speed, field, 0.05) > 0) delete item.heavy;
         if (active.some(portal => throughOpening(portal, start, item.point, 0))) {
           chunk.ejected.splice(chunk.ejected.indexOf(item), 1);
           swallowed.push(item);
@@ -759,7 +783,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     return entry.value;
   }
   return {
-    mineralAt, setTrips, setSwallow, emit, steamNear, pureAt, storeAt, scaleAt,
+    mineralAt, setTrips, setSwallow, emit, steamNear, rainLeft, pureAt, storeAt, scaleAt,
     seed,
     get elapsed() { return elapsed; },
     get hazard() { return chunks.get('0,0,0')?.hazard; },
