@@ -390,9 +390,12 @@ export function createView3d(canvas) {
       matrix.makeScale(k, k, k).setPosition(x + k / 2, y + k / 2, z + k / 2);
       // Exposed faces show the block's base mineral once a drill is mounted.
       // Molten rock glows orange whether or not a drill reads minerals.
-      if (world.lavaAt?.(x, y, z)) {
+      // Run-out lava darkens to red-brown as it cools, then sets as grey basalt.
+      const heat = world.lavaHeat?.(x, y, z);
+      if (heat != null) {
         const g = 0.85 + 0.3 * shade(x, y, z);
-        color.setRGB(veinColor(1.9 * g, 3), 0.55 * g, 0.12);
+        if (heat === 'basalt') color.setRGB(0.42 * g, 0.4 * g, 0.4 * g);
+        else color.setRGB(veinColor((0.7 + 1.2 * heat) * g, heat > 0.5 ? 3 : heat > 0.15 ? 2 : 1), (0.15 + 0.4 * heat) * g, 0.06 + 0.06 * heat);
         terrain.add(stoneVariant(x, y, z), matrix, color);
         continue;
       }

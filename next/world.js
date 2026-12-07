@@ -78,6 +78,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   const initial = {
     point: tutorial ? [0.5, 0.5, 7] : exitMouth, axis: 2, sign: tutorial ? 1 : -1,
     radius: tutorial ? 1.64 : arrivalRadius, strength: tutorial ? 0.6 : arrivalStrength, exit: !tutorial, chunk: [0, 0, 0],
+    beyond: tutorial ? 'rock' : beyond ?? 'rock',
   };
   // The neighbour of the arrival chunk that is lava when the portal reached lava.
   const lavaSide = beyond === 'lava' && !saved && !tutorial ? (() => {
@@ -159,6 +160,14 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function dig(x, y, z, mined = true) {
     const chunk = chunkAt(x, y, z, true);
     const index = localIndex(x, y, z);
+    // Flowing lava cannot be cut; cooled basalt breaks away unpaid, so it is
+    // cleared here and never reported as mined (docs/dig-portal-gravity-lava.md §4).
+    const flow = flowOf(chunk);
+    if (flow.hot.has(index)) return;
+    if (flow.cold.has(index)) {
+      if (mined) { flow.cold.delete(index); keepFlow(chunk); version++; }
+      return;
+    }
     if (!naturalSolid(chunk,x,y,z) || chunk.air.has(index) || lavaCore(chunk, x, y, z)) return;
     chunk.air.add(index);
     version++;
@@ -270,8 +279,89 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     return pull;
   }
   function solid(x,y,z) {
-    const c = chunkAt(x,y,z,true);
-    return naturalSolid(c,x,y,z) && !c.air.has(localIndex(x,y,z));
+    const c = chunkAt(x,y,z,true), index = localIndex(x,y,z);
+    if (naturalSolid(c,x,y,z) && !c.air.has(index)) return true;
+    if (!c.lava && !c.basalt) return false;
+    const flow = flowOf(c);
+    return flow.hot.has(index) || flow.cold.has(index);
+  }
+  // Lava that has run out of a lava chunk (docs §4): `lava` holds [cell, time
+  // it cools], `basalt` the cells it left behind once cooled. Kept as arrays
+  // on the chunk for saves, read through a cache.
+  const flows = new WeakMap();
+  function flowOf(c) {
+    let f = flows.get(c);
+    if (!f) flows.set(c, f = {hot: new Map(c.lava ?? []), cold: new Set(c.basalt ?? [])});
+    return f;
+  }
+  function keepFlow(c) {
+    const f = flowOf(c);
+    if (f.hot.size) c.lava = Array.from(f.hot); else delete c.lava;
+    if (f.cold.size) c.basalt = Array.from(f.cold); else delete c.basalt;
+  }
+  const cellAt = (c, index) => [c.x * side - 15 + (index >> 10), c.y * side - 15 + ((index >> 5) & 31), c.z * side - 15 + (index & 31)];
+  const flowStep = 0.25, flowCap = 24, flowMax = 2048, coolSeconds = 60, pourDelay = 20;
+  let flowTime = 0, flowTick = 0;
+  // One step: every molten cell with open space on its downhill side runs one
+  // cell that way. Downhill is the nearest axis to the local gravity; with no
+  // gravity nothing runs, and weak gravity (under 0.15) runs only sometimes.
+  function flowLava() {
+    flowTick++;
+    let changed = false;
+    const sources = [];
+    for (const c of chunks.values()) {
+      if (!c.lava && !c.basalt && c.kind !== 'lava') continue;
+      const f = flowOf(c);
+      for (const [index, at] of f.hot) {
+        if (elapsed >= at) {
+          f.hot.delete(index);
+          if (f.cold.size < flowMax) f.cold.add(index);
+          changed = true;
+        } else sources.push(cellAt(c, index));
+      }
+      if (changed) keepFlow(c);
+      // Molten core cells beside a cut in the shell.
+      if (c.kind === 'lava')
+        for (const index of c.air) {
+          const cell = cellAt(c, index);
+          for (let a = 0; a < 3; a++)
+            for (const d of [-1, 1]) {
+              const n = cell.slice();
+              n[a] += d;
+              if (lavaCore(c, ...n)) sources.push(n);
+            }
+        }
+    }
+    const active = portals();
+    // An exit whose far side is lava pushes it out of its mouth, a cell a second,
+    // from `pourDelay` seconds on.
+    for (const p of active)
+      if (p.exit && p.beyond === 'lava' && elapsed >= pourDelay && flowTick % 4 === 0) {
+        const mouth = p.point.map(Math.floor);
+        if (!solid(...mouth)) changed = fill(mouth, new Map()) || changed;
+        else sources.push(mouth);
+      }
+    const added = new Map();
+    for (const cell of sources) {
+      const g = gravity(cell.map(v => v + 0.5), active);
+      const size = Math.hypot(...g);
+      if (!(size > 1e-6)) continue;
+      if (size < 0.15 && roll(seed, 'flow:' + flowTick + ':' + cell.join()) >= size / 0.15) continue;
+      const axis = g.map(Math.abs).indexOf(Math.max(...g.map(Math.abs)));
+      const next = cell.slice();
+      next[axis] += Math.sign(g[axis]);
+      if (!solid(...next)) changed = fill(next, added) || changed;
+    }
+    if (changed) version++;
+  }
+  function fill(cell, added) {
+    const c = chunkAt(...cell, true), f = flowOf(c);
+    if ((added.get(c) ?? 0) >= flowCap || f.hot.size >= flowMax) return false;
+    added.set(c, (added.get(c) ?? 0) + 1);
+    f.cold.delete(localIndex(...cell));
+    f.hot.set(localIndex(...cell), elapsed + coolSeconds);
+    keepFlow(c);
+    return true;
   }
   function stream(pos) {
     const next = pos.map(chunkOf);
@@ -529,7 +619,19 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   }
   // A molten cell of a lava chunk.
   function lavaAt(x, y, z) {
-    return lavaCore(chunkAt(x, y, z, false), x, y, z);
+    const c = chunkAt(x, y, z, false);
+    return !!c && (lavaCore(c, x, y, z) || (!!c.lava && flowOf(c).hot.has(localIndex(x, y, z))));
+  }
+  // How hot a molten cell still is: 1 for the core, falling to 0 as run-out
+  // lava cools; null where there is none. Cooled basalt reads 'basalt'.
+  function lavaHeat(x, y, z) {
+    const c = chunkAt(x, y, z, false);
+    if (!c) return null;
+    if (lavaCore(c, x, y, z)) return 1;
+    if (!c.lava && !c.basalt) return null;
+    const f = flowOf(c), index = localIndex(x, y, z);
+    if (f.hot.has(index)) return Math.max(0, Math.min(1, (f.hot.get(index) - elapsed) / coolSeconds));
+    return f.cold.has(index) ? 'basalt' : null;
   }
   // Whether molten rock lies within `r` of a point: it burns on contact.
   function lavaTouch(p, r) {
@@ -569,14 +671,18 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     get elapsed() { return elapsed; },
     get hazard() { return chunks.get('0,0,0')?.hazard; },
     sense(pos,dt,shock) { return senseHazard(this.hazard,pos,dt,trace,shock); },
-    advance(dt) { elapsed += dt; },
+    advance(dt) {
+      elapsed += dt;
+      flowTime += dt;
+      while (flowTime >= flowStep) { flowTime -= flowStep; flowLava(); }
+    },
     hullContacts, debrisStep, fragments, snapshot, portals, gravity, warehouseItems, takeNearby,
     ejected, syncEjected, takeEjected, setBody, portalRadius, microgravity, forming,
     hasChunk(x, y, z) { return chunks.has([x, y, z].join(',')); },
     get version() { return version; },
     tutorial,
     solid,
-    dig, lavaAt, lavaTouch, lavaDistance,
+    dig, lavaAt, lavaHeat, lavaTouch, lavaDistance,
     stream,
     blockers,
     trace,

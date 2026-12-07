@@ -843,8 +843,12 @@ function showMicro() {
   microField = f ? {dir: f.dir, strength: f.strength, forming: !!f.forming} : null;
   if (f) text = '미세중력 감지 · 세기 ' + f.strength.toFixed(2) + (f.forming ? ' · 점점 강해짐' : f.varied ? ' · 위치마다 변함' : '');
   // A portal onto a loose cluster pulls nothing: the sensor names it instead.
-  else if (save?.front && sensor && world.portals().some(p => !p.exit && p.strength === 0 &&
-    Math.hypot(...p.point.map((v, i) => v - pos[i])) <= sensorRange(save))) text = '포탈 감지 · 중력 없음 · 느슨한 군집';
+  else if (save?.front && sensor) {
+    // A portal onto lava keeps it beyond, but the sensor warns of the heat.
+    const near = world.portals().filter(p => !p.exit && Math.hypot(...p.point.map((v, i) => v - pos[i])) <= sensorRange(save));
+    if (near.some(p => p.beyond === 'lava')) text = '포탈 감지 · 건너편 용암';
+    else if (near.some(p => p.strength === 0)) text = '포탈 감지 · 중력 없음 · 느슨한 군집';
+  }
   const out = el('micro');
   if (!out.textContent && text) announce(text.split(' · ')[0]);
   if (out.textContent !== text) out.textContent = text;
@@ -1679,16 +1683,20 @@ function hud(now = false) {
   const hazard = world.hazard;
   const alerted = hazardVisible && hazard && !hazard.spent;
   // A lava chunk is felt by the sensor even out of sight.
-  const molten = !alerted && sensor && save?.front && world.lavaDistance(pos) <= sensorRange(save);
-  const hazardKey = alerted ? hazard.kind + (hazard.fuse === null ? '' : ':lit') : molten ? 'molten' : '';
+  // An exit onto lava starts pushing it out 20 s after arrival (world.js pourDelay).
+  const pouring = !alerted && save?.front && world.portals().some(p => p.exit && p.beyond === 'lava' &&
+    Math.hypot(...p.point.map((v, i) => v - pos[i])) <= sensorRange(save));
+  const molten = !alerted && (pouring || (sensor && save?.front && world.lavaDistance(pos) <= sensorRange(save)));
+  const moltenText = pouring ? (world.elapsed < 20 ? '용암 유입 경고 · ' + Math.ceil(20 - world.elapsed) + '초 · 출구에서 벗어나기' : '용암 유입 중 · 출구 주의') : '고열 감지 · 용암 청크';
+  const hazardKey = alerted ? hazard.kind + (hazard.fuse === null ? '' : ':lit') : molten ? 'molten' + Number(pouring) : '';
   if (hazardKey !== announced.hazard) {
     announced.hazard = hazardKey;
     if (alerted) announce(hazard.kind === 'lava' ? '고열 감지 · 방향 전환' : hazard.fuse === null ? '불안정 광물 감지' : '충격 경고', true);
-    else if (molten) announce('고열 감지 · 용암 청크', true);
+    else if (molten) announce(pouring ? '용암 유입 경고' : '고열 감지 · 용암 청크', true);
   }
   el('hazard-alert').hidden = !alerted && !molten;
   el('hazard-alert').textContent = alerted ? (hazard.kind === 'lava' ? '고열 감지 · 방향 전환' :
-    hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : molten ? '고열 감지 · 용암 청크' : '';
+    hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : molten ? moltenText : '';
   el('stabilize').hidden = !(alerted && hazard.kind === 'volatile' && hazard.fuse !== null && Math.hypot(...hazard.point.map((v,i) => v-pos[i])) <= 2.5);
   el('stabilize').disabled = false;
   const marker = el('sensor');
