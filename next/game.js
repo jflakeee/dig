@@ -5,13 +5,13 @@ import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
-import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost } from './upgrades.js';
+import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
 import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, sortTopic } from './vault.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
-import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed } from './save.js';
+import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed, linkReady } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid, volumeFree } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, fitted, drillInterval, sensorRange, anchorMass } from './equipment.js';
@@ -33,7 +33,8 @@ import { periodicCell } from './periodic.js';
 import { setText, syncRows, syncLines, actionRow, syncOptions, syncChips, costRow, setAction, blocked } from './rows.js';
 import { parts, partIds, partsOf, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, partCount } from './parts.js';
 // Whether the buffer covers an operation's energy, and a short reason when not.
-const powered = type => (save?.energy ?? energyCap) >= (energyCost[type] ?? 0);
+// A held or ready exchanger link carries a decomposition (docs/dig-exchanger.md §2).
+const powered = type => (type === 'decompose' && linkReady(save)) || (save?.energy ?? energyCap) >= (energyCost[type] ?? 0);
 // Automations and remote devices spend only above the reserve.
 const autoPowered = type => spare(save?.energy, energyCost[type] ?? 0, energyReserve);
 // Set while a fitted device waits for the reserve, shown in the HUD.
@@ -340,16 +341,23 @@ function decomposeValue(value, label) {
   if (!powered('decompose')) { message(lowPower('decompose')); return; }
   const op = decomposeOperation(value), result = decompositionPreview(save, op);
   if (!result) return;
-  const known = new Set(save.elementLog ?? []);
+  const known = new Set(save.elementLog ?? []), link = save.link?.until;
   write(op, () => {
     message(label.replace(/ · \d+개$/, '') + ' 분해 · 회수 ' + massText(result.kept) + ' · 손실 ' + massText(result.grams - result.kept) +
-      ' (' + lossNote(recall(save)) + ')' + (age < sortingUntil ? ' · 교환 상대: 분류 중' : ''));
+      ' (' + lossNote(recall(save)) + ')' + (age < sortingUntil ? ' · 교환 상대: 분류 중' : '') + linkNote(link));
     const first = elementSymbols.find(symbol => result.out[symbol] && !known.has(symbol));
     if (first) {
       discoveryNoticeUntil = age + 2;
       el('discovery-notice').textContent = '원소 도감에 기록됨 · ' + first;
     }
   });
+}
+// The exchanger's state after an operation that may have opened a link.
+function linkNote(before) {
+  const l = save?.link;
+  if (!l || l.until === before) return '';
+  const seconds = Math.round((l.until - Date.now()) / 1000);
+  return ' · 교환기 입구 ' + aperture(save).toFixed(1) + ' m · 연결 ' + seconds + '초 (에너지 ' + seconds + ')';
 }
 function showDecomposer() {
   if (!panel || !save?.front) return;
@@ -1402,9 +1410,11 @@ function showUpgrades() {
     // Milestone upgrades show the next milestone and how many are reached.
     const goal = nextMilestone(save, id), got = milestonesReached(save, id);
     const mark = milestones[id] ? ' · ' + (goal ? goal + '단계 마일스톤: ' + milestones[id].effect : '마일스톤 모두 달성') + (got ? ' (달성 ' + got + ')' : '') : '';
-    setText(li.firstChild, upgrades[id].label + ' ' + level(save, id) + '단계' + (Number.isFinite(upgrades[id].max) ? ' / ' + upgrades[id].max : '') + ' · ' + upgrades[id].effect + mark);
+    const now = id === 'exchanger_size' ? ' · 지금 입구 ' + aperture(save).toFixed(1) + ' m, 1초에 ' + exchangerBatch(save) + '개' :
+      id === 'exchanger_link' ? ' · 지금 연결 ' + linkSeconds(save) + '초' : '';
+    setText(li.firstChild, upgrades[id].label + ' ' + level(save, id) + '단계' + (Number.isFinite(upgrades[id].max) ? ' / ' + upgrades[id].max : '') + ' · ' + upgrades[id].effect + now + mark);
     syncChips(li.children[1], chips);
-    setAction(li.lastChild, !cost ? 'done' : ok ? 'ready' : 'short', !cost ? '최대 단계' : ok ? '강화' : missing(chips).join(', ') + ' 부족',
+    setAction(li.lastChild, !cost ? 'done' : ok ? 'ready' : 'short', !cost ? upgradeLimit(save, id) ?? '최대 단계' : ok ? '강화' : missing(chips).join(', ') + ' 부족',
       '부족 · ' + missing(chips).join(', '));
   });
 }

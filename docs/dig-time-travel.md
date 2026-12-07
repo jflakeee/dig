@@ -71,7 +71,7 @@
 | `history.paradoxes` | 유지 | 유지 |
 | 원인 발견물(보관 물품) | 유지(수집품) | 몸체 조각처럼 사라짐 |
 
-## 6. 저장 (v42)
+## 6. 저장 (v43 이후 — v42는 교환기 1단계)
 
 | 항목 | 내용 |
 |---|---|
@@ -81,7 +81,7 @@
 | 발견물 | 범주 `cause` 4종(가치 없음, 판매·분해 불가) |
 | 연산 | `set-portal-era {era}`, `keep-cause {id}`, `destroy-cause {id}`. `transit`이 `era = portalEra` |
 | 세계 | 세션 world에 `era`(스냅숏과 함께) |
-| 버전 | v42. 마이그레이션: `era`·`portalEra` = `now`, `history` 빈 값 |
+| 버전 | 다음 번호. 마이그레이션: `era`·`portalEra` = `now`, `history` 빈 값 |
 
 ## 7. 구현 순서와 확인 기준
 

@@ -79,8 +79,8 @@ test('a version-16 save gains level-0 upgrades and malformed levels are rejected
   data.set(saveKey, JSON.stringify({...old, version: 16}));
   // Version 16 added the four upgrades; later ones add the collector, reach,
   // lamps and glow; version 35 turns drills and lamps into pieces.
-  assert.deepEqual(readSave().upgrades, {body: 0, wagon: 0, bore: 0, collector: 0, reach: 0, glow: 0});
-  data.set(saveKey, JSON.stringify({...clean, upgrades: {body: -1, wagon: 0, bore: 0, collector: 0, reach: 0, glow: 0}}));
+  assert.deepEqual(readSave().upgrades, {body: 0, wagon: 0, bore: 0, collector: 0, reach: 0, glow: 0, exchanger_size: 0, exchanger_link: 0});
+  data.set(saveKey, JSON.stringify({...clean, upgrades: {body: -1, wagon: 0, bore: 0, collector: 0, reach: 0, glow: 0, exchanger_size: 0, exchanger_link: 0}}));
   assert.throws(() => readSave(), /읽을 수 없습니다/);
   data.set(saveKey, JSON.stringify({...clean, upgrades: {...clean.upgrades, drills: 0}}));
   assert.throws(() => readSave(), /읽을 수 없습니다/);
@@ -210,7 +210,7 @@ test('the cost curve: linear to level 10, then 12% steeper per level; capped upg
 
 test('the next goal is the upgrade nearest to affordable, by the average share held', async () => {
   const { nextGoal, upgradeCost } = await import('../next/upgrades.js');
-  const s = {upgrades: {body: 0, wagon: 0, bore: 0, collector: 0, reach: 0, glow: 0}};
+  const s = {upgrades: {body: 0, wagon: 0, bore: 0, collector: 0, reach: 0, glow: 0, exchanger_size: 0, exchanger_link: 0}};
   const held = {iron: 3, rock: 8, copper_ore: 0, wolframite: 0, graphite: 0, nickel_ore: 0, quartz: 0, coal: 0};
   const goal = nextGoal(s, id => held[id] ?? 0);
   // The wagon upgrade (iron 3, rock 8) is fully covered.

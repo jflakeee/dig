@@ -16,7 +16,7 @@ import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById } from './endings.js';
 import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance } from './train.js';
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
-import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke } from './upgrades.js';
+import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut } from './upgrades.js';
 import { maxLamps } from './lamps.js';
 import { layers, validLayer, layerOpen, isPlanet } from './layers.js';
 import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds } from './beyond.js';
@@ -40,7 +40,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 41;
+export const saveVersion = 42;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -158,6 +158,8 @@ export const migrations = {
       : s.session}),
   // Planets of another universe join the destinations (docs/dig-exoplanets.md §8): values only.
   40: s => ({...s}),
+  // The exchanger's aperture and link (docs/dig-exchanger.md §2).
+  41: s => ({...s, upgrades: {...s.upgrades, exchanger_size: 0, exchanger_link: 0}, link: null}),
 };
 // On a planet the drone reaches the market of another universe: its own
 // traders and quotes (docs/dig-exoplanets.md §6). Auctions keep the usual seed.
@@ -342,6 +344,27 @@ export const maxWear = 3;
 function repairWear(s) {
   return Math.floor(roll(s.marketSeed, 'repair-wear:' + s.repairCount++) * (maxWear + 1));
 }
+// The exchanger link (docs/dig-exchanger.md §2): opened for as many seconds as
+// the work needs (one batch a second), at most the upgrade's length and the
+// energy held; each second costs 1 energy up front. While it holds, pieces
+// pass without their own energy. False when no link can carry a piece.
+// A link used up stays shut until its time is over.
+const linkOpen = (s, now = Date.now()) => !!s.link && now < s.link.until;
+export const linkReady = s => !!s?.front && (linkOpen(s) ? s.link.left > 0 : linkSeconds(s) > 0 && s.energy >= 1);
+function linkPiece(s, pieces = 1) {
+  if (!s.front) return false;
+  const now = Date.now();
+  if (linkOpen(s, now) && s.link.left <= 0) return false;
+  if (!linkOpen(s, now)) {
+    s.link = null;
+    const seconds = Math.min(linkSeconds(s), Math.floor(s.energy), Math.ceil(Math.max(1, pieces) / exchangerBatch(s)));
+    if (seconds < 1) return false;
+    s.energy -= seconds;
+    s.link = {until: now + seconds * 1000, left: seconds * exchangerBatch(s)};
+  }
+  s.link.left--;
+  return true;
+}
 function decomposeOne(s, operation) {
   const result = s.front && decompositionPreview(s, operation);
   if (!result) return false;
@@ -441,7 +464,7 @@ export function decompositionPreview(s, operation) {
     key = 'mineral:' + operation.mineral + ':' + operation.variant;
   }
   if (!piece) return null;
-  const fee = decompositionFee(s.decomposeCount, key);
+  const fee = Math.max(lossFloor, decompositionFee(s.decomposeCount, key) - feeCut(s));
   const out = decompose(piece.grams, piece.fractions, fee);
   return {grams: piece.grams, fee, out, kept: Object.values(out).reduce((n, m) => n + m, 0)};
 }
@@ -547,6 +570,7 @@ const fresh = () => ({
   transited: false,
   trips: 0,
   craftReadyAt: null,
+  link: null,
   ceramic: 0,
   drillCondition: 100,
   drillMax: 100,
@@ -580,7 +604,7 @@ const fresh = () => ({
   leftBehind: 0,
   bids: [],
   endingsSeen: [],
-  upgrades: {body: 0, wagon: 0, bore: 0, collector: 0, reach: 0, glow: 0},
+  upgrades: {body: 0, wagon: 0, bore: 0, collector: 0, reach: 0, glow: 0, exchanger_size: 0, exchanger_link: 0},
   drillLayout: freshLayout(),
   repairBelow: defaultRepairBelow,
   sold: {cycle: -1, counts: {}},
@@ -788,6 +812,8 @@ function invalid(s) {
     (s.drillCondition !== undefined && !(Number.isInteger(s.drillCondition) && s.drillCondition >= 0 && s.drillCondition <= 100)) ||
     !(Number.isInteger(s.drillMax) && s.drillMax >= 0 && s.drillMax <= 100 && (s.drillCondition ?? 100) <= s.drillMax) ||
     !(Number.isSafeInteger(s.repairCount) && s.repairCount >= 0) ||
+    (s.link != null && !(s.link && typeof s.link === 'object' && Object.keys(s.link).length === 2 &&
+      Number.isSafeInteger(s.link.until) && s.link.until > 0 && Number.isSafeInteger(s.link.left) && s.link.left >= 0)) ||
     (s.craftReadyAt != null && (!Number.isSafeInteger(s.craftReadyAt) || s.craftReadyAt <= 0 || s.front || s.rocks < 3)) ||
     (s.ceramic !== undefined && !(Number.isSafeInteger(s.ceramic) && s.ceramic >= 0)) ||
     (s.session != null && !validSession(s.session)) ||
@@ -924,7 +950,8 @@ function step(s, operation, session) {
     const type = operation?.type ?? operation;
     let found = null;
     // Active work draws on the energy buffer; a failed operation throws and the save is untouched.
-    const cost = energyCost[type] ?? 0;
+    // A held exchanger link carries a decomposition instead of its energy.
+    const cost = type === 'decompose' && decompositionPreview(s, operation) && linkPiece(s) ? 0 : energyCost[type] ?? 0;
     if (cost && s.front) {
       if (s.energy < cost) throw Error('에너지 부족 · 필요 ' + cost + ' (보유 ' + s.energy + ')');
       s.energy -= cost;
@@ -1001,6 +1028,7 @@ function step(s, operation, session) {
       case 'upgrade': {
         // One level of an upgrade, paid with minerals at the level's price.
         const cost = upgrades[operation?.id] && upgradeCost(s, operation.id);
+        if (s.front && upgrades[operation?.id] && upgradeLimit(s, operation.id)) throw Error('교환기 입구는 기체 지름보다 클 수 없습니다.');
         if (!s.front || !cost) throw Error('더 강화할 수 없습니다.');
         if (!affords(s, cost)) throw Error('강화 재료가 부족합니다.');
         for (const [id, n] of Object.entries(cost)) spendMineral(s, id, n);
@@ -1139,10 +1167,13 @@ function step(s, operation, session) {
         // shortfall; all or nothing, each paying its energy.
         const list = operation?.ops;
         if (!s.front || !Array.isArray(list) || !list.length || list.length > maxPlanSteps) throw Error('분해 계획을 실행할 수 없습니다.');
-        for (const op of list) {
-          if (s.energy < energyCost.decompose) throw Error('에너지 부족 · 필요 ' + energyCost.decompose * list.length);
-          if (!op || typeof op !== 'object' || !decomposeOne(s, op)) throw Error('분해할 원료가 바뀌었습니다. 다시 확인해 주세요.');
-          s.energy -= energyCost.decompose;
+        for (const [i, op] of list.entries()) {
+          if (!op || typeof op !== 'object' || !decompositionPreview(s, op)) throw Error('분해할 원료가 바뀌었습니다. 다시 확인해 주세요.');
+          if (!linkPiece(s, list.length - i)) {
+            if (s.energy < energyCost.decompose) throw Error('에너지 부족 · 필요 ' + energyCost.decompose * list.length);
+            s.energy -= energyCost.decompose;
+          }
+          decomposeOne(s, op);
         }
         break;
       }
@@ -1150,13 +1181,17 @@ function step(s, operation, session) {
         // Everything not kept, as far as the energy buffer goes: parts, items,
         // specimens, then minerals. Kept kinds are never touched.
         let n = 0;
-        for (const op of decomposeQueue(s)) {
-          if (s.energy < energyCost.decompose) break;
-          if (!decomposeOne(s, op)) continue;
-          s.energy -= energyCost.decompose;
+        const queue = decomposeQueue(s);
+        for (const [i, op] of queue.entries()) {
+          if (!s.front || !decompositionPreview(s, op)) continue;
+          if (!linkPiece(s, queue.length - i)) {
+            if (s.energy < energyCost.decompose) break;
+            s.energy -= energyCost.decompose;
+          }
+          decomposeOne(s, op);
           n++;
         }
-        if (!s.front || !n) throw Error(s.energy < energyCost.decompose ? '에너지 부족 · 필요 ' + energyCost.decompose : '분해할 화물이 없습니다.');
+        if (!s.front || !n) throw Error(s.energy < energyCost.decompose && !linkReady(s) ? '에너지 부족 · 필요 ' + energyCost.decompose : '분해할 화물이 없습니다.');
         break;
       }
       case 'keep': {
