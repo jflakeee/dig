@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import { commit, readSave, saveKey, migrations, saveVersion } from '../next/save.js';
 import { topicShown } from '../next/research.js';
 import { layerOpen, timeless } from '../next/layers.js';
-import { voidAxis, voidDepth, singularity, horizon } from '../next/void.js';
+import { voidAxis, voidDepth, singularity, horizon, tide, capsuleChance } from '../next/void.js';
+import { pureVein } from '../next/pure.js';
+import { cargoLoss } from '../next/hazards.js';
 import { createWorld } from '../next/world.js';
 
 function mockStorage(t) {
@@ -71,4 +73,41 @@ test('transit to the black hole is always now; v48 adds values only', async t =>
   assert.deepEqual([s.layer, s.era], ['black_hole', 'now']);
   assert.equal(saveVersion, 48);
   assert.equal(migrations[47]({version: 47, a: 1}).a, 1);
+});
+
+const along = (seed, n, k) => { const {axis, sign} = voidAxis(seed); const c = [k, k + 1, k + 2]; c[axis] = sign * n; return c; };
+
+test('pure chunks grow toward the singularity, which is all pure', () => {
+  const count = n => Array.from({length: 3000}, (_, k) => pureVein(13, along(13, n, k + 1), 0, 0, 'black_hole')).filter(Boolean).length;
+  const out = count(0), mid = count(2);
+  assert.ok(out > 10 && mid > out * 2.4 && mid < out * 3.6, out + ' / ' + mid);
+  assert.equal(count(singularity), 3000);
+  assert.equal(Array.from({length: 3000}, (_, k) => pureVein(13, along(13, 2, k + 1), 0, 0, 'dump')).filter(Boolean).length < mid / 2, true);
+  const w = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, 13, 'black_hole', 'rock');
+  const p = [0.5, 0.5, 0.5]; const {axis, sign} = voidAxis(13); p[axis] = sign * singularity * 32 + 0.5;
+  w.stream(p);
+  assert.equal(w.mineralAt(...p.map(Math.floor))?.pure, true);
+});
+
+test('tidal loss grows with the square of the body and with depth; it takes the front racks', () => {
+  assert.equal(tide(1, 0), 0.05);
+  assert.equal(tide(1, 6), 0.2);
+  assert.ok(Math.abs(tide(2, 6) - 0.8) < 1e-9);
+  assert.deepEqual(cargoLoss('tide', [0, 0, 0], [0, 0, 0], 0, 0), [1, 1, 0]);
+  assert.equal(capsuleChance(0), 0);
+  assert.ok(capsuleChance(6) > capsuleChance(3));
+});
+
+test('outside time runs ten times faster from inside the black hole', async t => {
+  const data = mockStorage(t);
+  for (const [layer, gain] of [['black_hole', 50], ['dump', 5]]) {
+    start(data, {layer, transited: true, marketTime: 0, marketClock: null});
+    const w = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, 21, layer, 'rock');
+    const session = () => ({pos: [0.5, 0.5, 1.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: w.snapshot()});
+    let s = await commit(readSave().revision, 'checkpoint', session());
+    const before = s.marketTime;
+    w.advance(5);
+    s = await commit(s.revision, 'checkpoint', session());
+    assert.ok(Math.abs(s.marketTime - before - gain) < 1e-6, layer + ' ' + (s.marketTime - before));
+  }
 });

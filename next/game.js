@@ -6,7 +6,7 @@ import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
-import { singularity } from './void.js';
+import { singularity, tide, dilation } from './void.js';
 import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, sortTopic } from './vault.js';
@@ -1825,7 +1825,8 @@ function hud(now = false) {
   el('hazard-alert').textContent = alerted ? (hazard.kind === 'lava' ? '고열 감지 · 방향 전환' :
     hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : molten ? moltenText :
     raining ? '물품 비 · 출구에서 물건이 쏟아짐 · 남은 ' + world.rainLeft() :
-    depth ? '블랙홀 · 특이점 쪽 깊이 ' + depth.now + ' / ' + singularity + (depth.deepest > depth.now ? ' · 최대 ' + depth.deepest : '') : '';
+    depth ? '블랙홀 · 특이점 쪽 깊이 ' + depth.now + ' / ' + singularity + (depth.deepest > depth.now ? ' · 최대 ' + depth.deepest : '') +
+      ' · 조석 ' + num(Math.round(tide(bodyScale(save), depth.now) * 100) / 100) + '%/초 · 바깥 시간 ×' + dilation : '';
   el('stabilize').hidden = !(alerted && hazard.kind === 'volatile' && hazard.fuse !== null && Math.hypot(...hazard.point.map((v,i) => v-pos[i])) <= 2.5);
   el('stabilize').disabled = false;
   const marker = el('sensor');
@@ -2904,11 +2905,13 @@ function tick(dt) {
   for (const [loss,cause,origin] of [[damage * impactShare(save),'impact',impactPoint],
     [hazard.damage,hazard.blast ? 'blast' : 'lava',world.hazard?.point],
     // A lava chunk's molten core burns the hull on contact (docs/dig-portal-gravity-lava.md §3).
-    [save.front && world.lavaTouch(pos, bodyRadius(save) + 0.2) ? 42 * dt : 0, 'lava', pos]]) {
+    [save.front && world.lavaTouch(pos, bodyRadius(save) + 0.2) ? 42 * dt : 0, 'lava', pos],
+    // Tidal stretch in the black hole grows with the body and the depth (docs/dig-black-hole.md §4).
+    [save.front && world.depth ? tide(bodyScale(save), world.depth.now) * dt : 0, 'tide', pos]]) {
     if (loss <= 0) continue;
     hull = Math.max(0,hull-loss);
     // Collisions and blasts shake the camera in proportion to the damage; lava burns without a jolt.
-    if (cause !== 'lava') trauma = Math.min(1, trauma + loss / 15);
+    if (cause !== 'lava' && cause !== 'tide') trauma = Math.min(1, trauma + loss / 15);
     if (!hull) {
       write({type:'reboot',loss:cargoLoss(cause,origin,pos,yaw,pitch)}, () => {
         age = 0;
