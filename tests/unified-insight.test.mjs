@@ -18,7 +18,7 @@ const start = (data, extra) => data.set(saveKey, JSON.stringify({...readSave(), 
 
 test('each step of realisation needs the one before it', () => {
   const with_ = (i, extra = {}) => ({insight: {...fresh(), ...i}, credits: 0, memoryLog: [], ...extra});
-  assert.equal(stages.length, 6);
+  assert.equal(stages.length, 7);
   assert.equal(insightStage({}), 0);
   assert.equal(insightStage(with_({traceSeen: true})), 1);
   assert.equal(insightStage(with_({urgentBuy: true, lowBid: true})), 0, 'no trace seen yet');
@@ -26,6 +26,10 @@ test('each step of realisation needs the one before it', () => {
   assert.equal(insightStage(with_({traceSeen: true, urgentBuy: true, lowBid: true, trades: 30})), 3);
   assert.equal(insightStage(with_({traceSeen: true, urgentBuy: true, lowBid: true, trades: 30, rebirth: true})), 4);
   assert.equal(insightStage(with_({traceSeen: true, urgentBuy: true, lowBid: true, trades: 30, rebirth: true}, {credits: 100_000})), 5);
+  // Changing history (docs/dig-time-travel.md §4).
+  const history = {changes: ['spare_cell'], destroyed: [], paradoxes: 0};
+  assert.equal(insightStage(with_({traceSeen: true, urgentBuy: true, lowBid: true, trades: 30, rebirth: true}, {credits: 100_000, history})), 6);
+  assert.equal(insightStage(with_({traceSeen: true}, {history})), 1, 'each step needs the one before');
   assert.deepEqual(['m:iron', 'ceramic', 'capsule:Tc', 'tilt_glass'],
     [{mineral: 'iron'}, {ceramic: true}, {kind: 'capsule', element: 'Tc'}, {kind: 'tilt_glass'}].map(traceKey));
 });

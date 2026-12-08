@@ -67,7 +67,7 @@ export function blockingCells(cells, from, step) {
 }
 // Metres within which a single-substance store's goods are drawn to the machine.
 export const storeDraw = 8;
-export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed, layer = 'dump', beyond = null, era = 'now') {
+export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed, layer = 'dump', beyond = null, era = 'now', formScale = 1) {
   seed = (saved?.seed ?? seed ?? Math.random() * 4294967296) >>> 0;
   // The Earth layer the portal reached (next/layers.js); a saved world keeps its own.
   layer = saved?.layer ?? layer;
@@ -146,7 +146,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function schedulePortal(chunk, owner, id) {
     if (random(id + 'chance') >= portalChance) return;
     const face = Math.floor(random(id + 'face') * 6);
-    const ready = elapsed + portalDelay[0] + random(id + 'delay') * (portalDelay[1] - portalDelay[0]);
+    // The kept phase board opens them sooner (docs/dig-time-travel.md §4).
+    const ready = elapsed + (portalDelay[0] + random(id + 'delay') * (portalDelay[1] - portalDelay[0])) * formScale;
     scheduleFace(chunk, owner, Math.floor(face / 2), face % 2 ? 1 : -1, 'random', ready, random(id + 'depth'));
   }
   // A portal's opening: size, place, strength. `depth` in [0, 1) sets its

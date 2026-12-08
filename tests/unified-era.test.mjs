@@ -156,3 +156,103 @@ test('a heavy piece strikes the hull once; light ones do not', () => {
   assert.ok(damage > 0, 'struck');
   assert.equal(item.heavy, undefined, 'only once');
 });
+
+// Stage 3: changing history (docs/dig-time-travel.md §4).
+import { causeIds, causeChance, goodsCut, wearScale, filmBonus, formScale } from '../next/era.js';
+import { selfParts } from '../next/self.js';
+import { insightStage } from '../next/insight.js';
+import { sellPrice } from '../next/save.js';
+
+const cellAt = index => [(index >> 10) - 15, ((index >> 5) & 31) - 15, (index & 31) - 15];
+const causeCells = seed => Array.from({length: 32768}, (_, i) => i).filter(i => roll(seed, '0,0,0:0:cell' + i + ':cause') < causeChance).map(cellAt);
+const session = world => ({hull: 100, pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], drift: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: world.snapshot()});
+
+test('before the accident the heap holds the causes, one block in about 400', async t => {
+  const cells = causeCells(9).filter(c => Math.max(...c.map(Math.abs)) > 2);
+  assert.ok(cells.length > 40 && cells.length < 130, String(cells.length));
+  const data = mockStorage(t);
+  const mine = async (extra, cell = cells[0]) => {
+    data.set(saveKey, JSON.stringify(start({era: 'before', layer: 'dump', finds: [], findLog: [], ...extra})));
+    const w = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, 9, 'dump', 'rock', 'before');
+    assert.ok(w.dig(...cell));
+    return commit(readSave().revision, {type: 'drill', cell}, session(w));
+  };
+  let s = await mine({});
+  const cause = s.finds.find(p => causeIds.includes(p.kind));
+  assert.ok(cause, 'a cause turned up');
+  // A kind held or in history never comes again; none at all now or after.
+  s = await mine({history: {changes: causeIds.filter(id => id !== cause.kind), destroyed: [], paradoxes: 0}, finds: [cause]});
+  assert.ok(!s.finds.some(p => p.id !== cause.id && causeIds.includes(p.kind)));
+  data.set(saveKey, JSON.stringify(start({era: 'now', layer: 'dump', finds: []})));
+  const w = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, 9, 'dump', 'rock', 'now');
+  w.dig(...cells[0]);
+  s = await commit(readSave().revision, {type: 'drill', cell: cells[0]}, session(w));
+  assert.ok(!s.finds.some(p => causeIds.includes(p.kind)));
+});
+
+const piece = (kind, n = 0) => ({id: 'cause-' + n, kind, variant: 'standard'});
+
+test('a cause is kept or destroyed; it is never sold', async t => {
+  const data = mockStorage(t);
+  data.set(saveKey, JSON.stringify(start({finds: causeIds.map(piece), findLog: [...causeIds]})));
+  let s = await commit(readSave().revision, {type: 'keep-cause', id: 'cause-0'});
+  assert.deepEqual(s.history.changes, ['proto_coil']);
+  assert.ok(s.finds.some(p => p.kind === 'proto_coil'), 'a kept cause stays as a keepsake');
+  await assert.rejects(commit(s.revision, {type: 'destroy-cause', id: 'cause-0'}), /원인이 없습니다/);
+  s = await commit(s.revision, {type: 'destroy-cause', id: 'cause-1'});
+  assert.deepEqual([s.history.destroyed, s.finds.some(p => p.kind === 'phase_board')], [['phase_board'], false]);
+  assert.equal(sellPrice(s, {source: 'f', id: 'cause-2'}), null);
+  assert.equal(insightStage(s) >= 0, true);
+});
+
+test('destroying all four folds the world: a reboot, a paradox, the changes kept', async t => {
+  const data = mockStorage(t);
+  data.set(saveKey, JSON.stringify(start({era: 'before', transited: true, layer: 'crust', drillCondition: 100,
+    finds: causeIds.map(piece), findLog: [...causeIds], history: {changes: [], destroyed: [], paradoxes: 0}})));
+  let s = readSave();
+  for (const [i] of causeIds.entries()) s = await commit(s.revision, {type: 'destroy-cause', id: 'cause-' + i});
+  assert.deepEqual(s.history, {changes: [], destroyed: [], paradoxes: 1});
+  assert.deepEqual([s.layer, s.era, s.transited, s.session, s.drillCondition, s.insight.rebirth], ['dump', 'now', false, null, 40, true]);
+  // With one kept, the rest can all go without a fold.
+  data.set(saveKey, JSON.stringify(start({finds: causeIds.map(piece), findLog: [...causeIds], history: {changes: [], destroyed: [], paradoxes: 0}})));
+  s = await commit(readSave().revision, {type: 'keep-cause', id: 'cause-3'});
+  for (const i of [0, 1, 2]) s = await commit(s.revision, {type: 'destroy-cause', id: 'cause-' + i});
+  assert.equal(s.history.paradoxes, 0);
+});
+
+test('kept changes: fewer goods in the heap, sooner portals, an extra fragment, less wear', () => {
+  const kept = id => ({history: {changes: [id], destroyed: [], paradoxes: 0}, era: 'now'});
+  assert.deepEqual([goodsCut(kept('proto_coil'), 'dump'), goodsCut(kept('proto_coil'), 'crust'), goodsCut(kept('spare_cell'), 'dump')], [0.7, 1, 1]);
+  assert.deepEqual([formScale(kept('phase_board')), formScale(kept('spare_cell'))], [0.7, 1]);
+  assert.deepEqual([wearScale(kept('spare_cell')), wearScale({})], [0.8, 1]);
+  assert.deepEqual([filmBonus(kept('lab_journal')), filmBonus({era: 'before'}), filmBonus({era: 'now'})], [1, 1, 0]);
+  // The phase board opens random portals sooner in a new world.
+  const faces = scale => {
+    const w = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, 21, 'dump', 'rock', 'now', scale);
+    for (let x = 1; x < 6; x++) w.stream([x * 32, 0, 0]);
+    return w.snapshot().chunks.flatMap(c => c.faces.filter(f => f.cause === 'random').map(f => f.ready));
+  };
+  const [slow, fast] = [faces(1), faces(0.7)];
+  assert.ok(slow.length && slow.length === fast.length && fast.every((r, i) => Math.abs(r - slow[i] * 0.7) < 1e-6), JSON.stringify([slow, fast]));
+});
+
+test('a film read before the accident or with the journal kept gives one more fragment', async t => {
+  const data = mockStorage(t);
+  const film = {id: 'film-1', kind: 'memory_film', variant: findById('memory_film').variants[0].variant};
+  data.set(saveKey, JSON.stringify(start({era: 'before', research: ['memory_film'], finds: [film], findLog: ['memory_film'], memoryLog: []})));
+  const s = await commit(readSave().revision, {type: 'read-film'});
+  assert.deepEqual(s.memoryLog, [0, 1]);
+});
+
+test('a new cycle takes the held causes and the destroyed list; kept changes stay', async t => {
+  const data = mockStorage(t);
+  data.set(saveKey, JSON.stringify(start({ending: 'portal', endingsSeen: ['portal'], selfParts: selfParts.map(p => p.id), finds: [piece('spare_cell', 3), piece('lab_journal', 2)], findLog: ['spare_cell', 'lab_journal'],
+    history: {changes: ['spare_cell'], destroyed: ['proto_coil'], paradoxes: 2}})));
+  const s = await commit(readSave().revision, {type: 'new-cycle'});
+  assert.deepEqual(s.history, {changes: ['spare_cell'], destroyed: [], paradoxes: 2});
+  assert.ok(!s.finds.some(p => causeIds.includes(p.kind)));
+});
+
+test('v46 saves gain an empty history', () => {
+  assert.deepEqual(migrations[46]({}).history, {changes: [], destroyed: [], paradoxes: 0});
+});
