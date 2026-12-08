@@ -436,13 +436,16 @@ export function createView3d(canvas) {
       if (heat != null) {
         const g = 0.85 + 0.3 * shade(x, y, z);
         if (heat === 'basalt') color.setRGB(0.42 * g, 0.4 * g, 0.4 * g);
+        // The exchanger's water (docs/dig-exchanger.md §5).
+        else if (heat === 'water') color.setRGB(0.2 * g, 0.45 * g, 0.85 * g);
         else color.setRGB(veinColor((0.7 + 1.2 * heat) * g, heat > 0.5 ? 3 : heat > 0.15 ? 2 : 1), (0.15 + 0.4 * heat) * g, 0.06 + 0.06 * heat);
         terrain.add(stoneVariant(x, y, z), matrix, color);
         continue;
       }
       const found = minerals ? world.mineralAt(x, y, z) : null;
       const tint = found ? mineralTint(found.base) : [1, 1, 1];
-      const g = 0.82 + 0.36 * shade(x, y, z);
+      // Ore set from water and lava: its mineral under a dark basalt mottle.
+      const g = (0.82 + 0.36 * shade(x, y, z)) * (found?.ore ? 0.55 + 0.25 * shade(x + 7, y, z) : 1);
       color.setRGB(theme.stone[0] * g * 1.12 * tint[0], theme.stone[1] * g * 1.01 * tint[1], theme.stone[2] * g * 0.86 * tint[2]);
       // In a pure vein every block is the same mineral; its glow is halved so the whole chunk does not blaze.
       const glow = found ? Math.max(veinGlow[found.base] ?? 0, veinGlow[found.companion] ?? 0) : 0;

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { commit, readSave, saveKey, migrations, decompositionPreview, linkReady, swallowing, sellPrice } from '../next/save.js';
 import { topics, topicShown } from '../next/research.js';
 import { createWorld, cellOwner } from '../next/world.js';
+import { oreYield } from '../next/beyond.js';
 import { roll } from '../next/roll.js';
 import { drillCount } from '../next/upgrades.js';
 import { upgradeCost, upgradeLimit, aperture, exchangerBatch, linkSeconds, feeCut } from '../next/upgrades.js';
@@ -182,4 +183,66 @@ test('ice melts into water one for one, within the cap', async t => {
 
 test('v42 saves gain empty fluids', () => {
   assert.deepEqual(migrations[42]({}).fluids, {water: 0, lava: 0});
+});
+
+// Stage 3: letting water and lava out, and the ore they set (docs/dig-exchanger.md §5-6).
+const emitTopics = {done: ['exchanger_twin', 'exchanger_drill', 'exchanger_emit'], job: null};
+
+test('the fitted exchanger lets out a unit of water or lava once studied', async t => {
+  const data = mockStorage(t);
+  data.set(saveKey, JSON.stringify(start({endingsSeen: ['portal'], topics: emitTopics, mounts: [exchanger], finds: [], fluids: {water: 2, lava: 1}})));
+  let s = await commit(readSave().revision, {type: 'emit', what: 'water'});
+  s = await commit(s.revision, {type: 'emit', what: 'lava'});
+  assert.deepEqual(s.fluids, {water: 1, lava: 0});
+  await assert.rejects(commit(s.revision, {type: 'emit', what: 'lava'}), /용암이 없습니다/);
+  // Not without the study, nor with the exchanger in storage.
+  data.set(saveKey, JSON.stringify(start({endingsSeen: ['portal'], topics: drillTopics, mounts: [exchanger], finds: [], fluids: {water: 2, lava: 1}})));
+  await assert.rejects(commit(readSave().revision, {type: 'emit', what: 'water'}), /방출할 수 없습니다/);
+  data.set(saveKey, JSON.stringify(start({endingsSeen: ['portal'], topics: emitTopics, mounts: [], finds: [exchanger], fluids: {water: 2, lava: 1}})));
+  await assert.rejects(commit(readSave().revision, {type: 'emit', what: 'water'}), /방출할 수 없습니다/);
+});
+
+// A world with gravity along -y so fluids run down: an open shaft dug at x=4.
+const shaftWorld = () => {
+  const w = createWorld(false, () => 0, 1.64, 2.8, undefined, () => 0, 5);
+  for (let y = 0; y >= -6; y--) w.dig(4, y, 0);
+  return w;
+};
+
+test('water meeting lava sets an ore block that breaks away and pays', async t => {
+  const w = shaftWorld();
+  assert.ok(w.emit('lava', [4, -6, 0]), 'lava into the open shaft');
+  assert.ok(!w.emit('water', [4, -6, 0]), 'not into a filled cell');
+  assert.equal(w.lavaHeat(4, -6, 0) > 0, true);
+  assert.ok(w.emit('water', [4, -5, 0]));
+  assert.equal(w.lavaHeat(4, -5, 0), 'water');
+  // A flow step later the lava has set into ore and the water is gone.
+  w.advance(0.3);
+  const found = w.mineralAt(4, -6, 0);
+  assert.ok(found?.ore && found.base !== 'rock', JSON.stringify(found));
+  assert.equal(w.lavaHeat(4, -5, 0), null);
+  assert.ok(w.solid(4, -6, 0));
+  // Mined, the save pays the ore's mineral from the committed list.
+  const data = mockStorage(t);
+  data.set(saveKey, JSON.stringify(start({session: null, topics: {done: [], job: null}, mounts: []})));
+  let s = await commit(readSave().revision, {type: 'checkpoint'}, session(w));
+  const {chunk, index} = cellOwner(4, -6, 0);
+  assert.ok(s.session.world.chunks.find(c => c.x === chunk[0] && c.y === chunk[1] && c.z === chunk[2]).ore.includes(index));
+  assert.equal(w.dig(4, -6, 0), true);
+  const pay = oreYield(5, 'dump', chunk, index);
+  const before = s.minerals[pay.base] ?? 0;
+  s = await commit(s.revision, {type: 'drill', cell: [4, -6, 0]}, session(w));
+  assert.ok((s.minerals[pay.base] ?? 0) - before >= 1);
+  // Once taken it is not paid again.
+  const again = await commit(s.revision, {type: 'drill', cell: [4, -6, 0]}, session(w));
+  assert.equal(again.minerals[pay.base], s.minerals[pay.base]);
+});
+
+test('water dries away after a minute', () => {
+  const w = shaftWorld();
+  w.emit('water', [4, -6, 0]);
+  w.advance(30);
+  assert.equal(w.lavaHeat(4, -6, 0), 'water');
+  w.advance(31);
+  assert.equal(w.lavaHeat(4, -6, 0), null);
 });
