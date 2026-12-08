@@ -47,6 +47,8 @@ const topicTable = [
   ['portal_tuning', '포탈 조율 Ⅰ', 'portal_emission', 40, {Ni: 3, Si: 4}, 180, '포탈 목적지 선택: 지각 · 맨틀'],
   ['sort_portal', '분류 포탈', 'mineral_assay', 30, {Si: 4, Cu: 2}, 150, '광물 종류별로 채굴 즉시 창고로 보냄 (적재량 제외, 100개당 1개 수수료)'],
   ['portal_tuning_deep', '포탈 조율 Ⅱ', 'portal_tuning', 60, {W: 2, Pt: 1}, 300, '포탈 목적지 선택: 핵'],
+  // The era dial (docs/dig-time-travel.md §2).
+  ['portal_tuning_era', '포탈 조율 Ⅳ', 'portal_tuning_deep', 80, {Si: 4, Ag: 2, Au: 1}, 400, '포탈 시대 선택: 사고 전 · 지금 · 정돈된 미래'],
   ['portal_tuning_far', '포탈 조율 Ⅲ', 'portal_tuning_deep', 90, {Pt: 2, W: 2, C: 4}, 450, '포탈 목적지 선택: 외계행성'],
   // After an ending the exchanger is known for a small portal (docs/dig-exchanger.md §3):
   // these show only once that many endings have been seen.

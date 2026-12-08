@@ -69,8 +69,10 @@ export function findLabel(piece) {
   const f = findById(piece.kind);
   if (!f) return piece.kind;
   const v = f.variants.find(entry => entry.variant === piece.variant);
-  return f.category === 'artifact' && f.variants.length > 1 ? f.name + ' (' + v.variant + ')'
+  const name = f.category === 'artifact' && f.variants.length > 1 ? f.name + ' (' + v.variant + ')'
     : f.variants.length > 1 ? f.name + ' (' + v.label + ')' : f.name;
+  // An intact original from before the accident (docs/dig-time-travel.md §2).
+  return piece.intact ? name + ' · 원형' : name;
 }
 const pick = (entries, sample) => {
   const total = entries.reduce((n, [, w]) => n + w, 0);
@@ -99,7 +101,13 @@ export function rollFind(random, key, boost = 1) {
     if (b > 1 && f.category !== category && random(key + category + '-boost') < (b - 1) * p / (1 - p))
       f = pick(finds.filter(entry => entry.category === category).map(entry => [entry, entry.weight]), random(key + category + '-item'));
   }
+  // Before the accident everyday goods are rarer, and whole (docs/dig-time-travel.md §2):
+  // the share cut away is drawn again from everything else.
+  const goods = boosts.goods ?? 1, everyday = ['household', 'artifact'];
+  if (goods < 1 && everyday.includes(f.category) && random(key + 'goods-cut') >= goods)
+    f = pick(finds.filter(entry => !everyday.includes(entry.category)).map(entry => [entry, entry.weight]), random(key + 'goods-item'));
   const piece = {kind: f.id, variant: pick(f.variants.map(v => [v.variant, v.share]), random(key + 'variant'))};
+  if (boosts.intact && everyday.includes(f.category)) piece.intact = true;
   if (f.category === 'equipment') piece.durability = 15 + Math.floor(random(key + 'durability') * 81);
   if (f.id === 'desk_clock') piece.stoppedAt = Math.floor(random(key + 'time') * 720);
   return piece;

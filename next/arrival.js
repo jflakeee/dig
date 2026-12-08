@@ -7,8 +7,13 @@
 import { roll } from './roll.js';
 const years = r => Math.round(10 ** (1 + 5 * r));      // 10 to 1,000,000 years
 const group = n => n.toLocaleString('ko-KR');
-export function arrivalReading(seed, trip) {
+export function arrivalReading(seed, trip, era = 'now') {
   const key = 'arrival:' + trip + ':';
+  // With the era dial set, the clock settles on one time for the first time
+  // (docs/dig-time-travel.md §2).
+  if (era === 'before') return {line: '도착 · 사고 ' + group(1 + Math.floor(roll(seed, key + 'days') * 3650)) + '일 전'};
+  if (era === 'accident') return {line: '도착 · 사고 당일 · 오작동 ' + (1 + Math.floor(roll(seed, key + 'minutes') * 90)) + '분 후'};
+  if (era === 'after') return {line: '도착 · 사고 후 ' + group(Math.round(10 ** (1 + 3 * roll(seed, key + 'later')))) + '년 · 분류 완료 표식 감지'};
   const ahead = years(roll(seed, key + 'ahead')), behind = years(roll(seed, key + 'behind'));
   const signal = Math.floor(roll(seed, key + 'signal') * 0x10000).toString(16).toUpperCase().padStart(4, '0');
   // Now and then the clock also logs the very moment it left.

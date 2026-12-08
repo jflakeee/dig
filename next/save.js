@@ -21,6 +21,7 @@ import { maxLamps } from './lamps.js';
 import { layers, validLayer, layerOpen, isPlanet } from './layers.js';
 import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield } from './beyond.js';
 import { lavaCore } from './chunk-terrain.js';
+import { validEra, eraTopic, dialEras, goodsShare, intactEra, tableLayer } from './era.js';
 import { freshVault, validVault, routes, inVault, vaultFee } from './vault.js';
 import { freshResonance, validResonance, resonanceSeconds, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
 import { freshRecast, validRecast, echoTotal, echoGain, recastKit } from './recast.js';
@@ -40,7 +41,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 44;
+export const saveVersion = 45;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -164,6 +165,8 @@ export const migrations = {
   42: s => ({...s, fluids: freshFluids()}),
   // Water cells and ore blocks on chunks (docs/dig-exchanger.md §5-6): values only.
   43: s => ({...s}),
+  // The portal's era dial (docs/dig-time-travel.md §6): everything so far was "now".
+  44: s => ({...s, era: 'now', portalEra: 'now'}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -638,6 +641,8 @@ const fresh = () => ({
   resonance: freshResonance(),
   layer: 'dump',
   portalTarget: 'dump',
+  era: 'now',
+  portalEra: 'now',
   vault: freshVault(),
   fluids: freshFluids(),
   session: null,
@@ -693,7 +698,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && layerOpen(s, s.portalTarget) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
+    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && layerOpen(s, s.portalTarget) && validEra(s.era) && validEra(s.portalEra) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -745,6 +750,7 @@ function validFind(p) {
     (f.category !== 'equipment' || (Number.isInteger(p.durability) && p.durability >= 0 && p.durability <= 100)) &&
     (p.maxDurability === undefined || (Number.isInteger(p.maxDurability) && p.maxDurability >= 0 && p.maxDurability <= 100)) &&
     (p.readyAt === undefined || (Number.isFinite(p.readyAt) && p.readyAt >= 0)) &&
+    (p.intact === undefined || (p.intact === true && ['household', 'artifact'].includes(f.category))) &&
     (p.kind !== 'desk_clock' || (Number.isInteger(p.stoppedAt) && p.stoppedAt >= 0 && p.stoppedAt < 720));
 }
 function validPiece(p) {
@@ -992,7 +998,7 @@ function step(s, operation, session) {
       // Before the first drill the laser only gathers ordinary rock.
       const seed = session.world.seed, epoch = next.epoch ?? 0;
       found = !Number.isSafeInteger(seed) ? {base: 'rock', companion: null}
-        : s.front ? yieldAt(seed, chunk, epoch, index, s.trips ?? 0, s.layer)
+        : s.front ? yieldAt(seed, chunk, epoch, index, s.trips ?? 0, s.layer, s.era)
         : {base: 'rock', baseVariant: rockVariantAt(seed, chunk, epoch, index), companion: null};
       // A fitted exchanger swallows a drilled block whole: one drill's share of
       // the cut, picked per cell by the seed (docs/dig-exchanger.md §4).
@@ -1015,7 +1021,7 @@ function step(s, operation, session) {
         // A pure vein holds only its mineral: no extra discoveries.
         if (s.front && Number.isSafeInteger(seed) && !found.pure)
           found.discovery = blockDiscovery(seed, chunk.join(',') + ':' + epoch + ':cell' + index, undefined,
-            {unknown: s.layer === 'strange_world' ? 3 : 1, alien: next.surface ? 3 : 1});
+            {unknown: s.layer === 'strange_world' ? 3 : 1, alien: next.surface ? 3 : 1, goods: goodsShare(s.era), intact: intactEra(s.era)});
         found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0);
         found.where = {chunk, epoch, cell: operation.cell, seed: seed ?? 0};
       }
@@ -1144,6 +1150,8 @@ function step(s, operation, session) {
         s.trips = (s.trips ?? Number(s.transited)) + 1;
         // The portal opens where it was tuned; untuned it reaches the heap.
         s.layer = s.portalTarget;
+        // Earth destinations open on the tuned era; a planet is always now.
+        s.era = isPlanet(s.layer) ? 'now' : s.portalEra;
         s.transited = true;
         s.session = null;
         break;
@@ -1151,6 +1159,7 @@ function step(s, operation, session) {
         s.insight.rebirth = true;
         // A rebuilt machine wakes in the heap, wherever it was tuned to.
         s.layer = 'dump';
+        s.era = 'now';
         if (operation.loss) {
           if (!vector(operation.loss,n => n === 0 || n === 1)) throw Error('화물 기록 오류');
           s.cargo = (s.cargo ?? [0,0,0]).map((n,i) => Math.max(0,n-operation.loss[i]));
@@ -1564,6 +1573,11 @@ function step(s, operation, session) {
         else s.minerals[id] = (s.minerals[id] ?? 0) + n;
         break;
       }
+      case 'set-portal-era':
+        // The era dial (docs/dig-time-travel.md §2), once tuning IV is studied.
+        if (!studied(s, eraTopic) || !dialEras.includes(operation?.era)) throw Error('아직 조율할 수 없는 시대입니다.');
+        s.portalEra = operation.era;
+        break;
       case 'set-portal-target':
         // Where the next portal leads: the heap or an Earth layer research has opened.
         if (!layerOpen(s, operation?.layer)) throw Error('아직 조율할 수 없는 목적지입니다.');
@@ -1621,7 +1635,7 @@ function step(s, operation, session) {
         const had = prior?.items?.some(i => i.id === operation.id && i.stored);
         const still = next?.items?.some(i => i.id === operation.id);
         const seed = session?.world?.seed, epoch = prior?.epoch ?? 0;
-        const store = Number.isSafeInteger(seed) && pureStore(seed, [cx, cy, cz], epoch);
+        const store = Number.isSafeInteger(seed) && pureStore(seed, [cx, cy, cz], epoch, s.era);
         if (!s.front || !had || still || !store) throw Error('회수할 수 있는 물품이 없습니다.');
         const key = 'store:' + [cx, cy, cz].join(',') + ':' + epoch + ':' + operation.id + '@' + seed;
         addSpecimen(s, storedPiece(store, key));
@@ -1636,7 +1650,7 @@ function step(s, operation, session) {
         const prior = (s.session?.world?.chunks ?? []).flatMap(c => c.ejected ?? []).find(e => e.id === operation?.id) ??
           (!s.session && s.arrivalBeyond === 'loose' && typeof operation?.id === 'string' && operation.id.startsWith('loose:0,0,0:0:') &&
             Number.isSafeInteger(session?.world?.seed) &&
-            looseLumps(session.world.seed, [0, 0, 0], 0, session.world.layer ?? s.layer).find(e => e.id === operation.id) || undefined) ??
+            looseLumps(session.world.seed, [0, 0, 0], 0, tableLayer(session.world.layer ?? s.layer, s.era)).find(e => e.id === operation.id) || undefined) ??
           // Likewise a piece lying on a planet's surface at arrival.
           (!s.session && isPlanet(s.layer) && typeof operation?.id === 'string' && operation.id.startsWith('surface:0,0,0:0:') &&
             Number.isSafeInteger(session?.world?.seed) &&

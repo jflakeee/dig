@@ -8,6 +8,7 @@ import { terrainKind } from './chunk-terrain.js';
 import { table, variantOf, blockYield } from './minerals.js';
 import { finds } from './finds.js';
 import { capsuleOnly } from './specimens.js';
+import { pureFactor, tableLayer } from './era.js';
 export const pureVeinChance = trips => Math.min(0.06, 0.02 + 0.005 * Math.max(0, trips ?? 0));
 // Each mineral's usual share of mined blocks (base or companion).
 export const usualShares = (() => {
@@ -30,14 +31,15 @@ const cache = new Map();
 // The vein of a chunk ([x, y, z] coordinate, generation) or null. The start
 // chunk never is one.
 // A planet may hold more pure veins (docs/dig-exoplanets.md §4).
-export function pureVein(seed, chunk, epoch, trips, layer = 'dump') {
+export function pureVein(seed, chunk, epoch, trips, layer = 'dump', era = 'now') {
   if (!Number.isSafeInteger(seed) || chunk.every(v => v === 0)) return null;
   const id = chunk.join(',') + ':' + (epoch ?? 0);
-  const factor = layerEnv(layer).pure;
+  // The sorted future holds three times as many (docs/dig-time-travel.md §2).
+  const factor = layerEnv(layer).pure * pureFactor(era);
   const key = seed + '/' + id + '/' + Math.min(8, trips ?? 0) + '/' + factor;
   if (cache.has(key)) return cache.get(key);
   let vein = null;
-  if (terrainKind(roll(seed, id + ':kind')) === 'rock' && roll(seed, id + ':pure') < pureVeinChance(trips) * factor) {
+  if (terrainKind(roll(seed, id + ':kind'), era) === 'rock' && roll(seed, id + ':pure') < pureVeinChance(trips) * factor) {
     let sample = roll(seed, id + ':pure-mineral'), mineral = pureWeights.at(-1)[0];
     for (const [m, w] of pureWeights) { if (sample < w) { mineral = m; break; } sample -= w; }
     vein = {mineral, variant: variantOf(mineral, roll(seed, id + ':pure-variant')), axis: Math.floor(roll(seed, id + ':pure-axis') * 3)};
@@ -48,10 +50,10 @@ export function pureVein(seed, chunk, epoch, trips, layer = 'dump') {
 }
 // What a block yields, a pure vein overriding the usual roll: its one mineral
 // and sub-species, no companion.
-export function yieldAt(seed, chunk, epoch, index, trips, layer = 'dump') {
-  const vein = pureVein(seed, chunk, epoch, trips, layer);
+export function yieldAt(seed, chunk, epoch, index, trips, layer = 'dump', era = 'now') {
+  const vein = pureVein(seed, chunk, epoch, trips, layer, era);
   return vein ? {base: vein.mineral, baseVariant: vein.variant, companion: null, companionVariant: null, pure: true}
-    : blockYield(seed, chunk, epoch, index, undefined, layer);
+    : blockYield(seed, chunk, epoch, index, undefined, tableLayer(layer, era));
 }
 
 // Single-substance stores in warehouse chunks (docs/dig-pure-chunks.md §1):
@@ -62,10 +64,10 @@ export const pureStoreChance = 0.3;
 // stopped clock (its time is per piece) and nothing sensitive.
 export const storeKinds = finds.filter(f => ['household', 'artifact'].includes(f.category) && f.weight > 0 &&
   !f.sensitive && f.id !== 'desk_clock').map(f => f.id);
-export function pureStore(seed, chunk, epoch) {
+export function pureStore(seed, chunk, epoch, era = 'now') {
   if (!Number.isSafeInteger(seed) || chunk.every(v => v === 0)) return null;
   const id = chunk.join(',') + ':' + (epoch ?? 0);
-  if (terrainKind(roll(seed, id + ':kind')) !== 'warehouse' || roll(seed, id + ':pure') >= pureStoreChance) return null;
+  if (terrainKind(roll(seed, id + ':kind'), era) !== 'warehouse' || roll(seed, id + ':pure') >= pureStoreChance) return null;
   const pick = (list, key) => list[Math.min(list.length - 1, Math.floor(roll(seed, id + key) * list.length))];
   if (roll(seed, id + ':pure-type') < 2 / 3)
     return {type: 'stock', kind: pick(storeKinds, ':pure-kind'), count: 24 + Math.floor(roll(seed, id + ':pure-count') * 17)};
