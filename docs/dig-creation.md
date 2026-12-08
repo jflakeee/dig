@@ -1,6 +1,7 @@
 # 영생·생명 창조·신세계 (설계)
 
-> 상태: 설계 (2026-12-08). 수치는 모두 시험값이다.
+> 상태: 1단계(영생) 구현 (2026-12-08, 저장 v50). 수치는 모두 시험값이다.
+> 1단계 메모 (v50): 연구 `continuous_mind`(엔딩 1개 이상). `reboot`마다 `deaths++`(연구 전 죽음도 센다). 연구 뒤에는 `loss`를 검증만 하고 적용하지 않으며, 드릴 상태도 그대로다. 연구를 마친 상태에서 `deaths ≥ 10`인 재기동에 `eternal`이 `endingsSeen`에 들어가고, 게임은 재기동 1.5초 뒤 엔딩을 재생한다. `specialEndings = [portal, eternal]`로 묶어 `endingCount`는 5다(생명 창조 단계에서 6). 영상 `loop`: 6초마다 같은 고리를 돌며 반지름이 회차마다 조금씩 다르다.
 > 상위 문서: [세계관 확장](dig-world-expansion.md) 8절(6단계, 요청 9·11·12). 이전 단계: [블랙홀과 특이점](dig-black-hole.md). 관련: [나 자신 · 정체와 기억](dig-self-identity-lore.md), [재주조](dig-recast.md), [외계행성](dig-exoplanets.md).
 
 ## 1. 세 가지와 순서

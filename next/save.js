@@ -13,7 +13,7 @@ import { devices } from './devices.js';
 import { freshLayout, validLayout } from './layout.js';
 import { studies, fragments } from './research.js';
 import { selfParts, nextPart } from './self.js';
-import { chooseEnding, endingCounters, counterFor, endingById } from './endings.js';
+import { chooseEnding, endingCounters, counterFor, endingById, eternalDeaths } from './endings.js';
 import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance } from './train.js';
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
@@ -42,7 +42,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 49;
+export const saveVersion = 50;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -176,6 +176,8 @@ export const migrations = {
   47: s => ({...s}),
   // Reaching the singularity (docs/dig-black-hole.md §5).
   48: s => ({...s, voidReached: 0}),
+  // Deaths counted for eternal life (docs/dig-creation.md §2).
+  49: s => ({...s, deaths: 0}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -653,6 +655,7 @@ const fresh = () => ({
   portalTarget: 'dump',
   era: 'now',
   voidReached: 0,
+  deaths: 0,
   portalEra: 'now',
   history: freshHistory(),
   vault: freshVault(),
@@ -710,7 +713,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && validReached(s.voidReached) && layerOpen(s, s.portalTarget) && validEra(s.era) && validEra(s.portalEra) && validHistory(s.history) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
+    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && validReached(s.voidReached) && Number.isSafeInteger(s.deaths) && s.deaths >= 0 && layerOpen(s, s.portalTarget) && validEra(s.era) && validEra(s.portalEra) && validHistory(s.history) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -931,7 +934,7 @@ export function restoreShare(s) {
 // makes the rest load again. The world in play is tried first (it is the
 // largest and is rebuilt on the spot), then every other part. Returns
 // {key, repaired} or null when no single part explains it.
-export const partNames = {session: '현재 세계(위치·지형)', voidReached: '특이점 기록', arrivalBeyond: '도착 지형', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
+export const partNames = {session: '현재 세계(위치·지형)', voidReached: '특이점 기록', deaths: '재기동 기록', arrivalBeyond: '도착 지형', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
   specimens: '시료', captures: '포집 대기', auctions: '경매', bids: '입찰', sold: '이번 주기 판매 기록', pureLog: '단일 물질 도감',
   automation: '자동화', topics: '연구 주제', parts: '부품', keep: '보관 표시', elements: '원소', minerals: '광물',
   variants: '광물 세부종', recast: '재주조 기록', resonance: '공명 광맥', layer: '현재 지층', portalTarget: '포탈 목적지', vault: '분류 포탈 창고', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
@@ -1200,13 +1203,15 @@ function step(s, operation, session) {
         // A rebuilt machine wakes in the heap, wherever it was tuned to.
         s.layer = 'dump';
         s.era = 'now';
-        if (operation.loss) {
-          if (!vector(operation.loss,n => n === 0 || n === 1)) throw Error('화물 기록 오류');
-          s.cargo = (s.cargo ?? [0,0,0]).map((n,i) => Math.max(0,n-operation.loss[i]));
-        }
+        if (operation.loss && !vector(operation.loss,n => n === 0 || n === 1)) throw Error('화물 기록 오류');
+        // Continuous mind keeps the drill and the cargo through death (docs/dig-creation.md §2).
+        const kept = studied(s, 'continuous_mind');
+        if (operation.loss && !kept) s.cargo = (s.cargo ?? [0,0,0]).map((n,i) => Math.max(0,n-operation.loss[i]));
         s.session = null;
         s.transited = false;
-        s.drillCondition = Math.floor((s.drillCondition ?? 100)*0.4);
+        if (!kept) s.drillCondition = Math.floor((s.drillCondition ?? 100)*0.4);
+        s.deaths++;
+        if (kept && s.deaths >= eternalDeaths && !s.endingsSeen.includes('eternal')) s.endingsSeen.push('eternal');
         break;
       case 'equip': {
         // A piece goes on the chosen mount, or the free one nearest the front
