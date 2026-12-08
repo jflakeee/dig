@@ -50,6 +50,8 @@ const topicTable = [
   // The era dial (docs/dig-time-travel.md §2).
   ['portal_tuning_era', '포탈 조율 Ⅳ', 'portal_tuning_deep', 80, {Si: 4, Ag: 2, Au: 1}, 400, '포탈 시대 선택: 사고 전 · 사고 날 · 지금 · 정돈된 미래'],
   ['portal_tuning_far', '포탈 조율 Ⅲ', 'portal_tuning_deep', 90, {Pt: 2, W: 2, C: 4}, 450, '포탈 목적지 선택: 외계행성'],
+  // The black hole (docs/dig-black-hole.md §2): shown only after a recast.
+  ['portal_tuning_void', '포탈 조율 Ⅴ', 'portal_tuning_far', 120, {W: 4, Pt: 3, Au: 2}, 600, '포탈 목적지 선택: 블랙홀', 0, 1],
   // After an ending the exchanger is known for a small portal (docs/dig-exchanger.md §3):
   // these show only once that many endings have been seen.
   ['exchanger_twin', '교환기 증설 Ⅰ', null, 60, {Ni: 2, Si: 4, Cu: 2}, 240, '교환기 +1 (장비) · 보관 중인 교환기는 분해를 함께 나름', 1],
@@ -57,10 +59,11 @@ const topicTable = [
   ['exchanger_drill', '교환 드릴', 'exchanger_twin', 60, {W: 1, Ni: 2, Si: 2}, 300, '교환기를 드릴 칸에 장착 · 블록을 삼켜 창고로 · 용암 코어도 삼킴', 1],
   ['exchanger_emit', '교환기 방출', 'exchanger_drill', 60, {Cu: 3, Si: 3, O: 2}, 300, '장착한 교환기로 물·용암을 내보냄 · 물과 용암이 닿으면 광석', 1],
 ];
-export const topics = Object.fromEntries(topicTable.map(([id, label, needs, energy, elements, seconds, unlock, endings = 0]) =>
-  [id, {id, label, needs, energy, elements, seconds, unlock, endings}]));
-// A topic shows once enough endings have been seen.
-export const topicShown = (s, id) => (s?.endingsSeen?.length ?? 0) >= (topics[id]?.endings ?? 0);
+export const topics = Object.fromEntries(topicTable.map(([id, label, needs, energy, elements, seconds, unlock, endings = 0, recasts = 0]) =>
+  [id, {id, label, needs, energy, elements, seconds, unlock, endings, recasts}]));
+// A topic shows once enough endings have been seen and the machine recast often enough.
+export const topicShown = (s, id) => (s?.endingsSeen?.length ?? 0) >= (topics[id]?.endings ?? 0) &&
+  (s?.recast?.count ?? 0) >= (topics[id]?.recasts ?? 0);
 // Studying one of these hands over a new exchanger piece.
 export const exchangerTopics = ['exchanger_twin', 'exchanger_triple'];
 export const topicIds = Object.keys(topics);

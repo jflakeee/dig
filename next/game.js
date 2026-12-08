@@ -6,7 +6,8 @@ import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
-import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet } from './layers.js';
+import { singularity } from './void.js';
+import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, sortTopic } from './vault.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize } from './resonance.js';
@@ -1394,7 +1395,7 @@ function showPortalEra() {
   const open = studied(save, eraTopic);
   el('portal-era').hidden = el('portal-era-label').hidden = !open;
   if (!open) return;
-  setText(el('portal-era-label'), '시대' + (isPlanet(save.portalTarget) ? ' (외계행성은 늘 지금)' : ''));
+  setText(el('portal-era-label'), '시대' + (timeless(save.portalTarget) ? ' (' + (isPlanet(save.portalTarget) ? '외계행성' : layers[save.portalTarget].label) + '은 늘 지금)' : ''));
   syncRows(el('portal-era'), dialEras.map(id => ({key: id, label: eras[id].label})), () => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -1811,6 +1812,8 @@ function hud(now = false) {
   // The accident day's item rain from the arrival exit (docs/dig-time-travel.md §3).
   const raining = !alerted && !molten && !!save?.front && (world.rainLeft?.() ?? 0) > 0 &&
     world.portals().some(p => p.exit && Math.hypot(...p.point.map((v, i) => v - pos[i])) <= sensorRange(save));
+  // Depth toward the singularity in the black hole (docs/dig-black-hole.md §3): shown, not announced.
+  const depth = !alerted && !molten && !raining && world.depth;
   const hazardKey = alerted ? hazard.kind + (hazard.fuse === null ? '' : ':lit') : molten ? 'molten' + Number(pouring) : raining ? 'rain' : '';
   if (hazardKey !== announced.hazard) {
     announced.hazard = hazardKey;
@@ -1818,10 +1821,11 @@ function hud(now = false) {
     else if (molten) announce(pouring ? '용암 유입 경고' : '고열 감지 · 용암 청크', true);
     else if (raining) announce('물품 비 · 출구 주의', true);
   }
-  el('hazard-alert').hidden = !alerted && !molten && !raining;
+  el('hazard-alert').hidden = !alerted && !molten && !raining && !depth;
   el('hazard-alert').textContent = alerted ? (hazard.kind === 'lava' ? '고열 감지 · 방향 전환' :
     hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : molten ? moltenText :
-    raining ? '물품 비 · 출구에서 물건이 쏟아짐 · 남은 ' + world.rainLeft() : '';
+    raining ? '물품 비 · 출구에서 물건이 쏟아짐 · 남은 ' + world.rainLeft() :
+    depth ? '블랙홀 · 특이점 쪽 깊이 ' + depth.now + ' / ' + singularity + (depth.deepest > depth.now ? ' · 최대 ' + depth.deepest : '') : '';
   el('stabilize').hidden = !(alerted && hazard.kind === 'volatile' && hazard.fuse !== null && Math.hypot(...hazard.point.map((v,i) => v-pos[i])) <= 2.5);
   el('stabilize').disabled = false;
   const marker = el('sensor');
@@ -1929,7 +1933,7 @@ async function write(op, after) {
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
-      const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1), save.portalTarget, op.beyond, isPlanet(save.portalTarget) ? 'now' : save.portalEra ?? 'now', formScale(save));
+      const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1), save.portalTarget, op.beyond, timeless(save.portalTarget) ? 'now' : save.portalEra ?? 'now', formScale(save));
       session = {hull,pos:[0.5,0.5,0.5],velocity:[0,0,0],drift,yaw:0,pitch:0,sensor:false,entered:-1,world:destination.snapshot()};
     }
     const before = save;
@@ -2604,7 +2608,7 @@ function move(dt, speed = velocity) {
       loadWorld();
       setTimeout(() => el('transit-fade').classList.remove('on'), reducedMotion ? 0 : 200);
       const depth = layerDepth(save.layer, world.seed);
-      message('포탈 통과 완료' + (save.era !== 'now' ? ' · ' + eras[save.era].label : '') + (depth ? ' · ' + layers[save.layer].label + ' · 깊이 ' + num(depth) + ' km' : isPlanet(save.layer) ? ' · ' + layers[save.layer].label : '') + ' · ' + beyondNames[save.arrivalBeyond ?? 'rock']);
+      message('포탈 통과 완료' + (save.era !== 'now' ? ' · ' + eras[save.era].label : '') + (depth ? ' · ' + layers[save.layer].label + ' · 깊이 ' + num(depth) + ' km' : timeless(save.layer) ? ' · ' + layers[save.layer].label : '') + ' · ' + beyondNames[save.arrivalBeyond ?? 'rock']);
       // The clock cannot tell whether this is the past or the future.
       el('memory-line').textContent = arrivalReading(save.marketSeed, save.trips, save.era).line;
       memoryUntil = age + 8;

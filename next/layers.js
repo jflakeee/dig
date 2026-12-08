@@ -18,16 +18,21 @@ export const layers = {
   carbon_world: {...earth, body: 'planet', label: '탄소 행성', topic: 'portal_tuning_far', heat: 2, depth: null, gravity: 0.35},
   ice_moon: {...earth, body: 'planet', label: '얼음 위성', topic: 'portal_tuning_far', heat: 1, depth: null, gravity: 0.15, grip: 1.5, lava: false},
   strange_world: {...earth, body: 'planet', label: '미지 물질 행성', topic: 'portal_tuning_far', heat: 1, depth: null, micro: 0.75, unknowns: 4},
+  // Where everything gathered (docs/dig-black-hole.md §2): no era, no lava;
+  // research shows only after a recast.
+  black_hole: {...earth, body: 'void', label: '블랙홀', topic: 'portal_tuning_void', heat: 2, depth: null, lava: false, recasts: 1},
 };
 export const layerIds = Object.keys(layers);
 export const validLayer = id => typeof id === 'string' && Object.hasOwn(layers, id);
 export const isPlanet = id => layers[id]?.body === 'planet';
+// Planets and the black hole keep no era: always "now".
+export const timeless = id => !!layers[id] && layers[id].body !== 'earth';
 // Unknown materials registered in the find log.
 export const unknownsSeen = s => (s?.findLog ?? []).filter(id => findById(id)?.category === 'unknown').length;
 // Layers the save may aim at: the heap, and those its research has opened.
 // The strange world is found only after meeting enough of its makers' materials.
 export const layerOpen = (s, id) => validLayer(id) && (!layers[id].topic || !!s?.topics?.done?.includes(layers[id].topic)) &&
-  unknownsSeen(s) >= (layers[id].unknowns ?? 0);
+  unknownsSeen(s) >= (layers[id].unknowns ?? 0) && (s?.recast?.count ?? 0) >= (layers[id].recasts ?? 0);
 export const layerEnv = id => layers[id] ?? layers.dump;
 // Depth shown on arrival, in km, fixed by the world seed.
 export const layerDepth = (id, seed) => {

@@ -18,7 +18,8 @@ import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, sa
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
 import { maxLamps } from './lamps.js';
-import { layers, validLayer, layerOpen, isPlanet } from './layers.js';
+import { validDeepest } from './void.js';
+import { layers, validLayer, layerOpen, isPlanet, timeless } from './layers.js';
 import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainMax } from './beyond.js';
 import { lavaCore } from './chunk-terrain.js';
 import { validEra, eraTopic, dialEras, goodsShare, intactEra, tableLayer, causeIds, causeChance, freshHistory, validHistory, goodsCut, wearScale, filmBonus } from './era.js';
@@ -41,7 +42,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 47;
+export const saveVersion = 48;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -171,6 +172,8 @@ export const migrations = {
   45: s => ({...s}),
   // Changed history (docs/dig-time-travel.md §4).
   46: s => ({...s, history: freshHistory()}),
+  // The black hole joins the destinations, its session depth on the world (docs/dig-black-hole.md §6): values only.
+  47: s => ({...s}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -772,7 +775,7 @@ function validSession(s) {
     (w.seed === undefined || (Number.isSafeInteger(w.seed) && w.seed >= 0 && w.seed <= 0xffffffff)) &&
     (w.generations === undefined || (Array.isArray(w.generations) && w.generations.every(g =>
       Array.isArray(g) && g.length === 2 && /^-?\d+,-?\d+,-?\d+$/.test(g[0]) && Number.isSafeInteger(g[1]) && g[1] > 0))) &&
-    typeof w.hasMouth === 'boolean' && Array.isArray(w.chunks) && w.chunks.every(c =>
+    typeof w.hasMouth === 'boolean' && (w.deepest === undefined || validDeepest(w.deepest)) && Array.isArray(w.chunks) && w.chunks.every(c =>
       c && vector([c.x,c.y,c.z], Number.isSafeInteger) &&
       (c.epoch === undefined || (Number.isSafeInteger(c.epoch) && c.epoch >= 0)) &&
       (c.hazard == null || (vector(c.hazard.point) && [null,'lava','volatile'].includes(c.hazard.kind) &&
@@ -1163,8 +1166,8 @@ function step(s, operation, session) {
         s.trips = (s.trips ?? Number(s.transited)) + 1;
         // The portal opens where it was tuned; untuned it reaches the heap.
         s.layer = s.portalTarget;
-        // Earth destinations open on the tuned era; a planet is always now.
-        s.era = isPlanet(s.layer) ? 'now' : s.portalEra;
+        // Earth destinations open on the tuned era; a planet or the black hole is always now.
+        s.era = timeless(s.layer) ? 'now' : s.portalEra;
         s.transited = true;
         s.session = null;
         break;

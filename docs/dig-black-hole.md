@@ -1,6 +1,7 @@
 # 블랙홀과 특이점 (설계)
 
-> 상태: 설계 (2026-12-08). 수치는 모두 시험값이다.
+> 상태: 1단계 구현 (2026-12-08, `next/void.js`, 저장 v48). 수치는 모두 시험값이다.
+> 1단계 메모 (v48): 목적지 `black_hole`(`body: 'void'`, 지구 목적지 줄에 표시), 연구 `portal_tuning_void`(표에 `recasts` 열 추가, `topicShown`이 재주조 횟수도 봄, `layerOpen`도 `recasts`를 확인). 시대는 `timeless`(행성·블랙홀)면 늘 `지금`. 안쪽 축은 시드로 정하고 따로 저장하지 않는다. 세션 world 스냅숏에 `deepest`만 둔다(블랙홀일 때만). 경고 줄 맨 마지막 순위로 `블랙홀 · 특이점 쪽 깊이 N / 6 · 최대 M`. `voidReached`·`bounce`는 3단계에서 더한다.
 > 상위 문서: [세계관 확장](dig-world-expansion.md) 7절(5단계, 요청 6·7). 다음 단계: 같은 문서 8절(영생·생명 창조·신세계). 관련: [과거·미래와 역사조작](dig-time-travel.md), [단일 물질 청크](dig-pure-chunks.md), [외계행성](dig-exoplanets.md).
 
 ## 1. 설정
