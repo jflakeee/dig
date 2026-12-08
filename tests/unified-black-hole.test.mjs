@@ -71,7 +71,7 @@ test('transit to the black hole is always now; v48 adds values only', async t =>
   let s = await commit(0, {type: 'set-portal-target', layer: 'black_hole'});
   s = await commit(s.revision, {type: 'transit', radius: 2, opening: 2, strength: 3});
   assert.deepEqual([s.layer, s.era], ['black_hole', 'now']);
-  assert.equal(saveVersion, 48);
+  assert.ok(saveVersion >= 48);
   assert.equal(migrations[47]({version: 47, a: 1}).a, 1);
 });
 
@@ -110,4 +110,42 @@ test('outside time runs ten times faster from inside the black hole', async t =>
     s = await commit(s.revision, 'checkpoint', session());
     assert.ok(Math.abs(s.marketTime - before - gain) < 1e-6, layer + ' ' + (s.marketTime - before));
   }
+});
+
+const inward = (seed, n) => { const p = [0.5, 0.5, 0.5]; const {axis, sign} = voidAxis(seed); p[axis] = sign * n * 32 + 0.5; return p; };
+const sessionAt = w => ({pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: JSON.parse(JSON.stringify(w.snapshot()))});
+
+test('no portal opens past the event horizon, and crossing it seals the way back', () => {
+  let inside = 0, outside = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const w = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, seed, 'black_hole', 'rock');
+    // Portals open 60-360 s after their chunk appears; count them at each step inward.
+    for (let n = 1; n <= 5; n++) {
+      w.stream(inward(seed, n));
+      w.advance(361);
+      for (const p of w.portals()) if (p.chunk) (voidDepth(seed, p.chunk) >= horizon ? inside++ : outside++);
+    }
+    assert.equal(w.sealed, true);
+  }
+  assert.equal(inside, 0);
+  assert.ok(outside > 0);
+  const w = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, 3, 'black_hole', 'rock');
+  w.stream(inward(3, horizon - 1));
+  assert.equal(w.sealed, false);
+});
+
+test('past the horizon transit is refused; at the singularity turning back keeps the cargo', async t => {
+  const data = mockStorage(t);
+  const w = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, 41, 'black_hole', 'rock');
+  w.stream(inward(41, horizon));
+  start(data, {layer: 'black_hole', transited: true, recast: recast(1), session: sessionAt(w)});
+  await assert.rejects(commit(readSave().revision, {type: 'transit', radius: 2, opening: 2, strength: 3}), /지평선/);
+  await assert.rejects(commit(readSave().revision, {type: 'bounce'}, sessionAt(w)), /특이점/);
+  w.stream(inward(41, singularity));
+  start(data, {layer: 'black_hole', transited: true, recast: recast(1), cargo: [1, 1, 1], drillCondition: 90, voidReached: 0, session: sessionAt(w)});
+  const s = await commit(readSave().revision, {type: 'bounce'}, sessionAt(w));
+  assert.deepEqual([s.layer, s.era, s.session, s.transited, s.cargo, s.drillCondition, s.voidReached], ['dump', 'now', null, false, [1, 1, 1], 63, 1]);
+  start(data, {layer: 'dump', voidReached: 0});
+  await assert.rejects(commit(readSave().revision, {type: 'bounce'}, sessionAt(w)), /특이점/);
+  assert.equal(migrations[48]({version: 48}).voidReached, 0);
 });

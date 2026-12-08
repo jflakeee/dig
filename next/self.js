@@ -29,6 +29,7 @@ const deathScenes = {
   impact: '쏟아지는 광물과 물건 더미 사이에 깔렸다. 외피가 갈라지고 신호가 끊긴다.',
   blast: '불안정한 광물이 터졌다. 파편이 외피를 뚫고 신호가 끊긴다.',
   lava: '용암이 외피를 녹였다. 열이 코어까지 닿고 신호가 끊긴다.',
+  tide: '앞과 뒤가 서로 다른 힘에 끌려 늘어났다. 외피가 길게 찢어지고 신호가 끊긴다.',
 };
 export const deathEnding = cause => '사망 · ' + (deathScenes[cause] ?? deathScenes.impact) +
   ' 이것이 몇 번째 죽음인지는 알 수 없다. … 다시 눈을 뜬다.';

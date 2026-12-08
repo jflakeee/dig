@@ -1,4 +1,4 @@
-import { isVoid, voidDepth, singularity } from './void.js';
+import { isVoid, voidDepth, singularity, horizon } from './void.js';
 import { yieldAt, pureVein, pureStore, gridPoint } from './pure.js';
 import { roll } from './roll.js';
 import { arrivalHazard, senseHazard } from './hazards.js';
@@ -150,6 +150,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   // (docs/dig-world-expansion.md §3-1).
   function schedulePortal(chunk, owner, id) {
     if (random(id + 'chance') >= portalChance) return;
+    // No portal opens past the event horizon (docs/dig-black-hole.md §4).
+    if (isVoid(layer) && voidDepth(seed, owner) >= horizon) return;
     const face = Math.floor(random(id + 'face') * 6);
     // The kept phase board opens them sooner (docs/dig-time-travel.md §4).
     const ready = elapsed + (portalDelay[0] + random(id + 'delay') * (portalDelay[1] - portalDelay[0])) * formScale;
@@ -796,6 +798,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     get elapsed() { return elapsed; },
     // Chunks inward now and at most so far, in the black hole only.
     get depth() { return isVoid(layer) ? {now: voidDepth(seed, center), deepest} : null; },
+    // Past the event horizon once, no portal lets the machine through.
+    get sealed() { return isVoid(layer) && deepest >= horizon; },
     get hazard() { return chunks.get('0,0,0')?.hazard; },
     sense(pos,dt,shock) { return senseHazard(this.hazard,pos,dt,trace,shock); },
     advance(dt) {
