@@ -21,7 +21,7 @@ import { maxLamps } from './lamps.js';
 import { layers, validLayer, layerOpen, isPlanet } from './layers.js';
 import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainMax } from './beyond.js';
 import { lavaCore } from './chunk-terrain.js';
-import { validEra, eraTopic, dialEras, goodsShare, intactEra, tableLayer } from './era.js';
+import { validEra, eraTopic, dialEras, goodsShare, intactEra, tableLayer, causeIds, causeChance, freshHistory, validHistory, goodsCut, wearScale, filmBonus } from './era.js';
 import { freshVault, validVault, routes, inVault, vaultFee } from './vault.js';
 import { freshResonance, validResonance, resonanceSeconds, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
 import { freshRecast, validRecast, echoTotal, echoGain, recastKit } from './recast.js';
@@ -41,7 +41,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 46;
+export const saveVersion = 47;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -169,6 +169,8 @@ export const migrations = {
   44: s => ({...s, era: 'now', portalEra: 'now'}),
   // The accident day's item rain counted on the arrival chunk (docs/dig-time-travel.md §3): values only.
   45: s => ({...s}),
+  // Changed history (docs/dig-time-travel.md §4).
+  46: s => ({...s, history: freshHistory()}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -313,8 +315,8 @@ function tradeTarget(s, op) {
     (p.kind === 'capsule' ? p.element === op.element : p.variant === op.variant)) : -1;
   if (at < 0) return null;
   const piece = list[at];
-  // An exchanger is a part of the machine's own portal: never traded.
-  if (piece.kind === 'exchanger') return null;
+  // An exchanger is a part of the machine's own portal, a cause part of history: never traded.
+  if (piece.kind === 'exchanger' || causeIds.includes(piece.kind)) return null;
   return {thing: piece, piece, origin: op.source === 's' ? 'specimens' : 'finds',
     key: op.source + ':' + piece.kind + ':' + (piece.element ?? piece.variant), take: () => list.splice(at, 1)};
 }
@@ -645,6 +647,7 @@ const fresh = () => ({
   portalTarget: 'dump',
   era: 'now',
   portalEra: 'now',
+  history: freshHistory(),
   vault: freshVault(),
   fluids: freshFluids(),
   session: null,
@@ -700,7 +703,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && layerOpen(s, s.portalTarget) && validEra(s.era) && validEra(s.portalEra) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
+    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && layerOpen(s, s.portalTarget) && validEra(s.era) && validEra(s.portalEra) && validHistory(s.history) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -1024,7 +1027,14 @@ function step(s, operation, session) {
         // A pure vein holds only its mineral: no extra discoveries.
         if (s.front && Number.isSafeInteger(seed) && !found.pure)
           found.discovery = blockDiscovery(seed, chunk.join(',') + ':' + epoch + ':cell' + index, undefined,
-            {unknown: s.layer === 'strange_world' ? 3 : 1, alien: next.surface ? 3 : 1, goods: goodsShare(s.era), intact: intactEra(s.era)});
+            {unknown: s.layer === 'strange_world' ? 3 : 1, alien: next.surface ? 3 : 1, goods: goodsShare(s.era) * goodsCut(s, s.layer), intact: intactEra(s.era)});
+        // Before the accident the heap still holds its causes, about one block
+        // in 400; a kind already in history or held never comes again (§4).
+        if (s.front && Number.isSafeInteger(seed) && !found.pure && s.era === 'before' && s.layer === 'dump' &&
+          roll(seed, chunk.join(',') + ':' + epoch + ':cell' + index + ':cause') < causeChance) {
+          const open = causeIds.filter(id => !s.history.changes.includes(id) && !s.history.destroyed.includes(id) && !s.finds.some(p => p.kind === id));
+          if (open.length) found.discovery = {find: {kind: open[Math.floor(roll(seed, chunk.join(',') + ':' + epoch + ':cell' + index + ':cause-kind') * open.length)], variant: 'standard'}};
+        }
         found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0);
         found.where = {chunk, epoch, cell: operation.cell, seed: seed ?? 0};
       }
@@ -1092,7 +1102,7 @@ function step(s, operation, session) {
         if (!s.front || s.drillCondition === 0) throw Error('드릴을 사용할 수 없습니다.');
         // Hot layers wear the drill faster (next/layers.js).
         // What the exchanger swallows wears no drill.
-        if (!operation.rest && !swallowed && Math.random() < 0.05 * (layers[s.layer]?.heat ?? 1)) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
+        if (!operation.rest && !swallowed && Math.random() < 0.05 * (layers[s.layer]?.heat ?? 1) * wearScale(s)) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
         break;
       case 'fire-device': {
         // The fitted, mounted device spends its energy and one point of durability.
@@ -1488,6 +1498,8 @@ function step(s, operation, session) {
           throw Error('판독할 기억막이 없습니다.');
         s.finds.splice(at, 1);
         s.memoryLog.push(s.memoryLog.length);
+        // Before the accident, or with the lab journal kept, one fragment more (§2, §4).
+        if (filmBonus(s) && s.memoryLog.length < fragments.length) s.memoryLog.push(s.memoryLog.length);
         break;
       }
       case 'add-wagon': {
@@ -1540,7 +1552,33 @@ function step(s, operation, session) {
         s.actions = {research: 0, equip: 0, repair: 0};
         s.ending = null;
         s.cycles++;
+        // The causes go with the body parts; kept changes stay (docs/dig-time-travel.md §5).
+        s.history.destroyed = [];
+        s.finds = s.finds.filter(p => !causeIds.includes(p.kind));
         break;
+      case 'keep-cause':
+      case 'destroy-cause': {
+        // A cause held in storage is kept (its change written into the present)
+        // or destroyed. Destroying the last of the four folds the world (§4).
+        const at = s.finds.findIndex(p => p.id === operation?.id && causeIds.includes(p.kind));
+        const kind = at >= 0 && s.finds[at].kind;
+        if (!kind || s.history.changes.includes(kind)) throw Error('고를 수 있는 원인이 없습니다.');
+        if (type === 'keep-cause') { s.history.changes.push(kind); break; }
+        s.finds.splice(at, 1);
+        s.history.destroyed.push(kind);
+        if (causeIds.every(id => s.history.destroyed.includes(id))) {
+          s.history.destroyed = [];
+          s.history.paradoxes++;
+          // The fold is a reboot: the machine wakes in the heap, now.
+          s.insight.rebirth = true;
+          s.layer = 'dump';
+          s.era = 'now';
+          s.session = null;
+          s.transited = false;
+          s.drillCondition = Math.floor((s.drillCondition ?? 100) * 0.4);
+        }
+        break;
+      }
       case 'emit': {
         // The fitted exchanger lets out a unit of water or lava; the world
         // places the cell (docs/dig-exchanger.md §5).

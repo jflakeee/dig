@@ -2,6 +2,7 @@
 // The counterpart stays unknown; the machine only realises, step by step,
 // what the evidence allows. Each step needs the one before. Trial values.
 import { valueCollapse } from './value.js';
+import { historyTouched } from './era.js';
 export const fresh = () => ({traces: [], traceSeen: false, urgentBuy: false, lowBid: false, trades: 0, rebirth: false});
 export const urgentRatio = 1.6;          // a purchase at 1.6x the base value or more counts as urgent
 export const tradesForFaction = 30;
@@ -19,6 +20,8 @@ export const stages = [
   {need: i => i.trades >= tradesForFaction, text: '시세는 날마다 바뀐다. 그 시세를 무한한 내가 한 무리의 세력처럼 함께 움직이고 있을 수도 있다.'},
   {need: i => i.rebirth, text: '죽고 다시 깨어난 나는 다른 경험과 다른 취향을 갖는다. 그렇다면 그것은 지금의 나와 다른 존재다.'},
   {need: (i, s) => valueCollapse(s) >= 1, text: '무한한 평행우주에서, 거래 상대가 나이든 아니든 상관없어졌다. 그 물음도 무의미해졌다.'},
+  // Changing history (docs/dig-time-travel.md §4).
+  {need: (i, s) => historyTouched(s), text: '과거를 바꾼 나는 지금의 나와 같은 나인가.'},
 ];
 // How far the realisation has come: the first step whose evidence is missing stops it.
 export function insightStage(s) {

@@ -58,6 +58,12 @@ finds.push(...[['mining_laser', '채굴 레이저'], ['micro_missile', '소형 �
   ['mount_drill', '장착 드릴'], ['mount_lamp', '장착 조명'], ['thruster', '추진기'], ['anchor_chain', '고정 체인'], ['exchanger', '교환기']]
   .map(([id, name]) => ({id, name, category: 'equipment', weight: 0, grams: null, sensitive: null,
     variants: [{variant: 'standard', label: name, share: 1, units: null, fractions: null}]})));
+// The causes of the accident (docs/dig-time-travel.md §4): parts of the portal
+// prototype the human I was building. Only before the accident, never rolled
+// with the rest; they carry no value and cannot be decomposed.
+finds.push(...[['proto_coil', '시제품 포탈 코일'], ['phase_board', '위상 동기 회로'], ['lab_journal', '실험 일지'], ['spare_cell', '예비 전원 셀']]
+  .map(([id, name]) => ({id, name, category: 'cause', weight: 0, grams: null, sensitive: null,
+    variants: [{variant: 'standard', label: name, share: 1, units: null, fractions: null}]})));
 export const findById = id => finds.find(f => f.id === id);
 // What one piece puts into the decomposer: its grams and element mass fractions.
 // Equipment and unknown materials stay whole and have none.

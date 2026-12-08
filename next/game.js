@@ -19,7 +19,7 @@ import { mountCount, mountDirections, toWorld } from './mounts.js';
 import { flightSeconds } from './turret.js';
 import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain, topicShown } from './research.js';
 import { automations, automationIds, isOn, nextThreshold } from './automation.js';
-import { eras, eraTopic, dialEras } from './era.js';
+import { eras, eraTopic, dialEras, causes, causeIds, historyTouched, collapseLine, formScale } from './era.js';
 import { arrivalReading } from './arrival.js';
 import { valueCollapse, collapseNotes, showsEndless } from './value.js';
 import { stages as insightStages, insightStage, traceKey } from './insight.js';
@@ -249,7 +249,7 @@ function loadWorld() {
   discoveryNoticeUntil = 0;
   laserJob = null;
   hull = session?.hull ?? 100;
-  world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer, save?.arrivalBeyond, save?.era ?? 'now');
+  world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer, save?.arrivalBeyond, save?.era ?? 'now', formScale(save));
   pos = session?.pos ?? [0.5, 0.5, 0.5];
   velocity = session?.velocity ?? [0, 0, 0];
   drift = session?.drift ?? [0,0,0];
@@ -1509,6 +1509,42 @@ function showTrainStrip() {
     (crossing ? ' · 경계 통과 ' + passed + '/' + kept : ''));
 }
 // The machine's own recovered memory, one recollection per body part found.
+// Changed history (docs/dig-time-travel.md §4): the causes held and not yet
+// chosen, then what was kept, destroyed and how often the world folded.
+function showHistory() {
+  const held = (save?.finds ?? []).filter(p => causeIds.includes(p.kind));
+  const open = !!save?.front && (historyTouched(save) || held.length > 0);
+  el('history-book').hidden = !open;
+  if (!panel || !open) return;
+  const h = save.history;
+  setText(el('history-count'), '· 간직 ' + h.changes.length + ' · 파괴 ' + h.destroyed.length + (h.paradoxes ? ' · 역설 ' + h.paradoxes : ''));
+  syncRows(el('cause-list'), held.filter(p => !h.changes.includes(p.kind)).map(p => ({key: p.id, kind: p.kind})), () => {
+    const li = document.createElement('li');
+    const keep = document.createElement('button'), destroy = document.createElement('button');
+    li.append(document.createElement('span'), keep, destroy);
+    setText(keep, '간직');
+    setText(destroy, '파괴');
+    keep.onclick = () => write({type: 'keep-cause', id: li.row.key}, () => message('역사 변경 · ' + findById(li.row.kind).name + ' · ' + causes[li.row.kind].effect));
+    destroy.onclick = () => {
+      const before = save.history.paradoxes;
+      write({type: 'destroy-cause', id: li.row.key}, () => {
+        if (save.history.paradoxes === before) { message('원인 파괴 · ' + findById(li.row.kind).name); return; }
+        // All four destroyed: the accident is stopped, and the world folds.
+        age = 0;
+        loadWorld();
+        message('세계 붕괴 · 재기동');
+        el('memory-line').textContent = collapseLine;
+        memoryUntil = age + 12;
+      });
+    };
+    return li;
+  }, (li, r) => setText(li.firstChild, findById(r.kind).name + ' · 간직하면 ' + causes[r.kind].effect));
+  syncLines(el('history-list'), [
+    ...h.changes.map(id => '간직 · ' + findById(id).name + ' · ' + causes[id].effect),
+    ...h.destroyed.map(id => '파괴 · ' + findById(id).name),
+    ...(h.paradoxes ? ['역설 붕괴 ' + h.paradoxes + '회'] : []),
+  ]);
+}
 // The last eight arrivals, newest first, each with its unsettled clock.
 function showArrivals() {
   const trips = save?.front ? save.trips ?? 0 : 0;
@@ -1609,6 +1645,7 @@ function showMenu() {
   showResearch();
   showSelf();
   showArrivals();
+  showHistory();
   showTrain();
   showCraft();
   showHub();
@@ -1892,7 +1929,7 @@ async function write(op, after) {
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
-      const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1), save.portalTarget, op.beyond, isPlanet(save.portalTarget) ? 'now' : save.portalEra ?? 'now');
+      const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1), save.portalTarget, op.beyond, isPlanet(save.portalTarget) ? 'now' : save.portalEra ?? 'now', formScale(save));
       session = {hull,pos:[0.5,0.5,0.5],velocity:[0,0,0],drift,yaw:0,pitch:0,sensor:false,entered:-1,world:destination.snapshot()};
     }
     const before = save;

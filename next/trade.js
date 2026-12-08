@@ -45,6 +45,8 @@ export function valueOf(thing) {
   const f = findById(thing.kind);
   if (!f) return null;
   if (f.category === 'unknown') return {group: 'artifact', base: Math.round(unknownEstimate[f.id] * 0.35)};
+  // A cause of the accident has no price (docs/dig-time-travel.md §4).
+  if (f.category === 'cause') return null;
   if (f.category === 'equipment') return {group: 'equipment', base: equipmentValue[f.id] * (thing.durability ?? 100) / 100};
   // An intact original from before the accident sells for twice as much (docs/dig-time-travel.md §2).
   const whole = thing.intact ? 2 : 1;
