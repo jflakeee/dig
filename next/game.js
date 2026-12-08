@@ -1771,15 +1771,20 @@ function hud(now = false) {
     Math.hypot(...p.point.map((v, i) => v - pos[i])) <= sensorRange(save));
   const molten = !alerted && (pouring || (sensor && save?.front && world.lavaDistance(pos) <= sensorRange(save)));
   const moltenText = pouring ? (world.elapsed < 20 ? '용암 유입 경고 · ' + Math.ceil(20 - world.elapsed) + '초 · 출구에서 벗어나기' : '용암 유입 중 · 출구 주의') : '고열 감지 · 용암 청크';
-  const hazardKey = alerted ? hazard.kind + (hazard.fuse === null ? '' : ':lit') : molten ? 'molten' + Number(pouring) : '';
+  // The accident day's item rain from the arrival exit (docs/dig-time-travel.md §3).
+  const raining = !alerted && !molten && !!save?.front && (world.rainLeft?.() ?? 0) > 0 &&
+    world.portals().some(p => p.exit && Math.hypot(...p.point.map((v, i) => v - pos[i])) <= sensorRange(save));
+  const hazardKey = alerted ? hazard.kind + (hazard.fuse === null ? '' : ':lit') : molten ? 'molten' + Number(pouring) : raining ? 'rain' : '';
   if (hazardKey !== announced.hazard) {
     announced.hazard = hazardKey;
     if (alerted) announce(hazard.kind === 'lava' ? '고열 감지 · 방향 전환' : hazard.fuse === null ? '불안정 광물 감지' : '충격 경고', true);
     else if (molten) announce(pouring ? '용암 유입 경고' : '고열 감지 · 용암 청크', true);
+    else if (raining) announce('물품 비 · 출구 주의', true);
   }
-  el('hazard-alert').hidden = !alerted && !molten;
+  el('hazard-alert').hidden = !alerted && !molten && !raining;
   el('hazard-alert').textContent = alerted ? (hazard.kind === 'lava' ? '고열 감지 · 방향 전환' :
-    hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : molten ? moltenText : '';
+    hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : molten ? moltenText :
+    raining ? '물품 비 · 출구에서 물건이 쏟아짐 · 남은 ' + world.rainLeft() : '';
   el('stabilize').hidden = !(alerted && hazard.kind === 'volatile' && hazard.fuse !== null && Math.hypot(...hazard.point.map((v,i) => v-pos[i])) <= 2.5);
   el('stabilize').disabled = false;
   const marker = el('sensor');
