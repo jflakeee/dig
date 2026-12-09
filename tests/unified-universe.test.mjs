@@ -21,7 +21,7 @@ function mockStorage(t) {
 }
 const start = (data, extra) => data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1'], variants: {}, session: null,
   universe: freshUniverse(), seeds: [], marketTime: 5000, marketClock: null, ...extra}));
-const grown = {id: 'seed:a', plantedAt: 0, layer: 'iron_world', harvested: false};
+const grown = {id: 'seed:a', plantedAt: 0, layer: 'iron_world', harvested: false, at: null};
 const atSingularity = seed => {
   const w = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, seed, 'black_hole', 'rock');
   const p = [0.5, 0.5, 0.5]; const {axis, sign} = voidAxis(seed); p[axis] = sign * singularity * 32 + 0.5;

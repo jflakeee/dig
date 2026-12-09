@@ -46,7 +46,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 54;
+export const saveVersion = 55;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -190,6 +190,8 @@ export const migrations = {
   52: s => ({...s, recast: {...s.recast, tree: []}}),
   // Constraint challenges (docs/dig-challenges.md §3): none run or done.
   53: s => ({...s, challenge: freshChallenge()}),
+  // Planted life shows in its own world (docs/dig-life-visible.md §3).
+  54: s => ({...s, seeds: (s.seeds ?? []).map(p => ({...p, at: null}))}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -1218,7 +1220,7 @@ function step(s, operation, session) {
           if (s.elements[e] <= 1e-12) delete s.elements[e];
         }
         const [piece] = s.finds.splice(at, 1);
-        s.seeds.push({id: 'seed:' + piece.id, plantedAt: null, layer: null, harvested: false});
+        s.seeds.push({id: 'seed:' + piece.id, plantedAt: null, layer: null, harvested: false, at: null});
         break;
       }
       case 'plant-seed': {
@@ -1230,6 +1232,8 @@ function step(s, operation, session) {
         if (!chunk || !(chunk.kind === 'warehouse' || chunk.surface)) throw Error('창고 청크나 행성 지표에서만 심을 수 있습니다.');
         seed.plantedAt = s.marketTime;
         seed.layer = s.layer;
+        const cell = Array.isArray(session.pos) && session.pos.map(Math.floor);
+        seed.at = Number.isSafeInteger(session.world.seed) && cell?.every(Number.isSafeInteger) ? {world: session.world.seed, pos: cell} : null;
         break;
       }
       case 'harvest-seed': {
