@@ -1,18 +1,19 @@
 import { bank, clock } from './offline.js';
+import { bankCapOf, longRestCap, picked as treePicked } from './echo-tree.js';
 import { formatNumber, setNotation, notation } from './numbers.js';
 import { clueSteps, withWarehouseLine } from './pure.js';
 import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
-import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
+import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, echoStepOf, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
 import { singularity, horizon, tide, dilation } from './void.js';
 import { laws, lawOffer, lawLevel, pickCount, universeCut, universeSale, echoPower } from './universe.js';
 import { seedElements, growSeconds, growth as seedGrowth, grownCount, lifeSeeds, stageLabel, harvestYield } from './life.js';
 import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, sortTopic } from './vault.js';
-import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize } from './resonance.js';
+import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize, resonanceSecondsOf } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed, linkReady, swallowing, fluidCap } from './save.js';
 import { massText } from './composition.js';
@@ -31,7 +32,7 @@ import { selfParts, recall, traderLook, lossNote, makerNote, finalMemory, deathE
 import { endingById, endings, epilogue, allEndingsSeen, playable, endingCount } from './endings.js';
 import { portalCost, researchProgress } from './portal.js';
 import { createDirector, settings as storySettings } from './story.js';
-import { energyCap, energyCost, autoReserve, spare, reserveChoices } from './energy.js';
+import { energyCap, energyCapOf, energyCost, autoReserve, spare, reserveChoices } from './energy.js';
 import { turn, upright, edgeRate, edge, turnKeys } from './look.js';
 import { periodicCell } from './periodic.js';
 import { setText, syncRows, syncLines, actionRow, syncOptions, syncChips, costRow, setAction, blocked } from './rows.js';
@@ -1053,7 +1054,7 @@ function showQuick() {
   gauge('cargo', load(save) / Math.max(1, capacity(save)), num(load(save)) + '/' + num(capacity(save)), load(save) >= capacity(save));
   gauge('hull', hull / 100, Math.ceil(hull) + '%', hull < 35);
   gauge('drill', condition / 100, save.drillMax <= 0 ? '수명 다함' : condition + '%', condition < 30 || save.drillMax <= 0, save.drillMax / 100);
-  gauge('energy', save.energy / energyCap, num(save.energy), save.energy < energyCost.decompose);
+  gauge('energy', save.energy / energyCapOf(save), num(save.energy), save.energy < energyCost.decompose);
   showRecent();
   showGoal();
 }
@@ -1458,13 +1459,13 @@ function showRecast() {
   el('recast-go').hidden = !gain;
   el('recast-go').disabled = false;
   setText(el('recast-note'), gain
-    ? '재주조 · 잔향 ' + echo + ' → ' + next + ' (+' + gain + ') · 절삭 ×' + echoBoostOf(echo).toFixed(2) + ' → ×' + echoBoostOf(next).toFixed(2) +
-      ' · 시작 재료: ' + kitText(recastKit(next)) + ' · 초기화: 강화·화물칸·크레딧·광물 · 보존: 연구·도감·자동화·장비·수집품'
-    : '재주조 · 잔향 ' + echo + (echo ? ' (절삭 ×' + echoBoostOf(echo).toFixed(2) + ')' : '') + ' · 다음 잔향까지 ' + num(blocksToNextEcho(save)) + '블록');
+    ? '재주조 · 잔향 ' + echo + ' → ' + next + ' (+' + gain + ') · 절삭 ×' + echoBoostOf(echo, echoStepOf(save)).toFixed(2) + ' → ×' + echoBoostOf(next, echoStepOf(save)).toFixed(2) +
+      ' · 시작 재료: ' + kitText(recastKit(next, treePicked(save, 'quick_start'))) + ' · 초기화: 강화·화물칸·크레딧·광물 · 보존: 연구·도감·자동화·장비·수집품'
+    : '재주조 · 잔향 ' + echo + (echo ? ' (절삭 ×' + echoBoostOf(echo, echoStepOf(save)).toFixed(2) + ')' : '') + ' · 다음 잔향까지 ' + num(blocksToNextEcho(save)) + '블록');
 }
 el('recast-go').onclick = () => {
   const echo = save.recast?.echo ?? 0, next = echo + echoGain(save);
-  ask('재주조하면 강화·화물칸·크레딧·광물이 초기화됩니다. 잔향 ' + echo + ' → ' + next + ', 절삭 ×' + echoBoostOf(next).toFixed(2) + '.', () => {
+  ask('재주조하면 강화·화물칸·크레딧·광물이 초기화됩니다. 잔향 ' + echo + ' → ' + next + ', 절삭 ×' + echoBoostOf(next, echoStepOf(save)).toFixed(2) + '.', () => {
     if (blocked(el('recast-go'), message)) return;
     write({type: 'recast', confirm: true}, () => message('재주조 완료 · 잔향 ' + save.recast.echo + ' · 절삭 ×' + echoBoost(save).toFixed(2)));
   }, {yes: '재주조', no: '취소'});
@@ -2630,7 +2631,7 @@ document.addEventListener('visibilitychange', () => {
 // fast-forward, both kept on this device.
 const lastSeenKey = 'dig-last-seen', boostKey = 'dig-boost';
 let boostLeft = 0;
-try { boostLeft = bank(localStorage.getItem(boostKey), 0); } catch { /* storage may be blocked */ }
+try { boostLeft = bank(localStorage.getItem(boostKey), 0, longRestCap); } catch { /* storage may be blocked */ }
 function noteSeen() {
   try { localStorage.setItem(lastSeenKey, String(Date.now())); localStorage.setItem(boostKey, String(Math.round(boostLeft))); } catch { /* storage may be blocked */ }
 }
@@ -2644,7 +2645,7 @@ function welcomeBack() {
   if (away >= 1 && (save.researchJob || save.automation.job || save.topics.job))
     write({type: 'time-away', seconds: Math.min(86400, away)}, () => hud(true));
   const before = boostLeft;
-  boostLeft = bank(boostLeft, away);
+  boostLeft = bank(boostLeft, away, bankCapOf(save));
   if (boostLeft - before >= 1) {
     message('자리를 비운 동안 운행 시간 ' + clock(boostLeft - before) + ' 적립 · 2배속으로 진행합니다', {hold: true});
     showBoost();
@@ -2897,7 +2898,7 @@ function resonate() {
     if (!world.solid(...cell)) continue;
     write({type: 'resonate', cell}, () => {
       discoveryNoticeUntil = age + 3;
-      el('discovery-notice').textContent = '공명 광맥 · 13초 안에 깨면 덩어리 ' + num(lumpSize(cellsPerStroke(save))) + '개';
+      el('discovery-notice').textContent = '공명 광맥 · ' + resonanceSecondsOf(save) + '초 안에 깨면 덩어리 ' + num(lumpSize(cellsPerStroke(save), save)) + '개';
     });
     return;
   }

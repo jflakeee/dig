@@ -4,6 +4,7 @@
 // nothing. Cookie Clicker's golden cookie, placed where a machine that never
 // stops or reverses can still turn to it. Trial values.
 import { roll } from './roll.js';
+import { picked, ringBonus, heavyRing } from './echo-tree.js';
 export const resonanceSeconds = 13;
 // The gap from one window's end to the next: 75-210 s of game time.
 export const resonanceGap = (seed, count) => 75 + Math.floor(roll(seed, 'resonance:' + count) * 136);
@@ -11,7 +12,9 @@ export const resonanceGap = (seed, count) => 75 + Math.floor(roll(seed, 'resonan
 export const resonanceNear = 4, resonanceFar = 10, resonanceTurn = [20, 60];
 export const freshResonance = () => ({count: 0, caught: 0, nextAt: 90, cell: null, until: 0});
 // The lump: fifty strokes' worth of the block's mineral.
-export const lumpSize = cut => 50 * Math.max(1, cut);
+export const lumpSize = (cut, s = null) => Math.round(50 * Math.max(1, cut) * (picked(s, 'heavy_ring') ? heavyRing : 1));
+// The window, longer with the echo tree's long ring.
+export const resonanceSecondsOf = s => resonanceSeconds + (picked(s, 'long_ring') ? ringBonus : 0);
 // Ordinary rock rings as iron: the lump is always worth turning for.
 export const lumpMineral = base => base === 'rock' ? 'iron' : base;
 export const resonantNow = (s, t = s?.marketTime ?? 0) => !!s?.resonance?.cell && t <= s.resonance.until;

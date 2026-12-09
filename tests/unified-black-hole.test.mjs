@@ -20,7 +20,7 @@ function mockStorage(t) {
 }
 const start = (data, extra) => data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1'], variants: {}, session: null, ...extra}));
 const tuned = ['mineral_assay', 'portal_emission', 'portal_tuning', 'portal_tuning_deep', 'portal_tuning_far'];
-const recast = count => ({count, echo: 0, mined: 0});
+const recast = count => ({count, echo: 0, mined: 0, tree: []});
 
 test('tuning V shows only after a recast, and the black hole opens with it', () => {
   assert.equal(topicShown({recast: recast(0)}, 'portal_tuning_void'), false);

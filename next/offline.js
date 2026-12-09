@@ -4,11 +4,11 @@
 // when play resumes. Absences under a minute bank nothing; a clock set back
 // counts as no time. Trial values.
 export const bankShare = 0.5, bankCap = 7200, bankMin = 60, boostRate = 2;
-export function bank(stored, awaySeconds) {
-  const s = Math.max(0, Math.min(bankCap, Number(stored) || 0));
+export function bank(stored, awaySeconds, cap = bankCap) {
+  const s = Math.max(0, Math.min(cap, Number(stored) || 0));
   const away = Number(awaySeconds);
   if (!(away >= bankMin)) return s;
-  return Math.min(bankCap, s + away * bankShare);
+  return Math.min(cap, s + away * bankShare);
 }
 export const clock = seconds => {
   const s = Math.max(0, Math.ceil(seconds));
