@@ -477,9 +477,11 @@ section button {
 #singularity p { margin: 0 0 20px; }
 .singularity-choices { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 #law-list button[aria-pressed="true"],
-#tree-list button[aria-pressed="true"] { border-color: #e8c47a; color: #ffe6b0; background: #2a2112; }
+#tree-list button[aria-pressed="true"],
+#challenge-pick button[aria-pressed="true"] { border-color: #e8c47a; color: #ffe6b0; background: #2a2112; }
 #law-list button[aria-pressed="true"]::before,
-#tree-list button[aria-pressed="true"]::before { content: '✓ '; }
+#tree-list button[aria-pressed="true"]::before,
+#challenge-pick button[aria-pressed="true"]::before { content: '✓ '; }
 #ending {
   position: fixed;
   inset: 0;
@@ -1431,3 +1433,21 @@ section .item-detail button {
   white-space: normal;
 }
 #tree-list button small { display: block; opacity: 0.75; }
+
+/* Challenge choices before a new cycle, and the challenge record. */
+#challenge-pick,
+#challenge-list {
+  margin: 4px 0 12px;
+  padding-left: 0;
+  list-style: none;
+}
+#challenge-pick button {
+  width: 100%;
+  min-height: 44px;
+  margin: 2px 0;
+  padding: 6px 8px;
+  text-align: left;
+  white-space: normal;
+}
+#challenge-pick button small { display: block; opacity: 0.75; }
+#challenge-list li { padding: 4px 0; border-bottom: 1px solid #ffffff0d; }

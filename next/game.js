@@ -1,5 +1,6 @@
 import { bank, clock } from './offline.js';
-import { bankCapOf, longRestCap, picked as treePicked, tiers as treeTiers, branches as treeBranches, treeOpen, trimTree } from './echo-tree.js';
+import { challenges, challengeIds, banned, researchCost } from './challenges.js';
+import { bankCapOf, longRestCap, studyTime, picked as treePicked, tiers as treeTiers, branches as treeBranches, treeOpen, trimTree } from './echo-tree.js';
 import { formatNumber, setNotation, notation } from './numbers.js';
 import { clueSteps, withWarehouseLine } from './pure.js';
 import { intersectStone } from './rock-shapes.js';
@@ -29,7 +30,7 @@ import { valueCollapse, collapseNotes, showsEndless } from './value.js';
 import { stages as insightStages, insightStage, traceKey } from './insight.js';
 import { categories, targets, winChance, maxMultiple, maxPieces } from './gamble.js';
 import { selfParts, recall, traderLook, lossNote, makerNote, finalMemory, deathEnding } from './self.js';
-import { endingById, endings, epilogue, allEndingsSeen, playable, endingCount } from './endings.js';
+import { endingById, endings, epilogue, allEndingsSeen, playable, endingCount, counterFor } from './endings.js';
 import { portalCost, researchProgress } from './portal.js';
 import { createDirector, settings as storySettings } from './story.js';
 import { energyCap, energyCapOf, energyCost, autoReserve, spare, reserveChoices } from './energy.js';
@@ -627,7 +628,7 @@ function showTopics() {
       const start = () => write({type: 'study-topic', id}, () => message('연구 시작 · ' + t.label));
       // Short only of element grams: offer to decompose for them.
       if (!save.topics.job && !studied(save, id) && (!t.needs || studied(save, t.needs)) && save.energy >= t.energy && elementShort(t.elements).length)
-        return withElements(t.elements, t.energy, t.label + ' 연구', start);
+        return withElements(researchCost(save, t.elements), t.energy, t.label + ' 연구', start);
       if (blocked(act, message)) return;
       start();
     };
@@ -635,7 +636,7 @@ function showTopics() {
   }, (li, {key: id}) => {
     const t = topics[id], act = li.lastChild;
     const done = studied(save, id), locked = t.needs && !studied(save, t.needs);
-    const chips = done ? [] : [...elementChips(t.elements), energyChip(t.energy), {label: t.seconds + '초'}];
+    const chips = done ? [] : [...elementChips(researchCost(save, t.elements)), energyChip(t.energy), {label: studyTime(save, t.seconds) + '초'}];
     const short = missing(chips);
     const state = done ? 'done' : job ? 'busy' : locked ? 'locked' : short.length ? 'short' : 'ready';
     li.className = state === 'ready' || done ? 'ready' : '';
@@ -725,7 +726,7 @@ function showAutomation() {
     return li;
   }, (li, {key: id}) => {
     const a = automations[id], done = auto.unlocked.includes(id);
-    const chips = done ? [] : [{label: '크레딧', have: free, need: a.credits}, ...elementChips(a.elements), energyChip(energyCost.automate), {label: a.seconds + '초'}];
+    const chips = done ? [] : [{label: '크레딧', have: free, need: a.credits}, ...elementChips(a.elements), energyChip(energyCost.automate), {label: studyTime(save, a.seconds) + '초'}];
     const short = missing(chips);
     const state = done ? 'ready' : job ? 'busy' : short.length ? 'short' : 'ready';
     li.className = done || state === 'ready' ? 'ready' : '';
@@ -909,11 +910,12 @@ function showResearch() {
   const open = owned.filter(k => !save.research.includes(k));
   fillSelect(el('research-source'), open.map(k => [k, findById(k).name]));
   const study = studies[el('research-source').value];
-  const short = study && Object.entries(study.cost).filter(([e, g]) => (save.elements[e] ?? 0) < g);
+  const studyCost = study && researchCost(save, study.cost);
+  const short = study && Object.entries(studyCost).filter(([e, g]) => (save.elements[e] ?? 0) < g);
   el('research-preview').textContent = job
     ? '분석 중 · ' + findById(job.kind).name + ' · 남은 ' + Math.max(0, Math.ceil(job.endsAt - save.marketTime)) + '초'
-    : study ? '필요 원소 ' + Object.entries(study.cost).map(([e, g]) => e + ' ' + g + ' g (보유 ' + massText(save.elements[e] ?? 0, e) + ')').join(' · ') +
-      '\n소요 ' + study.seconds + '초 · 완료하면 관측 특성과 안전 상태를 기록하고 경매 등록이 열립니다'
+    : study ? '필요 원소 ' + Object.entries(studyCost).map(([e, g]) => e + ' ' + g + ' g (보유 ' + massText(save.elements[e] ?? 0, e) + ')').join(' · ') +
+      '\n소요 ' + studyTime(save, study.seconds) + '초 · 완료하면 관측 특성과 안전 상태를 기록하고 경매 등록이 열립니다'
     : '분석할 미지 물질이 없습니다.';
   el('research-start').disabled = !!job || !study || !powered('research');
   el('research-start').textContent = short?.length ? '원소 부족 · ' + short.map(([e]) => e).join(', ') + ' · 분해로 채우기' : !powered('research') ? lowPower('research') : '분석 시작 · 에너지 ' + energyCost.research;
@@ -1631,6 +1633,23 @@ function showTree() {
     }
   });
 }
+// Challenges (docs/dig-challenges.md §4): the running one and what is done.
+let cycleChallenge = null;
+function showChallenges() {
+  const c = save?.challenge;
+  const open = !!save?.front && (!!c?.active || !!c?.done.length || (save.cycles ?? 0) > 0 || !!save.ending);
+  el('challenge-book').hidden = !open;
+  if (!panel || !open) return;
+  setText(el('challenge-count'), '· ' + c.done.length + ' / ' + challengeIds.length + (c.active ? ' · 진행 중' : ''));
+  const now = c.active && challenges[c.active];
+  setText(el('challenge-note'), now ? '진행 중 · ' + now.label + ' · 금지: ' + now.ban + ' · 엔딩까지 지키면 보상: ' + now.reward
+    : '새 회차를 시작할 때 도전을 고를 수 있습니다. 금지를 지킨 채 엔딩에 닿으면 보상이 영구히 남습니다.');
+  el('challenge-abandon').hidden = !now;
+  syncLines(el('challenge-list'), challengeIds.map(id => (c.done.includes(id) ? '✓ ' : '· ') + challenges[id].label + ' · ' +
+    (c.done.includes(id) ? '보상 ' : '금지 ' + challenges[id].ban + ' → ') + challenges[id].reward));
+}
+el('challenge-abandon').onclick = () => ask('도전을 포기하면 보상 없이 끝납니다. 회차는 그대로 이어집니다.',
+  () => write({type: 'abandon-challenge'}, () => message('도전 포기')), {yes: '포기', no: '취소'});
 function showUniverse() {
   const u = save?.universe;
   const open = !!u?.count;
@@ -1707,7 +1726,26 @@ function showSelf() {
   }, (b, {key}) => setText(b, '엔딩 다시 보기 · ' + playable(key).title));
   el('new-cycle').hidden = !save.ending;
   el('new-cycle').disabled = false;
-  el('new-cycle').textContent = confirmCycle ? '정말 기억을 내려놓기 · 몸체 조각·기억막·행동 기록이 사라집니다' : '새 회차 · 기억을 내려놓기';
+  el('new-cycle').textContent = confirmCycle ? '정말 기억을 내려놓기 · 몸체 조각·기억막·행동 기록이 사라집니다' +
+    (cycleChallenge ? ' · 도전 ' + challenges[cycleChallenge].label : '') : '새 회차 · 기억을 내려놓기';
+  el('challenge-pick').hidden = !save.ending || !confirmCycle;
+  if (!el('challenge-pick').hidden) syncRows(el('challenge-pick'), [null, ...challengeIds].map(key => ({key: key ?? ''})), () => {
+    const li = document.createElement('li');
+    li.append(document.createElement('button'));
+    return li;
+  }, (li, {key}) => {
+    const b = li.firstChild, c = challenges[key], done = !!c && save.challenge.done.includes(key);
+    b.innerHTML = '';
+    b.append(c ? '도전 · ' + c.label + (done ? ' (완료)' : '') : '도전 없이');
+    if (c) {
+      const small = document.createElement('small');
+      small.textContent = '금지: ' + c.ban + ' · 보상: ' + c.reward;
+      b.append(small);
+    }
+    b.disabled = done;
+    b.setAttribute('aria-pressed', String((cycleChallenge ?? '') === key));
+    b.onclick = () => { cycleChallenge = key || null; hud(true); };
+  });
   syncLines(el('self-list'), lines);
 }
 // Finds kept whole: equipment with durability, unknown materials and items.
@@ -1781,6 +1819,7 @@ function showMenu() {
   showLife();
   showUniverse();
   showTree();
+  showChallenges();
   showTrain();
   showCraft();
   showHub();
@@ -2064,6 +2103,9 @@ async function write(op, after) {
     if (!worldOps.includes(op?.type ?? op)) queued = [op, after];
     return;
   }
+  // A running challenge's ban is told before any save is tried (docs/dig-challenges.md §4).
+  const ban = save && banned(save, counterFor(op?.type ?? op, op), op?.type ?? op, op);
+  if (ban) { message(ban); return; }
   busy = true;
   hud();
   const type = op?.type ?? op;
@@ -2104,6 +2146,8 @@ async function write(op, after) {
       // With the last memory back, the ending chosen from the player's habits follows it.
       if (save.ending && !before.ending) {
         setTimeout(() => playEnding(save.ending), 8000);
+        const won = save.challenge.done.find(id => !before.challenge?.done?.includes(id));
+        if (won) message('도전 완료 · ' + challenges[won].label + ' · ' + challenges[won].reward, {hold: true});
         // Seeing the last of the three endings brings the epilogue after it.
         if (allEndingsSeen(save) && !allEndingsSeen(before))
           setTimeout(() => playEnding(epilogue.id), 8000 + (endingById(save.ending).lines.length * 4.5 + 5) * 1000);
@@ -2295,9 +2339,12 @@ el('singularity-leave').onclick = () => write({type: 'bounce'}, () => {
   memoryUntil = age + 10;
 });
 el('new-cycle').onclick = () => {
-  if (!confirmCycle) { confirmCycle = true; hud(true); return; }
+  if (!confirmCycle) { confirmCycle = true; cycleChallenge = null; hud(true); return; }
   confirmCycle = false;
-  write({type: 'new-cycle'}, () => {
+  const challenge = cycleChallenge;
+  cycleChallenge = null;
+  write({type: 'new-cycle', challenge}, () => {
+    if (challenge) message('도전 시작 · ' + challenges[challenge].label + ' · 금지: ' + challenges[challenge].ban, {hold: true});
     el('memory-line').textContent = '기억이 다시 흩어진다. 이번이 몇 번째인지는 알 수 없다.';
     memoryUntil = age + 10;
     message('새 회차 · 작업 기록은 남아 있다');
@@ -2308,7 +2355,7 @@ el('research-source').onchange = () => hud(true);
 el('research-start').onclick = () => {
   const kind = el('research-source').value;
   if (!kind) return;
-  withElements(studies[kind].cost, energyCost.research, findById(kind).name + ' 분석',
+  withElements(researchCost(save, studies[kind].cost), energyCost.research, findById(kind).name + ' 분석',
     () => write({type: 'research', kind}, () => message('분석 시작 · ' + findById(kind).name)));
 };
 el('read-film').onclick = () => write({type: 'read-film'}, () => {
