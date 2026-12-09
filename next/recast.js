@@ -3,17 +3,20 @@
 // boost from every block ever mined. Trial values.
 import { upgradeCost, echoStep } from './upgrades.js';
 import { wagonCost } from './train.js';
+import { echoPower } from './universe.js';
 // 60,000: a player buying every upgrade at once reaches it at about 25
 // game minutes (measured 2026-12-06), so most players near 30-45 (docs/dig-recast.md §3).
 export const echoBlocks = 60000;
 export const freshRecast = () => ({count: 0, echo: 0, mined: 0});
 // Blocks mined over every cast, this one included.
 export const minedTotal = s => (s?.recast?.mined ?? 0) + (s?.blocksMined ?? 0);
-export const echoFor = mined => Math.floor(Math.sqrt(mined / echoBlocks));
-export const echoTotal = s => echoFor(minedTotal(s));
+// The square root; from the first new world the power 0.55 (docs/dig-creation.md §4-3).
+export const echoAt = (mined, power) => Math.floor((mined / echoBlocks) ** power + 1e-9);
+export const echoFor = mined => echoAt(mined, 0.5);
+export const echoTotal = s => echoAt(minedTotal(s), echoPower(s?.universe));
 export const echoGain = s => Math.max(0, echoTotal(s) - (s?.recast?.echo ?? 0));
 // Blocks still to mine for the next echo beyond the total.
-export const blocksToNextEcho = s => echoBlocks * (echoTotal(s) + 1) ** 2 - minedTotal(s);
+export const blocksToNextEcho = s => Math.ceil(echoBlocks * (echoTotal(s) + 1) ** (1 / echoPower(s?.universe))) - minedTotal(s);
 export const echoBoostOf = echo => 1 + echoStep * echo;
 // Starting kit after a recast with `echo` in total: the minerals for bore and
 // body up to min(2·echo, 10) levels each, and one wagon.

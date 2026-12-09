@@ -7,6 +7,7 @@ import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
 import { singularity, horizon, tide, dilation } from './void.js';
+import { laws, lawOffer, lawLevel, pickCount, universeCut, universeSale, echoPower } from './universe.js';
 import { seedElements, growSeconds, growth as seedGrowth, grownCount, lifeSeeds, stageLabel, harvestYield } from './life.js';
 import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
@@ -251,7 +252,7 @@ function loadWorld() {
   discoveryNoticeUntil = 0;
   laserJob = null;
   hull = session?.hull ?? 100;
-  world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer, save?.arrivalBeyond, save?.era ?? 'now', formScale(save));
+  world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer, save?.arrivalBeyond, save?.era ?? 'now', formScale(save), save?.universe);
   pos = session?.pos ?? [0.5, 0.5, 0.5];
   velocity = session?.velocity ?? [0, 0, 0];
   drift = session?.drift ?? [0,0,0];
@@ -989,6 +990,13 @@ function playEnding(id) {
         const tx = [-1 + 2 * f, 1, 1 - 2 * f, -1][edge] * side, ty = [-1, -1 + 2 * f, 1, 1 - 2 * f][edge] * side;
         x = w / 2 + (Math.cos(d.a) * w * 0.6) * (1 - pull) + tx * pull;
         y = h / 2 + (Math.sin(d.a) * h * 0.6) * (1 - pull) + ty * pull;
+      } else if (d.as.motion === 'bang') {
+        // One point opens outward into everything.
+        const p = Math.min(1, k / 8) ** 0.5;
+        const radius = Math.max(w, h) * 0.7 * d.r * p + 2;
+        x = w / 2 + Math.cos(d.a) * radius;
+        y = h / 2 + Math.sin(d.a) * radius;
+        size *= 0.5 + p;
       } else if (d.as.motion === 'grow') {
         // Points rise from one seed and spread into a shape of their own.
         const p = Math.min(1, k / 20);
@@ -1559,6 +1567,19 @@ function showLife() {
       : write({type: 'harvest-seed', id: key}, () => message('생명에서 거둠 · 석탄 +' + harvestYield.coal + ' · 석회암 +' + harvestYield.limestone));
   });
 }
+// The record of new worlds and what their laws do now.
+function showUniverse() {
+  const u = save?.universe;
+  const open = !!u?.count;
+  el('universe-book').hidden = !open;
+  if (!panel || !open) return;
+  setText(el('universe-count'), '· 우주 ' + u.count);
+  syncLines(el('universe-list'), [
+    '우주 ' + u.count + ' · 절삭 ×' + (1.1 ** u.count).toFixed(2) + ' · 판매가 ×' + universeSale(u).toFixed(2) + ' · 잔향 지수 ' + echoPower(u),
+    ...Object.entries(u.laws).map(([id, n]) => laws[id].label + ' ' + n + '단계 · ' + laws[id].effect(n) +
+      (id === 'favored' ? ' · ' + (u.favored ? mineralName(u.favored) : '정해진 광물 없음') : '')),
+  ]);
+}
 function showHistory() {
   const held = (save?.finds ?? []).filter(p => causeIds.includes(p.kind));
   const open = !!save?.front && (historyTouched(save) || held.length > 0);
@@ -1695,6 +1716,7 @@ function showMenu() {
   showArrivals();
   showHistory();
   showLife();
+  showUniverse();
   showTrain();
   showCraft();
   showHub();
@@ -1982,11 +2004,11 @@ async function write(op, after) {
   hud();
   const type = op?.type ?? op;
   try {
-    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','take-stored','repair-hull','patch-hull','resonate','bounce','plant-seed'].includes(type)
+    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','take-stored','repair-hull','patch-hull','resonate','bounce','plant-seed','new-world'].includes(type)
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
-      const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1), save.portalTarget, op.beyond, timeless(save.portalTarget) ? 'now' : save.portalEra ?? 'now', formScale(save));
+      const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1), save.portalTarget, op.beyond, timeless(save.portalTarget) ? 'now' : save.portalEra ?? 'now', formScale(save), save.universe);
       session = {hull,pos:[0.5,0.5,0.5],velocity:[0,0,0],drift,yaw:0,pitch:0,sensor:false,entered:-1,world:destination.snapshot()};
     }
     const before = save;
@@ -2159,7 +2181,47 @@ el('add-wagon').onclick = () => {
 };
 el('remove-wagon').onclick = () => write({type: 'remove-wagon'}, () => message('화물칸 분리 · 열차 ' + trainLength(save) + ' m'));
 el('ending-skip').onclick = closeEnding;
-// The singularity's choice (docs/dig-black-hole.md §5): entering waits for the new world (stage 6).
+// Entering the singularity: two of the offered laws, then a new universe (docs/dig-creation.md §4).
+let pickedLaws = [];
+function showLaws() {
+  const offer = lawOffer(save.universe, save.marketSeed), need = pickCount(offer);
+  setText(el('law-note'), '새 우주의 법칙을 ' + need + '개 고르세요 · 고른 법칙은 이후 모든 신세계에 쌓입니다');
+  syncRows(el('law-list'), offer.map(id => ({key: id})), () => {
+    const b = document.createElement('button');
+    b.onclick = () => {
+      const id = b.row.key;
+      pickedLaws = pickedLaws.includes(id) ? pickedLaws.filter(x => x !== id) : [...pickedLaws, id].slice(-need);
+      showLaws();
+    };
+    return b;
+  }, (b, {key}) => {
+    const n = lawLevel(save.universe, key) + 1;
+    setText(b, laws[key].label + ' · ' + laws[key].effect(n) + (n > 1 ? ' · ' + n + '단계' : ''));
+    b.setAttribute('aria-pressed', String(pickedLaws.includes(key)));
+  });
+  el('law-confirm').disabled = pickedLaws.length !== need;
+}
+el('singularity-enter').onclick = () => {
+  pickedLaws = [];
+  el('law-pick').hidden = false;
+  showLaws();
+};
+el('law-confirm').onclick = () => {
+  const first = save.universe.count === 0;
+  write({type: 'new-world', laws: pickedLaws}, () => {
+    el('singularity').hidden = true;
+    el('law-pick').hidden = true;
+    age = 0;
+    loadWorld();
+    message('새 우주 · ' + save.universe.count + '번째 · ' + pickedLaws.map(id => laws[id].label).join(' · '));
+    if (first) setTimeout(() => playEnding('bigbang'), 600);
+    else {
+      el('memory-line').textContent = '또 하나의 점이 열렸다. 이번 법칙도 내가 정했다.';
+      memoryUntil = age + 10;
+    }
+  });
+};
+// The singularity's choice (docs/dig-black-hole.md §5).
 el('singularity-leave').onclick = () => write({type: 'bounce'}, () => {
   el('singularity').hidden = true;
   age = 0;
@@ -2923,6 +2985,11 @@ function tick(dt) {
   if (!el('singularity').hidden) return;
   if (save?.front && !busy && (world.depth?.now ?? 0) >= singularity) {
     el('singularity').hidden = false;
+    // Entering needs a grown life (docs/dig-creation.md §4-1).
+    const ready = grownCount(save) >= 1;
+    el('singularity-enter').disabled = !ready;
+    setText(el('singularity-enter'), ready ? '들어간다 · 새 우주의 법칙을 고름' : '들어간다 · 다 자란 생명이 필요함');
+    el('law-pick').hidden = true;
     el('singularity-leave').focus();
     return;
   }
@@ -2930,6 +2997,7 @@ function tick(dt) {
   world.advance(dt);
   world.setTrips(save?.trips ?? 0);
   world.setSwallow(swallowing(save));
+  world.setLaws(save?.universe);
   if (save?.front) emitFluid();
   if (save?.front) notePure();
   if (save?.front) fireDevices(dt);

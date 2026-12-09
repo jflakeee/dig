@@ -173,6 +173,10 @@
           <button id="make-seed">생명 씨앗 만들기</button>
           <ul id="seed-list"></ul>
         </details>
+        <details id="universe-book" data-tab="record" hidden>
+          <summary>신세계 <span id="universe-count"></span></summary>
+          <ul id="universe-list"></ul>
+        </details>
         <details id="element-book" data-tab="record" hidden>
           <summary>원소 도감 <span id="element-count"></span></summary>
           <div id="element-grid" role="img"></div>
@@ -251,6 +255,11 @@
         <div class="singularity-choices">
           <button id="singularity-enter" disabled>들어간다 · 아직 열리지 않음</button>
           <button id="singularity-leave">돌아선다 · 화물을 지닌 채 재기동</button>
+        </div>
+        <div id="law-pick" hidden>
+          <p id="law-note"></p>
+          <div id="law-list" class="singularity-choices"></div>
+          <button id="law-confirm" disabled>이 법칙으로 새 우주 시작</button>
         </div>
       </div>
     </section>
