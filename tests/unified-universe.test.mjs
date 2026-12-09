@@ -84,7 +84,7 @@ test('a new world resets work and keeps records; laws add up', async t => {
   const laser = {id: 'f:laser', kind: 'mining_laser', variant: 'standard', durability: 50};
   const cup = {id: 'f:cup', kind: 'teacup', variant: 'standard'};
   start(data, {layer: 'black_hole', transited: true, seeds: [grown], minerals: {iron: 9, gold: 3}, credits: 500,
-    finds: [laser, cup], recast: {count: 2, echo: 0, mined: 0}, topics: {done: ['mineral_assay'], job: null},
+    finds: [laser, cup], recast: {count: 2, echo: 0, mined: 0, tree: []}, topics: {done: ['mineral_assay'], job: null},
     endingsSeen: ['life', 'made'], mineralLog: ['iron', 'gold'], deaths: 4, voidReached: 1, upgrades: {...readSave().upgrades, body: 2}});
   const offer = lawOffer(freshUniverse(), readSave().marketSeed);
   const pick = offer.includes('favored') ? ['favored', offer.find(id => id !== 'favored')] : offer.slice(0, 2);

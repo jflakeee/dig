@@ -1,4 +1,5 @@
 import { universeCut } from './universe.js';
+import { picked, deepStep, upgradeDiscount } from './echo-tree.js';
 import { maxLamps, glowMax } from './lamps.js';
 // Upgrades bought with minerals (docs/dig-upgrades-camera-automation-trade-gamble.md 2).
 // The next level costs the base cost times that level; no upgrade has a top
@@ -41,7 +42,8 @@ export function upgradeCost(s, id) {
   const next = level(s, id) + 1;
   if (next > upgrades[id].max || upgradeLimit(s, id)) return null;
   const scale = costScale(next, Number.isFinite(upgrades[id].max));
-  return Object.fromEntries(Object.entries(upgrades[id].cost).map(([k, n]) => [k, Math.ceil(n * scale)]));
+  const off = picked(s, 'cheap_upgrade') ? upgradeDiscount : 1;
+  return Object.fromEntries(Object.entries(upgrades[id].cost).map(([k, n]) => [k, Math.ceil(n * scale * off)]));
 }
 export const baseRadius = 0.92;
 // Katamari: the machine grows with everything it has mined, without end but
@@ -77,7 +79,8 @@ export const softCap = (x, start, power) => x <= start ? x : Math.round(start * 
 // Each echo from recasting (next/recast.js) adds 5% after the soft cap, so
 // the cap does not eat it.
 export const echoStep = 0.05;
-export const echoBoost = s => 1 + echoStep * (s?.recast?.echo ?? 0);
+export const echoStepOf = s => picked(s, 'deep_echo') ? deepStep : echoStep;
+export const echoBoost = s => 1 + echoStepOf(s) * (s?.recast?.echo ?? 0);
 export const cellsPerStroke = s => { const {start, power} = cutCap(s); return Math.max(1, Math.round(softCap(rawCut(s), start, power) * echoBoost(s))); };
 // Cells drawn around the machine: 15, +3 for each lamp (the fitted work lamp
 // and each added one), at most 30 for the cost of drawing (docs/dig-genre-mechanics.md §1).

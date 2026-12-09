@@ -51,7 +51,7 @@ test('a recast resets the economy, keeps the rest and pays the kit', async t => 
     elements: {Fe: 40}});
   await assert.rejects(commit(0, {type: 'recast'}), /확인 후/);
   const s = await commit(0, {type: 'recast', confirm: true});
-  assert.deepEqual(s.recast, {count: 1, echo: 1, mined: 65000});
+  assert.deepEqual(s.recast, {count: 1, echo: 1, mined: 65000, tree: []});
   assert.deepEqual([s.blocksMined, s.credits, s.wagons.length, s.wagonCount, s.bids.length], [0, 0, 0, 2, 0]);
   assert.ok(Object.values(s.upgrades).every(n => n === 0));
   assert.deepEqual({...s.minerals, rock: s.rocks}, recastKit(1));
@@ -66,7 +66,7 @@ test('a version-35 save starts with no echo and a bad record is refused', t => {
   const data = mockStorage(t);
   const {recast, ...old} = readSave();
   data.set(saveKey, JSON.stringify({...old, version: 35}));
-  assert.deepEqual(readSave().recast, {count: 0, echo: 0, mined: 0});
-  data.set(saveKey, JSON.stringify({...old, recast: {count: 0, echo: 2, mined: 0}}));
+  assert.deepEqual(readSave().recast, {count: 0, echo: 0, mined: 0, tree: []});
+  data.set(saveKey, JSON.stringify({...old, recast: {count: 0, echo: 2, mined: 0, tree: []}}));
   assert.throws(() => readSave(), /읽을 수 없습니다/);
 });

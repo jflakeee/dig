@@ -26,14 +26,15 @@ import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYiel
 import { lavaCore } from './chunk-terrain.js';
 import { validEra, eraTopic, dialEras, goodsShare, intactEra, tableLayer, causeIds, causeChance, freshHistory, validHistory, goodsCut, wearScale, filmBonus } from './era.js';
 import { freshVault, validVault, routes, inVault, vaultFee } from './vault.js';
-import { freshResonance, validResonance, resonanceSeconds, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
+import { freshResonance, validResonance, resonanceSecondsOf, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
 import { freshRecast, validRecast, echoTotal, echoGain, recastKit } from './recast.js';
+import { picked, treeOpen, validTree, trimTree, seedMoney, priceBonus, studyTime } from './echo-tree.js';
 import { automations, fresh as freshAutomation, validAutomation, repairThresholds, defaultRepairBelow } from './automation.js';
 import { winChance, maxPieces, baseValue, validMultiple, validGambleLog } from './gamble.js';
 import { valueOf } from './trade.js';
 import { fresh as freshInsight, validInsight, addTrace, traceKey, urgentRatio } from './insight.js';
 import { portalCost, researchProgress } from './portal.js';
-import { energyCap, energyCost, energyGain, addEnergy, validEnergy } from './energy.js';
+import { energyCap, energyCapOf, energyCost, energyGain, addEnergy, validEnergy } from './energy.js';
 import { topics, freshTopics, validTopics, studied, ceramicRocks, maintainCost, maintainGain, topicShown, exchangerTopics } from './research.js';
 export { ceramicRocks };
 import { parts, partsOf, partPiece, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, validParts, partCount, takeParts } from './parts.js';
@@ -44,7 +45,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 52;
+export const saveVersion = 53;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -184,6 +185,8 @@ export const migrations = {
   50: s => ({...s, seeds: []}),
   // New worlds made from the singularity (docs/dig-creation.md §4).
   51: s => ({...s, universe: freshUniverse()}),
+  // The echo tree (docs/dig-echo-tree.md §5): no branch picked yet.
+  52: s => ({...s, recast: {...s.recast, tree: []}}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -369,7 +372,8 @@ export function sellPrice(s, op) {
   const base = t && sellQuote(sellSeed(s), marketCycle(s.marketTime), t.thing, t.key);
   if (!base) return base;
   // Each new world adds to every sale (docs/dig-creation.md §4-3).
-  const bonus = universeSale(s.universe);
+  // The echo tree's good price adds 10% more (docs/dig-echo-tree.md).
+  const bonus = universeSale(s.universe) * (picked(s, 'good_price') ? priceBonus : 1);
   if (!t.thing.mineral) return bonus === 1 ? base : Math.max(1, Math.round(base * bonus));
   return Math.max(1, Math.round(base * volumeFactor(soldThisCycle(s, t.thing.mineral) + 1) * bonus));
 }
@@ -725,7 +729,7 @@ function validMinerals(s) {
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
     validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && validReached(s.voidReached) && Number.isSafeInteger(s.deaths) && s.deaths >= 0 && validSeeds(s.seeds) && validUniverse(s.universe) && layerOpen(s, s.portalTarget) && validEra(s.era) && validEra(s.portalEra) && validHistory(s.history) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
-    Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
+    Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy, energyCapOf(s)) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
     (s.ending === null || s.endingsSeen.includes(s.ending)) && Number.isSafeInteger(s.cycles) && s.cycles >= 0 &&
@@ -1476,7 +1480,7 @@ function step(s, operation, session) {
           s.elements[e] -= g;
           if (s.elements[e] <= 1e-12) delete s.elements[e];
         }
-        s.researchJob = {kind: study.kind, endsAt: s.marketTime + study.seconds};
+        s.researchJob = {kind: study.kind, endsAt: s.marketTime + studyTime(s, study.seconds)};
         break;
       }
       case 'automate': {
@@ -1490,7 +1494,7 @@ function step(s, operation, session) {
           s.elements[e] -= g;
           if (s.elements[e] <= 1e-12) delete s.elements[e];
         }
-        s.automation.job = {id: a.id, endsAt: s.marketTime + a.seconds};
+        s.automation.job = {id: a.id, endsAt: s.marketTime + studyTime(s, a.seconds)};
         break;
       }
       case 'gamble': {
@@ -1556,7 +1560,7 @@ function step(s, operation, session) {
           s.elements[e] -= g;
           if (s.elements[e] <= 1e-12) delete s.elements[e];
         }
-        s.topics.job = {id: t.id, endsAt: s.marketTime + t.seconds};
+        s.topics.job = {id: t.id, endsAt: s.marketTime + studyTime(s, t.seconds)};
         break;
       }
       case 'salvage': {
@@ -1764,7 +1768,7 @@ function step(s, operation, session) {
         const at = session.world?.chunks?.find(c => c.x === chunk[0] && c.y === chunk[1] && c.z === chunk[2]);
         if (away < resonanceNear - 1 || away > resonanceFar + 1 || !at || savedAir(at, index)) throw Error('공명할 수 있는 블록이 아닙니다.');
         r.cell = cell;
-        r.until = s.marketTime + resonanceSeconds;
+        r.until = s.marketTime + resonanceSecondsOf(s);
         r.nextAt = r.until + resonanceGap(s.marketSeed, r.count);
         r.count++;
         break;
@@ -1777,7 +1781,10 @@ function step(s, operation, session) {
         if (!s.front || gain < 1) throw Error('아직 재주조로 얻을 잔향이 없습니다.');
         if (!operation.confirm) throw Error('재주조는 확인 후 진행합니다.');
         const echo = s.recast.echo + gain;
-        s.recast = {count: s.recast.count + 1, echo, mined: s.recast.mined + s.blocksMined};
+        // The echo tree's branches change only here (docs/dig-echo-tree.md §1).
+        const tree = operation.tree === undefined ? s.recast.tree : operation.tree;
+        if (!validTree(tree, echo)) throw Error('고를 수 없는 가지입니다.');
+        s.recast = {count: s.recast.count + 1, echo, mined: s.recast.mined + s.blocksMined, tree: trimTree(tree, echo)};
         s.blocksMined = 0;
         s.upgrades = Object.fromEntries(Object.keys(s.upgrades).map(k => [k, 0]));
         s.minerals = {};
@@ -1790,10 +1797,25 @@ function step(s, operation, session) {
         s.wagons = [];
         s.leftBehind = 0;
         s.sold = {cycle: -1, counts: {}};
-        for (const [id, n] of Object.entries(recastKit(echo))) {
+        for (const [id, n] of Object.entries(recastKit(echo, picked(s, 'quick_start')))) {
           if (id === 'rock') s.rocks += n;
           else s.minerals[id] = (s.minerals[id] ?? 0) + n;
         }
+        if (picked(s, 'seed_money')) s.credits = seedMoney * echo;
+        s.energy = Math.min(s.energy, energyCapOf(s));
+        break;
+      }
+      case 'pick-branch': {
+        // A tier just opened takes its first pick at once; a picked tier waits
+        // for the next recast (docs/dig-echo-tree.md §1).
+        const {tier, side} = operation ?? {};
+        if (!s.front || !Number.isSafeInteger(tier) || tier < 0 || tier >= treeOpen(s.recast.echo) || (side !== 'a' && side !== 'b'))
+          throw Error('고를 수 없는 가지입니다.');
+        if (s.recast.tree[tier]) throw Error('가지는 재주조 때 바꿉니다.');
+        const tree = [...s.recast.tree];
+        while (tree.length < tier) tree.push(null);
+        tree[tier] = side;
+        s.recast = {...s.recast, tree};
         break;
       }
       case 'take-stored': {
@@ -1853,7 +1875,7 @@ function step(s, operation, session) {
     if (found && r.cell && found.where.cell.every((v, i) => v === r.cell[i])) {
       if (resonantNow(s)) {
         const id = lumpMineral(found.base);
-        s.minerals[id] = (s.minerals[id] ?? 0) + lumpSize(cellsPerStroke(s));
+        s.minerals[id] = (s.minerals[id] ?? 0) + lumpSize(cellsPerStroke(s), s);
         if (!s.mineralLog.includes(id)) s.mineralLog.push(id);
         r.caught++;
       }
