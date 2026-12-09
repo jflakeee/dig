@@ -156,7 +156,15 @@
           <ul id="self-list"></ul>
           <p id="endings-seen" hidden></p>
           <div id="ending-replays"></div>
+          <!-- A constraint challenge to start with the cycle (docs/dig-challenges.md). -->
+          <ul id="challenge-pick" hidden></ul>
           <button id="new-cycle" hidden>새 회차 · 기억을 내려놓기</button>
+        </details>
+        <details id="challenge-book" data-tab="record" hidden>
+          <summary>도전 <span id="challenge-count"></span></summary>
+          <p id="challenge-note"></p>
+          <button id="challenge-abandon" hidden>도전 포기</button>
+          <ul id="challenge-list"></ul>
         </details>
         <details id="arrival-book" data-tab="record" hidden>
           <summary>도착 기록</summary>
