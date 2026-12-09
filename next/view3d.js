@@ -629,11 +629,51 @@ export function createView3d(canvas) {
   }
 
   // The machine and its drills (outside view), and small moving things.
-  // The sphere body is see-through (docs/dig-sphere-mounts.md §5): only a thin
-  // circle facing the camera shows its size; the fitted pieces circle it.
-  const rim = new THREE.Mesh(new THREE.RingGeometry(0.975, 1, 96), new THREE.MeshBasicMaterial({
-    color: 0xd6e0da, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, fog: false}));
-  rim.renderOrder = 9;
+  // The sphere body is a clear glass shell (docs/dig-sphere-mounts.md §5): almost
+  // invisible face-on, a cool tint and fake reflection thickening toward the
+  // edge, two window highlights and a faint inner wall on the far side. No
+  // white outline. Lit in view space, so the highlights stay put as it turns.
+  const glassMaterial = side => new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side, fog: false,
+    uniforms: {back: {value: side === THREE.BackSide ? 1 : 0}},
+    vertexShader: `
+      varying vec3 vNormal; varying vec3 vView;
+      void main() {
+        vec4 at = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vView = normalize(-at.xyz);
+        gl_Position = projectionMatrix * at;
+      }`,
+    fragmentShader: `
+      uniform float back;
+      varying vec3 vNormal; varying vec3 vView;
+      void main() {
+        vec3 n = normalize(vNormal), v = normalize(vView);
+        if (back > 0.5) n = -n;
+        float facing = clamp(dot(n, v), 0.0, 1.0);
+        float fresnel = 0.04 + 0.96 * pow(1.0 - facing, 4.0);
+        vec3 r = reflect(-v, n);
+        // A dim room seen in the glass: lighter above, darker below.
+        vec3 env = mix(vec3(0.03, 0.05, 0.06), vec3(0.30, 0.55, 0.64), smoothstep(-0.3, 0.9, r.y));
+        // Bent light near the edge: a thin cyan-to-amber band, like refraction.
+        float band = smoothstep(0.08, 0.22, facing) * (1.0 - smoothstep(0.22, 0.42, facing));
+        vec3 tint = mix(vec3(0.35, 0.75, 0.85), vec3(0.95, 0.75, 0.45), 0.5 + 0.5 * n.y);
+        vec3 keyDir = normalize(vec3(-0.45, 0.6, 0.66));
+        float key = pow(max(dot(r, keyDir), 0.0), 260.0);
+        float window = pow(max(dot(r, keyDir), 0.0), 18.0) * 0.22;
+        float soft = pow(max(dot(r, normalize(vec3(0.55, -0.35, 0.76))), 0.0), 40.0);
+        vec3 colour = env * fresnel + tint * band * 0.32 + vec3(1.0, 0.98, 0.94) * (key * 2.4 + window + soft * 0.35);
+        float alpha = clamp(fresnel * 0.5 + band * 0.12 + key + window * 0.6 + soft * 0.3, 0.0, 1.0);
+        if (back > 0.5) { colour *= 0.45; alpha *= 0.4; }
+        gl_FragColor = vec4(colour, alpha);
+      }`});
+  const glassGeometry = new THREE.SphereGeometry(1, 64, 32);
+  const rim = new THREE.Group();
+  const glassBack = new THREE.Mesh(glassGeometry, glassMaterial(THREE.BackSide));
+  const glassFront = new THREE.Mesh(glassGeometry, glassMaterial(THREE.FrontSide));
+  glassBack.renderOrder = 8;
+  glassFront.renderOrder = 9;
+  rim.add(glassBack, glassFront);
   // Small lamp heads on their mounts (the light itself is still the lamp upgrade).
   const lampHeadGeometry = new THREE.CylinderGeometry(0.09, 0.13, 0.14, 10).rotateX(Math.PI / 2).translate(0, 0, 0.07);
   const lampHeadMaterial = new THREE.MeshStandardMaterial({color: 0x7d8580, metalness: 0.6, roughness: 0.4, emissive: theme.lamp, emissiveIntensity: 0.6});
@@ -1112,7 +1152,6 @@ export function createView3d(canvas) {
     if (outside) {
       rim.position.set(...center);
       rim.scale.setScalar(body.radius);
-      rim.quaternion.copy(camera.quaternion);
     }
     // Orbit and spin speeds ease toward their targets and the angles accumulate.
     motion.orbitSpeed = damp(motion.orbitSpeed, working ? 1.2 : 0.25, 4, dt);
