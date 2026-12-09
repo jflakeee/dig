@@ -54,8 +54,16 @@ export const eternalEnding = {id: 'eternal', title: '영생', hue: 48, motion: '
   '이제는 안다. 끝나지 않으니, 끝까지 볼 수 있다.',
 ]};
 export const eternalDeaths = 10;
+// Life creation (docs/dig-creation.md §3): when the third seed is fully grown.
+export const lifeEnding = {id: 'life', title: '생명 창조', hue: 120, motion: 'grow', lines: [
+  '다른 우주의 누군가가 외계 생명을 만들었다. 그 몸에서 나는 원소를 읽었다.',
+  '같은 원소를 모았다. 탄소, 수소, 산소, 질소, 인, 황.',
+  '처음에는 아무 일도 일어나지 않았다. 그러다 움직였다.',
+  '내가 만든 것이 자라서, 내가 모르는 모양이 되었다.',
+  '어쩌면 나도 누군가 이렇게 심은 것이었는지 모른다.',
+]};
 // Endings that play when their condition is met, not chosen by habit.
-export const specialEndings = [portalEnding, eternalEnding];
+export const specialEndings = [portalEnding, eternalEnding, lifeEnding];
 export const endingById = id => endings.find(e => e.id === id) ?? specialEndings.find(e => e.id === id);
 export const endingCount = endings.length + specialEndings.length;
 // Played once all three endings have been seen (lore section 7-4): the three

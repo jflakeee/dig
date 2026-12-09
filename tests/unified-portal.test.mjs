@@ -38,7 +38,7 @@ test('building the portal spends its cost and records the portal ending', async 
 
 test('the portal ending stands apart from the three chosen by habit', () => {
   assert.equal(endingById('portal'), portalEnding);
-  assert.equal(endingCount, 5);
+  assert.equal(endingCount, 6);
   assert.notEqual(chooseEnding({research: 0, equip: 0, repair: 0}), 'portal');
   assert.equal(allEndingsSeen({endingsSeen: ['portal']}), false);
   assert.match(portalEnding.lines.join(' '), /내가 포탈을 만들면서 시작되었다/);

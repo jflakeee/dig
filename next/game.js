@@ -7,6 +7,7 @@ import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
 import { singularity, horizon, tide, dilation } from './void.js';
+import { seedElements, growSeconds, growth as seedGrowth, grownCount, lifeSeeds, stageLabel, harvestYield } from './life.js';
 import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, sortTopic } from './vault.js';
@@ -988,6 +989,12 @@ function playEnding(id) {
         const tx = [-1 + 2 * f, 1, 1 - 2 * f, -1][edge] * side, ty = [-1, -1 + 2 * f, 1, 1 - 2 * f][edge] * side;
         x = w / 2 + (Math.cos(d.a) * w * 0.6) * (1 - pull) + tx * pull;
         y = h / 2 + (Math.sin(d.a) * h * 0.6) * (1 - pull) + ty * pull;
+      } else if (d.as.motion === 'grow') {
+        // Points rise from one seed and spread into a shape of their own.
+        const p = Math.min(1, k / 20);
+        const spread = Math.min(w, h) * 0.35 * p * d.s;
+        x = w / 2 + Math.cos(d.a) * spread * (0.6 + 0.4 * Math.sin(k * 0.3 + d.r * 6));
+        y = h * 0.8 - p * h * 0.45 * d.r + Math.sin(d.a) * spread * 0.5;
       } else if (d.as.motion === 'loop') {
         // The same ring every six seconds, each pass a little different.
         const pass = Math.floor(k / 6), f = (k % 6) / 6;
@@ -1519,6 +1526,39 @@ function showTrainStrip() {
 // The machine's own recovered memory, one recollection per body part found.
 // Changed history (docs/dig-time-travel.md §4): the causes held and not yet
 // chosen, then what was kept, destroyed and how often the world folded.
+// Life seeds (docs/dig-creation.md §3): made from elements and an alien find,
+// planted in a warehouse chunk or on a planet's ground, grown by market time.
+function showLife() {
+  const aliens = (save?.finds ?? []).filter(p => findById(p.kind)?.category === 'alien');
+  const seeds = save?.seeds ?? [];
+  const open = !!save?.front && (seeds.length > 0 || aliens.length > 0);
+  el('life-book').hidden = !open;
+  if (!panel || !open) return;
+  const time = save.marketTime ?? 0;
+  setText(el('life-count'), '· 씨앗 ' + seeds.length + ' · 다 자람 ' + grownCount(save) + ' / ' + lifeSeeds);
+  const lacking = Object.entries(seedElements).filter(([e, g]) => (save.elements?.[e] ?? 0) < g);
+  setText(el('life-note'), '재료: ' + Object.entries(seedElements).map(([e, g]) => e + ' ' + g).join(' · ') + ' + 외계 생명 발견물 1점' +
+    (lacking.length ? ' · 부족 ' + lacking.map(([e]) => e).join('·') : '') + ' · 창고 청크나 행성 지표에서 심음 · 시장 시간 ' + growSeconds / 60 + '분에 다 자람');
+  el('make-seed').disabled = !aliens.length || lacking.length > 0;
+  el('make-seed').onclick = () => write({type: 'make-seed', find: aliens[0].id}, () => message('생명 씨앗 · ' + findById(aliens[0].kind).name + '에서'));
+  const here = world.plantable(pos);
+  syncRows(el('seed-list'), seeds.map(p => ({key: p.id})), () => {
+    const li = document.createElement('li');
+    const act = document.createElement('button');
+    li.append(document.createElement('span'), act);
+    return li;
+  }, (li, {key}) => {
+    const p = save.seeds.find(q => q.id === key), g = seedGrowth(p, time);
+    setText(li.firstChild, stageLabel(g) + (p.plantedAt === null ? '' : ' · ' + Math.floor(g * 100) + '% · ' + layers[p.layer].label) + (p.harvested ? ' · 거둠' : ''));
+    const act = li.lastChild;
+    act.hidden = p.harvested || (p.plantedAt !== null && g < 1);
+    setText(act, p.plantedAt === null ? '여기에 심기' : '거두기');
+    act.disabled = p.plantedAt === null && !here;
+    act.onclick = () => p.plantedAt === null
+      ? write({type: 'plant-seed', id: key}, () => message('씨앗을 심었습니다 · ' + layers[save.layer].label))
+      : write({type: 'harvest-seed', id: key}, () => message('생명에서 거둠 · 석탄 +' + harvestYield.coal + ' · 석회암 +' + harvestYield.limestone));
+  });
+}
 function showHistory() {
   const held = (save?.finds ?? []).filter(p => causeIds.includes(p.kind));
   const open = !!save?.front && (historyTouched(save) || held.length > 0);
@@ -1654,6 +1694,7 @@ function showMenu() {
   showSelf();
   showArrivals();
   showHistory();
+  showLife();
   showTrain();
   showCraft();
   showHub();
@@ -1941,7 +1982,7 @@ async function write(op, after) {
   hud();
   const type = op?.type ?? op;
   try {
-    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','take-stored','repair-hull','patch-hull','resonate','bounce'].includes(type)
+    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','take-stored','repair-hull','patch-hull','resonate','bounce','plant-seed'].includes(type)
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
@@ -1950,6 +1991,8 @@ async function write(op, after) {
     }
     const before = save;
     save = await commit(save.revision, op, session);
+    // Life creation plays when the third seed is fully grown, whatever the work was.
+    if (save.endingsSeen.includes('life') && !before.endingsSeen?.includes('life')) setTimeout(() => playEnding('life'), 1200);
     // Pieces the save flung out of a full train join this world.
     if (save.session?.world) world.syncEjected(save.session.world.chunks);
     if (save.rocks > before.rocks && ['collect','laser','drill'].includes(type)) lastRockGain = age;

@@ -798,6 +798,11 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     get elapsed() { return elapsed; },
     // Chunks inward now and at most so far, in the black hole only.
     get depth() { return isVoid(layer) ? {now: voidDepth(seed, center), deepest} : null; },
+    // Life takes root in a warehouse chunk or on a planet's ground (docs/dig-creation.md §3-2).
+    plantable(p) {
+      const c = chunks.get(p.map(v => chunkOf(Math.floor(v))).join(','));
+      return !!c && (c.kind === 'warehouse' || !!c.surface);
+    },
     // Past the event horizon once, no portal lets the machine through.
     get sealed() { return isVoid(layer) && deepest >= horizon; },
     get hazard() { return chunks.get('0,0,0')?.hazard; },
