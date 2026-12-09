@@ -476,8 +476,10 @@ section button {
 #singularity h2 { margin: 0 0 8px; letter-spacing: 0.2em; }
 #singularity p { margin: 0 0 20px; }
 .singularity-choices { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
-#law-list button[aria-pressed="true"] { border-color: #e8c47a; color: #ffe6b0; background: #2a2112; }
-#law-list button[aria-pressed="true"]::before { content: '✓ '; }
+#law-list button[aria-pressed="true"],
+#tree-list button[aria-pressed="true"] { border-color: #e8c47a; color: #ffe6b0; background: #2a2112; }
+#law-list button[aria-pressed="true"]::before,
+#tree-list button[aria-pressed="true"]::before { content: '✓ '; }
 #ending {
   position: fixed;
   inset: 0;
@@ -1405,3 +1407,27 @@ section .item-detail button {
   color: var(--muted, #9aa6a8);
   font-size: var(--text-s);
 }
+
+/* The echo tree: a tier per row, its two branches side by side. */
+#tree-list {
+  margin: 4px 0 12px;
+  padding-left: 0;
+  list-style: none;
+}
+#tree-list li {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid #ffffff0d;
+}
+#tree-list li > span { grid-column: 1 / -1; }
+#tree-list button {
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 8px;
+  text-align: left;
+  white-space: normal;
+}
+#tree-list button small { display: block; opacity: 0.75; }
