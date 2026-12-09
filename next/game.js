@@ -1,5 +1,5 @@
 import { bank, clock } from './offline.js';
-import { bankCapOf, longRestCap, picked as treePicked } from './echo-tree.js';
+import { bankCapOf, longRestCap, picked as treePicked, tiers as treeTiers, branches as treeBranches, treeOpen, trimTree } from './echo-tree.js';
 import { formatNumber, setNotation, notation } from './numbers.js';
 import { clueSteps, withWarehouseLine } from './pure.js';
 import { intersectStone } from './rock-shapes.js';
@@ -1454,20 +1454,29 @@ function showPortalTarget() {
 // Recasting preview: the echo it would bring, the cut after, the starting
 // kit and what goes and stays (docs/dig-recast.md §6).
 const kitText = kit => Object.entries(kit).map(([id, n]) => mineralName(id) + ' ' + num(n)).join(' · ');
+// The save as the coming recast would leave the tree, for the preview.
+const treeView = () => ({recast: {...save.recast, tree: treeDraft ?? treeNow()}});
 function showRecast() {
   const echo = save.recast?.echo ?? 0, gain = echoGain(save), next = echo + gain;
   el('recast-go').hidden = !gain;
   el('recast-go').disabled = false;
   setText(el('recast-note'), gain
-    ? '재주조 · 잔향 ' + echo + ' → ' + next + ' (+' + gain + ') · 절삭 ×' + echoBoostOf(echo, echoStepOf(save)).toFixed(2) + ' → ×' + echoBoostOf(next, echoStepOf(save)).toFixed(2) +
-      ' · 시작 재료: ' + kitText(recastKit(next, treePicked(save, 'quick_start'))) + ' · 초기화: 강화·화물칸·크레딧·광물 · 보존: 연구·도감·자동화·장비·수집품'
+    ? '재주조 · 잔향 ' + echo + ' → ' + next + ' (+' + gain + ') · 절삭 ×' + echoBoostOf(echo, echoStepOf(save)).toFixed(2) + ' → ×' + echoBoostOf(next, echoStepOf(treeView())).toFixed(2) +
+      ' · 시작 재료: ' + kitText(recastKit(next, treePicked(treeView(), 'quick_start'))) + ' · 초기화: 강화·화물칸·크레딧·광물 · 보존: 연구·도감·자동화·장비·수집품' +
+      (draftDiffers() ? ' · 잔향 나무 선택 변경' : '')
     : '재주조 · 잔향 ' + echo + (echo ? ' (절삭 ×' + echoBoostOf(echo, echoStepOf(save)).toFixed(2) + ')' : '') + ' · 다음 잔향까지 ' + num(blocksToNextEcho(save)) + '블록');
 }
 el('recast-go').onclick = () => {
   const echo = save.recast?.echo ?? 0, next = echo + echoGain(save);
-  ask('재주조하면 강화·화물칸·크레딧·광물이 초기화됩니다. 잔향 ' + echo + ' → ' + next + ', 절삭 ×' + echoBoostOf(next, echoStepOf(save)).toFixed(2) + '.', () => {
+  ask('재주조하면 강화·화물칸·크레딧·광물이 초기화됩니다. 잔향 ' + echo + ' → ' + next + ', 절삭 ×' + echoBoostOf(next, echoStepOf(treeView())).toFixed(2) + '.', () => {
     if (blocked(el('recast-go'), message)) return;
-    write({type: 'recast', confirm: true}, () => message('재주조 완료 · 잔향 ' + save.recast.echo + ' · 절삭 ×' + echoBoost(save).toFixed(2)));
+    const before = treeOpen(echo);
+    const op = draftDiffers() ? {type: 'recast', confirm: true, tree: trimTree(treeDraft, next)} : {type: 'recast', confirm: true};
+    write(op, () => {
+      treeDraft = null;
+      const opened = treeOpen(save.recast.echo) - before;
+      message('재주조 완료 · 잔향 ' + save.recast.echo + ' · 절삭 ×' + echoBoost(save).toFixed(2) + (opened > 0 ? ' · 잔향 나무 ' + opened + '단 열림' : ''));
+    });
   }, {yes: '재주조', no: '취소'});
 };
 // Upgrade rows in fixed order, updated in place.
@@ -1569,6 +1578,59 @@ function showLife() {
   });
 }
 // The record of new worlds and what their laws do now.
+// The echo tree (docs/dig-echo-tree.md §4). An empty open tier picks at
+// once; a picked one, or one the coming recast opens, goes into a draft the
+// recast applies.
+let treeDraft = null;
+const treeNow = () => save?.recast?.tree ?? [];
+const draftDiffers = () => !!treeDraft && JSON.stringify(trimTree(treeDraft, nextEcho())) !== JSON.stringify(trimTree(treeNow(), nextEcho()));
+const nextEcho = () => (save?.recast?.echo ?? 0) + echoGain(save);
+function showTree() {
+  const echo = save?.recast?.echo ?? 0, next = nextEcho();
+  const open = !!save?.front && treeOpen(next) > 0;
+  el('echo-tree').hidden = !open;
+  if (!panel || !open) return;
+  const now = treeNow(), draft = treeDraft ?? now;
+  setText(el('tree-count'), '· ' + treeOpen(echo) + ' / ' + treeTiers.length + '단');
+  setText(el('tree-note'), '잔향은 쓰지 않습니다. 단마다 가지 하나 · 고른 가지는 재주조 때 바꿉니다' +
+    (draftDiffers() ? ' · 바뀐 선택은 다음 재주조에 적용' : ''));
+  syncRows(el('tree-list'), treeTiers.map((_, i) => ({key: String(i)})), () => {
+    const li = document.createElement('li');
+    li.append(document.createElement('span'));
+    for (const side of ['a', 'b']) {
+      const b = document.createElement('button');
+      b.dataset.side = side;
+      li.append(b);
+    }
+    return li;
+  }, (li, {key}) => {
+    const i = Number(key), tier = treeTiers[i], openNow = echo >= tier.at, openNext = next >= tier.at;
+    setText(li.firstChild, (i + 1) + '단 · 잔향 ' + tier.at + (openNow ? '' : openNext ? ' · 재주조 후 열림' : ' 필요') +
+      (draft[i] && draft[i] !== now[i] ? ' · 다음 재주조에 바뀜' : ''));
+    for (const b of li.querySelectorAll('button')) {
+      const side = b.dataset.side, branch = treeBranches[tier[side]];
+      b.innerHTML = '';
+      b.append(branch.label);
+      const small = document.createElement('small');
+      small.textContent = branch.effect;
+      b.append(small);
+      b.disabled = !openNext;
+      b.setAttribute('aria-pressed', String(draft[i] === side));
+      b.onclick = () => {
+        if (openNow && !now[i]) {
+          write({type: 'pick-branch', tier: i, side}, () => message('잔향 나무 · ' + branch.label));
+          return;
+        }
+        treeDraft = [...(treeDraft ?? now)];
+        while (treeDraft.length <= i) treeDraft.push(null);
+        treeDraft[i] = side;
+        if (!draftDiffers()) treeDraft = null;
+        showTree();
+        showRecast();
+      };
+    }
+  });
+}
 function showUniverse() {
   const u = save?.universe;
   const open = !!u?.count;
@@ -1718,6 +1780,7 @@ function showMenu() {
   showHistory();
   showLife();
   showUniverse();
+  showTree();
   showTrain();
   showCraft();
   showHub();
