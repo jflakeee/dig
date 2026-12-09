@@ -988,6 +988,13 @@ function playEnding(id) {
         const tx = [-1 + 2 * f, 1, 1 - 2 * f, -1][edge] * side, ty = [-1, -1 + 2 * f, 1, 1 - 2 * f][edge] * side;
         x = w / 2 + (Math.cos(d.a) * w * 0.6) * (1 - pull) + tx * pull;
         y = h / 2 + (Math.sin(d.a) * h * 0.6) * (1 - pull) + ty * pull;
+      } else if (d.as.motion === 'loop') {
+        // The same ring every six seconds, each pass a little different.
+        const pass = Math.floor(k / 6), f = (k % 6) / 6;
+        const radius = Math.min(w, h) * (0.25 + 0.02 * Math.sin(pass * 7.1 + d.a * 3) * (0.5 + d.r));
+        const angle = d.a + f * Math.PI * 2;
+        x = w / 2 + Math.cos(angle) * radius;
+        y = h / 2 + Math.sin(angle) * radius;
       } else {
         // Time turning without end.
         const radius = Math.min(w, h) * (0.05 + 0.45 * d.r);
@@ -2934,13 +2941,16 @@ function tick(dt) {
     // Collisions and blasts shake the camera in proportion to the damage; lava burns without a jolt.
     if (cause !== 'lava' && cause !== 'tide') trauma = Math.min(1, trauma + loss / 15);
     if (!hull) {
+      const eternal = save.endingsSeen.includes('eternal');
       write({type:'reboot',loss:cargoLoss(cause,origin,pos,yaw,pitch)}, () => {
         age = 0;
         loadWorld();
-        message('기체 파손 · 재기동');
+        message('기체 파손 · 재기동' + (studied(save, 'continuous_mind') ? ' · 연속 의식: 손실 없음' : ''));
         // The death ending, told in text only; play goes on after it.
         el('memory-line').textContent = deathEnding(cause);
         memoryUntil = age + 12;
+        // The tenth death after continuous mind is eternal life (docs/dig-creation.md §2).
+        if (!eternal && save.endingsSeen.includes('eternal')) setTimeout(() => playEnding('eternal'), 1500);
       });
       return;
     }

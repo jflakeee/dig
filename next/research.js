@@ -52,6 +52,8 @@ const topicTable = [
   ['portal_tuning_far', '포탈 조율 Ⅲ', 'portal_tuning_deep', 90, {Pt: 2, W: 2, C: 4}, 450, '포탈 목적지 선택: 외계행성'],
   // The black hole (docs/dig-black-hole.md §2): shown only after a recast.
   ['portal_tuning_void', '포탈 조율 Ⅴ', 'portal_tuning_far', 120, {W: 4, Pt: 3, Au: 2}, 600, '포탈 목적지 선택: 블랙홀', 0, 1],
+  // Eternal life (docs/dig-creation.md §2): after an ending, death costs nothing.
+  ['continuous_mind', '연속 의식', null, 100, {Si: 3, Au: 2, Li: 2}, 500, '기체 파손 재기동 시 드릴 손상·화물 손실 없음', 1],
   // After an ending the exchanger is known for a small portal (docs/dig-exchanger.md §3):
   // these show only once that many endings have been seen.
   ['exchanger_twin', '교환기 증설 Ⅰ', null, 60, {Ni: 2, Si: 4, Cu: 2}, 240, '교환기 +1 (장비) · 보관 중인 교환기는 분해를 함께 나름', 1],

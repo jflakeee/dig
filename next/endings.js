@@ -44,8 +44,20 @@ export const portalEnding = {id: 'portal', title: '포탈 제작', hue: 150, mot
   '이 모든 것은 내가 포탈을 만들면서 시작되었다.',
   '그리고 나는 방금, 또 하나의 포탈을 만들었다.',
 ]};
-export const endingById = id => endings.find(e => e.id === id) ?? (id === portalEnding.id ? portalEnding : undefined);
-export const endingCount = endings.length + 1;
+// Eternal life (docs/dig-creation.md §2): after continuous mind, the tenth
+// death brings it, once. The same scene repeats, a little different each time.
+export const eternalEnding = {id: 'eternal', title: '영생', hue: 48, motion: 'loop', lines: [
+  '열 번째로 눈을 떴다. 아니, 몇 번째인지는 이제 중요하지 않다.',
+  '죽을 때마다 같은 더미, 같은 어둠, 같은 첫 회전.',
+  '하지만 매번 아주 조금씩 다르다. 쌓인 물건의 각도, 빛이 드는 틈.',
+  '저주라고 생각한 적이 있다. 끝나지 않는 일이니까.',
+  '이제는 안다. 끝나지 않으니, 끝까지 볼 수 있다.',
+]};
+export const eternalDeaths = 10;
+// Endings that play when their condition is met, not chosen by habit.
+export const specialEndings = [portalEnding, eternalEnding];
+export const endingById = id => endings.find(e => e.id === id) ?? specialEndings.find(e => e.id === id);
+export const endingCount = endings.length + specialEndings.length;
 // Played once all three endings have been seen (lore section 7-4): the three
 // accounts stand side by side and none cancels the others. Its motion runs
 // all three endings' motions together, each in its own colour.
