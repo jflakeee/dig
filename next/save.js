@@ -28,6 +28,7 @@ import { validEra, eraTopic, dialEras, goodsShare, intactEra, tableLayer, causeI
 import { freshVault, validVault, routes, inVault, vaultFee } from './vault.js';
 import { freshResonance, validResonance, resonanceSecondsOf, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
 import { freshRecast, validRecast, echoTotal, echoGain, recastKit } from './recast.js';
+import { freshChallenge, validChallenge, challengeIds, banned, researchCost } from './challenges.js';
 import { picked, treeOpen, validTree, trimTree, seedMoney, priceBonus, studyTime } from './echo-tree.js';
 import { automations, fresh as freshAutomation, validAutomation, repairThresholds, defaultRepairBelow } from './automation.js';
 import { winChance, maxPieces, baseValue, validMultiple, validGambleLog } from './gamble.js';
@@ -45,7 +46,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 53;
+export const saveVersion = 54;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -187,6 +188,8 @@ export const migrations = {
   51: s => ({...s, universe: freshUniverse()}),
   // The echo tree (docs/dig-echo-tree.md §5): no branch picked yet.
   52: s => ({...s, recast: {...s.recast, tree: []}}),
+  // Constraint challenges (docs/dig-challenges.md §3): none run or done.
+  53: s => ({...s, challenge: freshChallenge()}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -663,6 +666,7 @@ const fresh = () => ({
   keep: [],
   cycles: 0,
   recast: freshRecast(),
+  challenge: freshChallenge(),
   resonance: freshResonance(),
   layer: 'dump',
   portalTarget: 'dump',
@@ -728,7 +732,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && validReached(s.voidReached) && Number.isSafeInteger(s.deaths) && s.deaths >= 0 && validSeeds(s.seeds) && validUniverse(s.universe) && layerOpen(s, s.portalTarget) && validEra(s.era) && validEra(s.portalEra) && validHistory(s.history) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
+    validUpgrades(s.upgrades) && validRecast(s.recast) && validChallenge(s.challenge) && validResonance(s.resonance) && validLayer(s.layer) && validReached(s.voidReached) && Number.isSafeInteger(s.deaths) && s.deaths >= 0 && validSeeds(s.seeds) && validUniverse(s.universe) && layerOpen(s, s.portalTarget) && validEra(s.era) && validEra(s.portalEra) && validHistory(s.history) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy, energyCapOf(s)) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -1008,6 +1012,9 @@ export async function commit(revision, operation, session) {
 function step(s, operation, session) {
     const type = operation?.type ?? operation;
     let found = null, swallowed = null;
+    // A running challenge refuses its banned work (docs/dig-challenges.md §1).
+    const ban = banned(s, counterFor(type, operation), type, operation);
+    if (ban) throw Error(ban);
     // Active work draws on the energy buffer; a failed operation throws and the save is untouched.
     // A held exchanger link carries a decomposition instead of its energy.
     const cost = type === 'decompose' && decompositionPreview(s, operation) && linkPiece(s) ? 0 : energyCost[type] ?? 0;
@@ -1264,7 +1271,8 @@ function step(s, operation, session) {
         s.topics = freshTopics();
         s.research = [];
         s.researchJob = null;
-        s.automation = freshAutomation();
+        // A by-hand challenge done keeps the automation studies (docs/dig-challenges.md §2).
+        s.automation = s.challenge.done.includes('by_hand') ? {...freshAutomation(), unlocked: [...s.automation.unlocked], off: [...s.automation.off]} : freshAutomation();
         s.mounts = [];
         s.finds = s.finds.filter(p => findById(p.kind)?.category !== 'equipment');
         s.parts = {};
@@ -1475,8 +1483,9 @@ function step(s, operation, session) {
         const study = studies[operation?.kind];
         if (!s.front || !study || s.research.includes(study.kind) || s.researchJob ||
           !s.finds.some(p => p.kind === study.kind)) throw Error('분석할 수 없습니다.');
-        for (const [e, g] of Object.entries(study.cost)) if ((s.elements[e] ?? 0) < g) throw Error('분석에 필요한 원소가 부족합니다.');
-        for (const [e, g] of Object.entries(study.cost)) {
+        const studyCost = researchCost(s, study.cost);
+        for (const [e, g] of Object.entries(studyCost)) if ((s.elements[e] ?? 0) < g) throw Error('분석에 필요한 원소가 부족합니다.');
+        for (const [e, g] of Object.entries(studyCost)) {
           s.elements[e] -= g;
           if (s.elements[e] <= 1e-12) delete s.elements[e];
         }
@@ -1553,10 +1562,11 @@ function step(s, operation, session) {
         // One topic at a time; its prerequisite first. Element grams are spent at the start.
         const t = topics[operation?.id];
         if (!s.front || !t || !topicShown(s, t.id) || studied(s, t.id) || s.topics.job || (t.needs && !studied(s, t.needs))) throw Error('연구할 수 없는 주제입니다.');
-        for (const [e, g] of Object.entries(t.elements)) if ((s.elements[e] ?? 0) < g) throw Error('연구에 필요한 원소가 부족합니다.');
+        const topicCost = researchCost(s, t.elements);
+        for (const [e, g] of Object.entries(topicCost)) if ((s.elements[e] ?? 0) < g) throw Error('연구에 필요한 원소가 부족합니다.');
         if (s.energy < t.energy) throw Error('에너지 부족 · 필요 ' + t.energy + ' (보유 ' + s.energy + ')');
         s.energy -= t.energy;
-        for (const [e, g] of Object.entries(t.elements)) {
+        for (const [e, g] of Object.entries(topicCost)) {
           s.elements[e] -= g;
           if (s.elements[e] <= 1e-12) delete s.elements[e];
         }
@@ -1675,10 +1685,18 @@ function step(s, operation, session) {
         if (amount <= lot.estimate) s.insight.lowBid = true;
         break;
       }
-      case 'new-cycle':
+      case 'abandon-challenge':
+        if (!s.challenge.active) throw Error('진행 중인 도전이 없습니다.');
+        s.challenge = {...s.challenge, active: null};
+        break;
+      case 'new-cycle': {
         // Only memory starts over: body parts, read films, habits and this run's
         // ending. Work records -- inventory, equipment, research, credits -- remain.
         if (!s.ending) throw Error('엔딩을 본 뒤에 새 회차를 시작할 수 있습니다.');
+        // A challenge may start with the cycle; one already done is not run again.
+        const challenge = operation?.challenge ?? null;
+        if (challenge !== null && (!challengeIds.includes(challenge) || s.challenge.done.includes(challenge))) throw Error('고를 수 없는 도전입니다.');
+        s.challenge = {...s.challenge, active: challenge};
         s.insight.rebirth = true;
         s.selfParts = [];
         s.memoryLog = [];
@@ -1689,6 +1707,7 @@ function step(s, operation, session) {
         s.history.destroyed = [];
         s.finds = s.finds.filter(p => !causeIds.includes(p.kind));
         break;
+      }
       case 'keep-cause':
       case 'destroy-cause': {
         // A cause held in storage is kept (its change written into the present)
@@ -1920,6 +1939,8 @@ function step(s, operation, session) {
       if (part && s.selfParts.length === selfParts.length) {
         s.ending = chooseEnding(s.actions);
         if (!s.endingsSeen.includes(s.ending)) s.endingsSeen.push(s.ending);
+        // The cycle ran to its ending with the ban kept: the challenge is done.
+        if (s.challenge.active) s.challenge = {active: null, done: [...s.challenge.done, s.challenge.active]};
       }
     } else if (d?.kind === 'capsule') {
       const element = capsuleElement(d.sample, s.elementLog, d.rare ? capsuleGuarantee : s.capsuleMisses);

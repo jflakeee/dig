@@ -110,3 +110,13 @@ test('the slow law doubles market time outside the black hole', async t => {
   s = await commit(s.revision, 'checkpoint', session());
   assert.ok(Math.abs(s.marketTime - before - 10) < 1e-6);
 });
+
+test('a by-hand challenge done keeps the automation studies through a new world', async t => {
+  const data = mockStorage(t);
+  const session = atSingularity(41);
+  start(data, {layer: 'black_hole', transited: true, seeds: [grown], topics: {done: ['mineral_assay'], job: null},
+    automation: {unlocked: ['sell', 'repair'], off: ['repair'], job: null}, challenge: {active: null, done: ['by_hand']}});
+  const offer = lawOffer(freshUniverse(), readSave().marketSeed);
+  const s = await commit(readSave().revision, {type: 'new-world', laws: offer.slice(0, 2)}, session);
+  assert.deepEqual([s.automation.unlocked, s.automation.off, s.topics.done], [['sell', 'repair'], ['repair'], []]);
+});

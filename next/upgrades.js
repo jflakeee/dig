@@ -1,5 +1,6 @@
 import { universeCut } from './universe.js';
 import { picked, deepStep, upgradeDiscount } from './echo-tree.js';
+import { mountReward } from './challenges.js';
 import { maxLamps, glowMax } from './lamps.js';
 // Upgrades bought with minerals (docs/dig-upgrades-camera-automation-trade-gamble.md 2).
 // The next level costs the base cost times that level; no upgrade has a top
@@ -27,7 +28,7 @@ export const milestones = {
 export const milestonesReached = (s, id) => (milestones[id]?.levels ?? []).filter(l => level(s, id) >= l).length;
 export const nextMilestone = (s, id) => milestones[id]?.levels.find(l => level(s, id) < l) ?? null;
 // Mounts the body has: from its size, plus the body milestones.
-export const mountBonus = s => 4 * milestonesReached(s, 'body');
+export const mountBonus = s => 4 * milestonesReached(s, 'body') + mountReward(s);
 export const level = (s, id) => s?.upgrades?.[id] ?? 0;
 // How far the collector draws in drops, from the machine's centre (docs/dig-survivor-loop.md §1).
 export const baseCollectorRange = 2.5;
