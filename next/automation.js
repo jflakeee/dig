@@ -18,7 +18,8 @@ export const fresh = () => ({unlocked: [], off: [], job: null});
 export const repairThresholds = [30, 50, 70, 90];
 export const defaultRepairBelow = 50;
 export const nextThreshold = at => repairThresholds[(repairThresholds.indexOf(at) + 1) % repairThresholds.length];
-export const isOn = (s, id) => !!s?.automation?.unlocked.includes(id) && !s.automation.off.includes(id);
+// Off for the whole of a by-hand challenge (docs/dig-challenges.md).
+export const isOn = (s, id) => !!s?.automation?.unlocked.includes(id) && !s.automation.off.includes(id) && s.challenge?.active !== 'by_hand';
 export const validAutomation = a => !!a && Array.isArray(a.unlocked) && Array.isArray(a.off) &&
   a.unlocked.every(id => automations[id]) && new Set(a.unlocked).size === a.unlocked.length &&
   a.off.every(id => a.unlocked.includes(id)) && new Set(a.off).size === a.off.length &&

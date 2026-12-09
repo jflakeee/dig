@@ -1,6 +1,7 @@
 // The portal's era dial (docs/dig-time-travel.md §2): the portal was a time
 // machine all along. Earth destinations only; a planet is always "now".
 // All numbers are trial values.
+import { wearReward } from './challenges.js';
 export const eras = {
   before: {label: '사고 전'},
   accident: {label: '사고 날'},
@@ -43,7 +44,7 @@ export const collapseLine = '사고를 막았다. 그러자 포탈을 만든 나
 // The kept changes, as numbers.
 export const goodsCut = (s, layer) => changed(s, 'proto_coil') && layer === 'dump' ? 0.7 : 1;
 export const formScale = s => changed(s, 'phase_board') ? 0.7 : 1;
-export const wearScale = s => changed(s, 'spare_cell') ? 0.8 : 1;
+export const wearScale = s => (changed(s, 'spare_cell') ? 0.8 : 1) * wearReward(s);
 // A film read before the accident gives one fragment more; the kept lab
 // journal brings that bonus to every era.
 export const filmBonus = s => s?.era === 'before' || changed(s, 'lab_journal') ? 1 : 0;
