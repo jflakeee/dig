@@ -18,6 +18,7 @@ import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, sa
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
 import { maxLamps } from './lamps.js';
+import { seedElements, harvestYield, growth, grownCount, lifeSeeds, validSeeds, maxSeeds } from './life.js';
 import { validDeepest, isVoid, voidDepth, timeScale, capsuleChance, horizon, singularity, validReached, bounceCondition } from './void.js';
 import { layers, validLayer, layerOpen, isPlanet, timeless } from './layers.js';
 import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainMax } from './beyond.js';
@@ -42,7 +43,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 50;
+export const saveVersion = 51;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -178,6 +179,8 @@ export const migrations = {
   48: s => ({...s, voidReached: 0}),
   // Deaths counted for eternal life (docs/dig-creation.md §2).
   49: s => ({...s, deaths: 0}),
+  // Life seeds, made, planted and grown (docs/dig-creation.md §3).
+  50: s => ({...s, seeds: []}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -656,6 +659,7 @@ const fresh = () => ({
   era: 'now',
   voidReached: 0,
   deaths: 0,
+  seeds: [],
   portalEra: 'now',
   history: freshHistory(),
   vault: freshVault(),
@@ -713,7 +717,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && validReached(s.voidReached) && Number.isSafeInteger(s.deaths) && s.deaths >= 0 && layerOpen(s, s.portalTarget) && validEra(s.era) && validEra(s.portalEra) && validHistory(s.history) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
+    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && validReached(s.voidReached) && Number.isSafeInteger(s.deaths) && s.deaths >= 0 && validSeeds(s.seeds) && layerOpen(s, s.portalTarget) && validEra(s.era) && validEra(s.portalEra) && validHistory(s.history) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -934,7 +938,7 @@ export function restoreShare(s) {
 // makes the rest load again. The world in play is tried first (it is the
 // largest and is rebuilt on the spot), then every other part. Returns
 // {key, repaired} or null when no single part explains it.
-export const partNames = {session: '현재 세계(위치·지형)', voidReached: '특이점 기록', deaths: '재기동 기록', arrivalBeyond: '도착 지형', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
+export const partNames = {session: '현재 세계(위치·지형)', voidReached: '특이점 기록', deaths: '재기동 기록', seeds: '생명 씨앗', arrivalBeyond: '도착 지형', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
   specimens: '시료', captures: '포집 대기', auctions: '경매', bids: '입찰', sold: '이번 주기 판매 기록', pureLog: '단일 물질 도감',
   automation: '자동화', topics: '연구 주제', parts: '부품', keep: '보관 표시', elements: '원소', minerals: '광물',
   variants: '광물 세부종', recast: '재주조 기록', resonance: '공명 광맥', layer: '현재 지층', portalTarget: '포탈 목적지', vault: '분류 포탈 창고', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
@@ -1185,6 +1189,39 @@ function step(s, operation, session) {
         s.transited = true;
         s.session = null;
         break;
+      case 'make-seed': {
+        // Elements and one alien find make a life seed (docs/dig-creation.md §3-1).
+        const at = s.finds.findIndex(p => p.id === operation?.find && findById(p.kind)?.category === 'alien');
+        if (at < 0) throw Error('외계 생명 발견물이 필요합니다.');
+        for (const [e, g] of Object.entries(seedElements)) if ((s.elements[e] ?? 0) < g) throw Error('생명 씨앗에 필요한 원소가 부족합니다.');
+        if (s.seeds.length >= maxSeeds) throw Error('씨앗을 더 둘 곳이 없습니다.');
+        for (const [e, g] of Object.entries(seedElements)) {
+          s.elements[e] -= g;
+          if (s.elements[e] <= 1e-12) delete s.elements[e];
+        }
+        const [piece] = s.finds.splice(at, 1);
+        s.seeds.push({id: 'seed:' + piece.id, plantedAt: null, layer: null, harvested: false});
+        break;
+      }
+      case 'plant-seed': {
+        // Planted where life can take: a warehouse chunk or a planet's ground (§3-2).
+        const seed = s.seeds.find(p => p.id === operation?.id && p.plantedAt === null);
+        if (!seed) throw Error('심을 씨앗이 없습니다.');
+        const at = session?.world?.center;
+        const chunk = vector(at, Number.isSafeInteger) && session.world.chunks.find(c => c.x === at[0] && c.y === at[1] && c.z === at[2]);
+        if (!chunk || !(chunk.kind === 'warehouse' || chunk.surface)) throw Error('창고 청크나 행성 지표에서만 심을 수 있습니다.');
+        seed.plantedAt = s.marketTime;
+        seed.layer = s.layer;
+        break;
+      }
+      case 'harvest-seed': {
+        const seed = s.seeds.find(p => p.id === operation?.id);
+        if (!seed || seed.harvested || growth(seed, s.marketTime) < 1) throw Error('거둘 생명이 없습니다.');
+        seed.harvested = true;
+        for (let i = 0; i < harvestYield.coal; i++) grant(s, 'coal');
+        for (let i = 0; i < harvestYield.limestone; i++) grant(s, 'rock', 'limestone');
+        break;
+      }
       case 'bounce':
         // Turning back at the singularity: flung out past the horizon, the
         // machine wakes in the heap with its cargo and most of its drill (§5).
@@ -1832,6 +1869,8 @@ function step(s, operation, session) {
       finishResearch(s);
       finishAutomation(s);
       finishTopic(s);
+      // The third seed fully grown brings life creation, once (docs/dig-creation.md §3).
+      if (grownCount(s) >= lifeSeeds && !s.endingsSeen.includes('life')) s.endingsSeen.push('life');
       noticeTraces(s);
     }
     return true;

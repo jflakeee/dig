@@ -20,7 +20,7 @@ test('continuous mind shows after an ending', () => {
   assert.equal(topicShown({endingsSeen: []}, 'continuous_mind'), false);
   assert.equal(topicShown({endingsSeen: ['made']}, 'continuous_mind'), true);
   assert.equal(endingById('eternal'), eternalEnding);
-  assert.equal(endingCount, 5);
+  assert.equal(endingCount, 6);
 });
 
 test('without continuous mind death costs drill and cargo; with it, nothing', async t => {

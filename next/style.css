@@ -1364,13 +1364,15 @@ section .item-detail button {
 #resonance[hidden] { display: none; }
 /* The sorting portal's store: one row per mineral, name left, two switches right. */
 #vault-list,
-#cause-list {
+#cause-list,
+#seed-list {
   margin: 4px 0 12px;
   padding-left: 0;
   list-style: none;
 }
 #vault-list li,
-#cause-list li {
+#cause-list li,
+#seed-list li {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1378,12 +1380,14 @@ section .item-detail button {
   border-bottom: 1px solid #ffffff0d;
 }
 #vault-list li > span,
-#cause-list li > span {
+#cause-list li > span,
+#seed-list li > span {
   flex: 1;
   min-width: 0;
 }
 #vault-list button,
-#cause-list button {
+#cause-list button,
+#seed-list button {
   flex: none;
   width: auto;
   min-height: 44px;
