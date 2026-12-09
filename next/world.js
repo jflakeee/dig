@@ -1,4 +1,5 @@
 import { isVoid, voidDepth, singularity, horizon } from './void.js';
+import { lawsOf } from './universe.js';
 import { yieldAt, pureVein, pureStore, gridPoint } from './pure.js';
 import { roll } from './roll.js';
 import { arrivalHazard, senseHazard } from './hazards.js';
@@ -68,7 +69,7 @@ export function blockingCells(cells, from, step) {
 }
 // Metres within which a single-substance store's goods are drawn to the machine.
 export const storeDraw = 8;
-export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed, layer = 'dump', beyond = null, era = 'now', formScale = 1) {
+export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed, layer = 'dump', beyond = null, era = 'now', formScale = 1, universe = null) {
   seed = (saved?.seed ?? seed ?? Math.random() * 4294967296) >>> 0;
   // The Earth layer the portal reached (next/layers.js); a saved world keeps its own.
   layer = saved?.layer ?? layer;
@@ -95,6 +96,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   let cached,
     center = [0, 0, 0],
     hasMouth = true,
+    // The laws of this universe (docs/dig-creation.md §4), set by the game from the save.
+    law = lawsOf(universe),
     // The black hole: the deepest chunk reached toward the singularity (docs/dig-black-hole.md §3).
     deepest = 0;
   function chunkAt(x, y, z, create) {
@@ -149,7 +152,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   // it opens. It may open anywhere inside the chunk, not only on a face
   // (docs/dig-world-expansion.md §3-1).
   function schedulePortal(chunk, owner, id) {
-    if (random(id + 'chance') >= portalChance) return;
+    if (random(id + 'chance') >= portalChance * law.portal) return;
     // No portal opens past the event horizon (docs/dig-black-hole.md §4).
     if (isVoid(layer) && voidDepth(seed, owner) >= horizon) return;
     const face = Math.floor(random(id + 'face') * 6);
@@ -735,7 +738,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   }
   function pureAt(p) {
     const chunk = chunkAt(...p.map(Math.floor), false);
-    return chunk ? pureVein(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, trips, layer, era) : null;
+    return chunk ? pureVein(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, trips, layer, era, law.pure) : null;
   }
   // The single-substance store of the chunk holding a point, or null.
   function storeAt(p) {
@@ -786,7 +789,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     if (!entry || entry.epoch !== (chunk.epoch ?? 0)) {
       if (yields.size > 4096) yields.clear();
       const at = [chunk.x, chunk.y, chunk.z], index = localIndex(x, y, z);
-      const value = lavaCore(chunk, x, y, z) ? null : yieldAt(seed, at, chunk.epoch ?? 0, index, trips, layer, era);
+      const value = lavaCore(chunk, x, y, z) ? null : yieldAt(seed, at, chunk.epoch ?? 0, index, trips, layer, era, law);
       entry = {epoch: chunk.epoch ?? 0, value: chunk.kind === 'lava' && value ? shellYield(value, 1) : value};
       yields.set(key, entry);
     }
@@ -798,6 +801,10 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     get elapsed() { return elapsed; },
     // Chunks inward now and at most so far, in the black hole only.
     get depth() { return isVoid(layer) ? {now: voidDepth(seed, center), deepest} : null; },
+    setLaws(u) {
+      const next = lawsOf(u);
+      if (JSON.stringify(next) !== JSON.stringify(law)) { law = next; yields.clear(); }
+    },
     // Life takes root in a warehouse chunk or on a planet's ground (docs/dig-creation.md §3-2).
     plantable(p) {
       const c = chunks.get(p.map(v => chunkOf(Math.floor(v))).join(','));

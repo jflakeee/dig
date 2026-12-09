@@ -476,6 +476,8 @@ section button {
 #singularity h2 { margin: 0 0 8px; letter-spacing: 0.2em; }
 #singularity p { margin: 0 0 20px; }
 .singularity-choices { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+#law-list button[aria-pressed="true"] { border-color: #e8c47a; color: #ffe6b0; background: #2a2112; }
+#law-list button[aria-pressed="true"]::before { content: '✓ '; }
 #ending {
   position: fixed;
   inset: 0;

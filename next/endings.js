@@ -78,7 +78,15 @@ export const epilogue = {id: 'epilogue', title: '세 개의 끝', motion: 'all',
   '나는 다시 판다. 이번에는 끝을 알고서.',
 ]};
 export const allEndingsSeen = s => endings.every(e => s?.endingsSeen?.includes(e.id));
-export const playable = id => id === epilogue.id ? epilogue : endingById(id);
+// The first new world opens with the big bang (docs/dig-creation.md §4-3): a film, not an ending.
+export const bigBang = {id: 'bigbang', title: '빅뱅', hue: 30, motion: 'bang', lines: [
+  '모든 것이 한 점으로 모였다.',
+  '그 점은 무너지지 않고, 열렸다.',
+  '새 우주가 시작되었다. 이번 법칙은 내가 정했다.',
+  '언젠가 이 우주의 누군가도 포탈을 만들 것이다.',
+  '그날 모여든 더미 아래에서, 또 하나의 내가 깨어날 것이다.',
+]};
+export const playable = id => id === epilogue.id ? epilogue : id === bigBang.id ? bigBang : endingById(id);
 // Which counter a saved operation adds to, if any.
 export function counterFor(type, operation) {
   if (type === 'research' || type === 'read-film' || type === 'automate' || type === 'build-portal' || type === 'study-topic') return 'research';

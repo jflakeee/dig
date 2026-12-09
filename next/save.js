@@ -19,6 +19,7 @@ import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
 import { maxLamps } from './lamps.js';
 import { seedElements, harvestYield, growth, grownCount, lifeSeeds, validSeeds, maxSeeds } from './life.js';
+import { freshUniverse, validUniverse, lawsOf, lawOffer, pickCount, universeSale } from './universe.js';
 import { validDeepest, isVoid, voidDepth, timeScale, capsuleChance, horizon, singularity, validReached, bounceCondition } from './void.js';
 import { layers, validLayer, layerOpen, isPlanet, timeless } from './layers.js';
 import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainMax } from './beyond.js';
@@ -43,7 +44,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 51;
+export const saveVersion = 52;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -181,6 +182,8 @@ export const migrations = {
   49: s => ({...s, deaths: 0}),
   // Life seeds, made, planted and grown (docs/dig-creation.md §3).
   50: s => ({...s, seeds: []}),
+  // New worlds made from the singularity (docs/dig-creation.md §4).
+  51: s => ({...s, universe: freshUniverse()}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -292,7 +295,7 @@ function advanceMarket(s, world) {
   const prev = s.marketClock;
   if (prev && prev.seed === (world.seed ?? 0) && world.elapsed >= prev.elapsed)
     // Time outside runs faster from inside the black hole (docs/dig-black-hole.md §4).
-    s.marketTime += Math.min(world.elapsed - prev.elapsed, 30) * timeScale(world.layer);
+    s.marketTime += Math.min(world.elapsed - prev.elapsed, 30) * (isVoid(world.layer) ? timeScale(world.layer) : lawsOf(s.universe).time);
   s.marketClock = {seed: world.seed ?? 0, elapsed: world.elapsed};
 }
 function logTrade(s, text) {
@@ -364,8 +367,11 @@ function countSold(s, id, n) {
 export function sellPrice(s, op) {
   const t = tradeTarget(s, op);
   const base = t && sellQuote(sellSeed(s), marketCycle(s.marketTime), t.thing, t.key);
-  if (!base || !t.thing.mineral) return base;
-  return Math.max(1, Math.round(base * volumeFactor(soldThisCycle(s, t.thing.mineral) + 1)));
+  if (!base) return base;
+  // Each new world adds to every sale (docs/dig-creation.md §4-3).
+  const bonus = universeSale(s.universe);
+  if (!t.thing.mineral) return bonus === 1 ? base : Math.max(1, Math.round(base * bonus));
+  return Math.max(1, Math.round(base * volumeFactor(soldThisCycle(s, t.thing.mineral) + 1) * bonus));
 }
 // What decomposing the piece named by `operation` would yield, without
 // changing the save: input grams, the share lost and element grams out.
@@ -660,6 +666,7 @@ const fresh = () => ({
   voidReached: 0,
   deaths: 0,
   seeds: [],
+  universe: freshUniverse(),
   portalEra: 'now',
   history: freshHistory(),
   vault: freshVault(),
@@ -717,7 +724,7 @@ function validMinerals(s) {
     Number.isSafeInteger(s.leftBehind) && s.leftBehind >= 0 &&
     Array.isArray(s.bids) && s.bids.every(b => b && /^c\d+-\d+$/.test(b.lot) && Number.isSafeInteger(b.amount) && b.amount > 0) &&
     new Set(s.bids.map(b => b.lot)).size === s.bids.length && reservedCredits(s) <= s.credits &&
-    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && validReached(s.voidReached) && Number.isSafeInteger(s.deaths) && s.deaths >= 0 && validSeeds(s.seeds) && layerOpen(s, s.portalTarget) && validEra(s.era) && validEra(s.portalEra) && validHistory(s.history) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
+    validUpgrades(s.upgrades) && validRecast(s.recast) && validResonance(s.resonance) && validLayer(s.layer) && validReached(s.voidReached) && Number.isSafeInteger(s.deaths) && s.deaths >= 0 && validSeeds(s.seeds) && validUniverse(s.universe) && layerOpen(s, s.portalTarget) && validEra(s.era) && validEra(s.portalEra) && validHistory(s.history) && validVault(s.vault) && validFluids(s.fluids) && s.recast.echo <= echoTotal(s) && validLayout(s.drillLayout) && validAutomation(s.automation) && repairThresholds.includes(s.repairBelow) && validSold(s.sold) && Array.isArray(s.pureLog) && s.pureLog.length <= 300 && s.pureLog.every(k => typeof k === 'string' && /^[mfc]:\w{1,40}$/.test(k)) && new Set(s.pureLog).size === s.pureLog.length &&
     Number.isSafeInteger(s.gambleCount) && s.gambleCount >= 0 && validGambleLog(s.gambleLog) && validInsight(s.insight) && typeof s.portalBuilt === 'boolean' && validEnergy(s.energy) && validTopics(s.topics) && validParts(s.parts) &&
     Array.isArray(s.keep) && s.keep.length <= 200 && s.keep.every(k => typeof k === 'string' && k.length <= 60) && new Set(s.keep).size === s.keep.length &&
     Array.isArray(s.endingsSeen) && s.endingsSeen.every(id => endingById(id)) && new Set(s.endingsSeen).size === s.endingsSeen.length &&
@@ -938,7 +945,7 @@ export function restoreShare(s) {
 // makes the rest load again. The world in play is tried first (it is the
 // largest and is rebuilt on the spot), then every other part. Returns
 // {key, repaired} or null when no single part explains it.
-export const partNames = {session: '현재 세계(위치·지형)', voidReached: '특이점 기록', deaths: '재기동 기록', seeds: '생명 씨앗', arrivalBeyond: '도착 지형', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
+export const partNames = {session: '현재 세계(위치·지형)', voidReached: '특이점 기록', deaths: '재기동 기록', seeds: '생명 씨앗', universe: '신세계 기록', arrivalBeyond: '도착 지형', upgrades: '강화', mounts: '장착 장비', finds: '보관 물품',
   specimens: '시료', captures: '포집 대기', auctions: '경매', bids: '입찰', sold: '이번 주기 판매 기록', pureLog: '단일 물질 도감',
   automation: '자동화', topics: '연구 주제', parts: '부품', keep: '보관 표시', elements: '원소', minerals: '광물',
   variants: '광물 세부종', recast: '재주조 기록', resonance: '공명 광맥', layer: '현재 지층', portalTarget: '포탈 목적지', vault: '분류 포탈 창고', wagons: '화물칸', drillLayout: '드릴 배치', insight: '깨달음 기록', energy: '에너지'};
@@ -987,7 +994,7 @@ export async function commit(revision, operation, session) {
     // The body may have grown: the mounts follow it.
     fitMounts(s);
     // Turning back at the singularity shows where the machine was, then leaves it.
-    if (session && (operation?.type ?? operation) !== 'bounce') s.session = session;
+    if (session && !['bounce', 'new-world'].includes(operation?.type ?? operation)) s.session = session;
     s.revision++;
     localStorage.setItem(saveKey, JSON.stringify(s));
     return s;
@@ -1019,7 +1026,7 @@ function step(s, operation, session) {
       // Before the first drill the laser only gathers ordinary rock.
       const seed = session.world.seed, epoch = next.epoch ?? 0;
       found = !Number.isSafeInteger(seed) ? {base: 'rock', companion: null}
-        : s.front ? yieldAt(seed, chunk, epoch, index, s.trips ?? 0, s.layer, s.era)
+        : s.front ? yieldAt(seed, chunk, epoch, index, s.trips ?? 0, s.layer, s.era, lawsOf(s.universe))
         : {base: 'rock', baseVariant: rockVariantAt(seed, chunk, epoch, index), companion: null};
       // A fitted exchanger swallows a drilled block whole: one drill's share of
       // the cut, picked per cell by the seed (docs/dig-exchanger.md §4).
@@ -1220,6 +1227,59 @@ function step(s, operation, session) {
         seed.harvested = true;
         for (let i = 0; i < harvestYield.coal; i++) grant(s, 'coal');
         for (let i = 0; i < harvestYield.limestone; i++) grant(s, 'rock', 'limestone');
+        break;
+      }
+      case 'new-world': {
+        // Into the singularity: a new universe on laws of the machine's choosing,
+        // everything but the records and the memory starting over (§4).
+        if (!isVoid(s.layer) || !s.front || !session || voidDepth(session.world?.seed ?? 0, session.world?.center ?? [0, 0, 0]) < singularity)
+          throw Error('특이점에 닿지 않았습니다.');
+        if (grownCount(s) < 1) throw Error('다 자란 생명이 필요합니다.');
+        const offer = lawOffer(s.universe, s.marketSeed);
+        const picked = operation?.laws;
+        if (!Array.isArray(picked) || picked.length !== pickCount(offer) || new Set(picked).size !== picked.length || !picked.every(id => offer.includes(id)))
+          throw Error('고를 수 없는 법칙입니다.');
+        const held = Object.entries(s.minerals).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+        const lawLevels = {...s.universe.laws};
+        for (const id of picked) lawLevels[id] = (lawLevels[id] ?? 0) + 1;
+        s.universe = {count: s.universe.count + 1, laws: lawLevels, favored: picked.includes('favored') && held ? held : s.universe.favored};
+        s.voidReached++;
+        // What a recast clears, and more: research, automation, equipment, the
+        // store, the echo, elements, fluids, eras, history and seeds.
+        s.upgrades = Object.fromEntries(Object.keys(s.upgrades).map(k => [k, 0]));
+        s.minerals = {};
+        s.variants = {};
+        s.rocks = 0;
+        s.cargo = [0, 0, 0];
+        s.credits = 0;
+        s.bids = [];
+        s.wagons = [];
+        s.leftBehind = 0;
+        s.blocksMined = 0;
+        s.sold = {cycle: -1, counts: {}};
+        s.topics = freshTopics();
+        s.research = [];
+        s.researchJob = null;
+        s.automation = freshAutomation();
+        s.mounts = [];
+        s.finds = s.finds.filter(p => findById(p.kind)?.category !== 'equipment');
+        s.parts = {};
+        s.vault = freshVault();
+        s.recast = freshRecast();
+        s.resonance = freshResonance();
+        s.elements = {};
+        s.fluids = freshFluids();
+        s.link = null;
+        s.history = freshHistory();
+        s.seeds = [];
+        s.layer = 'dump';
+        s.portalTarget = 'dump';
+        s.era = 'now';
+        s.portalEra = 'now';
+        s.drillCondition = 100;
+        s.energy = energyCap;
+        s.session = null;
+        s.transited = false;
         break;
       }
       case 'bounce':
@@ -1857,7 +1917,7 @@ function step(s, operation, session) {
       else addSpecimen(s, piece);
     }
     // Moving to another space or rebooting leaves pending finds behind.
-    if (type === 'transit' || type === 'reboot' || type === 'bounce' || type === 'reset') s.captures = [];
+    if (['transit', 'reboot', 'bounce', 'new-world', 'reset'].includes(type)) s.captures = [];
     else if (session && Number.isFinite(session.world?.elapsed)) expireCaptures(s, session.world.elapsed);
     if (type === 'collect' && s.rocks === 3) s.craftReadyAt = Date.now()+fabricationMs;
     const counter = counterFor(type, operation);

@@ -32,13 +32,14 @@ const cache = new Map();
 // The vein of a chunk ([x, y, z] coordinate, generation) or null. The start
 // chunk never is one.
 // A planet may hold more pure veins (docs/dig-exoplanets.md §4).
-export function pureVein(seed, chunk, epoch, trips, layer = 'dump', era = 'now') {
+export function pureVein(seed, chunk, epoch, trips, layer = 'dump', era = 'now', lawPure = 1) {
   if (!Number.isSafeInteger(seed) || chunk.every(v => v === 0)) return null;
   const id = chunk.join(',') + ':' + (epoch ?? 0);
   // The sorted future holds three times as many (docs/dig-time-travel.md §2).
   // The black hole: more toward the singularity, all of it there (docs/dig-black-hole.md §4).
   const depth = isVoid(layer) ? voidDepth(seed, chunk) : 0;
-  const factor = layerEnv(layer).pure * pureFactor(era) * pureBoost(depth);
+  // A new world's law may double them (docs/dig-creation.md §4).
+  const factor = layerEnv(layer).pure * pureFactor(era) * pureBoost(depth) * lawPure;
   const key = seed + '/' + id + '/' + Math.min(8, trips ?? 0) + '/' + factor;
   if (cache.has(key)) return cache.get(key);
   let vein = null;
@@ -53,10 +54,14 @@ export function pureVein(seed, chunk, epoch, trips, layer = 'dump', era = 'now')
 }
 // What a block yields, a pure vein overriding the usual roll: its one mineral
 // and sub-species, no companion.
-export function yieldAt(seed, chunk, epoch, index, trips, layer = 'dump', era = 'now') {
-  const vein = pureVein(seed, chunk, epoch, trips, layer, era);
-  return vein ? {base: vein.mineral, baseVariant: vein.variant, companion: null, companionVariant: null, pure: true}
-    : blockYield(seed, chunk, epoch, index, undefined, tableLayer(layer, era));
+export function yieldAt(seed, chunk, epoch, index, trips, layer = 'dump', era = 'now', law = null) {
+  const vein = pureVein(seed, chunk, epoch, trips, layer, era, law?.pure ?? 1);
+  if (vein) return {base: vein.mineral, baseVariant: vein.variant, companion: null, companionVariant: null, pure: true};
+  // The favored mineral of a new world's law takes over some blocks (docs/dig-creation.md §4).
+  const key = chunk.join(',') + ':' + (epoch ?? 0) + ':cell' + index + ':favored';
+  if (law?.favored && roll(seed, key) < law.favorChance)
+    return {base: law.favored, baseVariant: variantOf(law.favored, roll(seed, key + '-variant')), companion: null, companionVariant: null};
+  return blockYield(seed, chunk, epoch, index, undefined, tableLayer(layer, era));
 }
 
 // Single-substance stores in warehouse chunks (docs/dig-pure-chunks.md §1):

@@ -1,3 +1,4 @@
+import { universeCut } from './universe.js';
 import { maxLamps, glowMax } from './lamps.js';
 // Upgrades bought with minerals (docs/dig-upgrades-camera-automation-trade-gamble.md 2).
 // The next level costs the base cost times that level; no upgrade has a top
@@ -65,7 +66,8 @@ export const drillSize = s => 1 + 0.35 * level(s, 'bore');
 // grows with it; otherwise an enlarged body crawls as if wedged in the rock.
 export const bodyScale = s => bodyRadius(s) / baseRadius;
 // The cut before its soft cap: drills × bore × milestones × cross-section.
-export const rawCut = s => Math.max(1, Math.round(drillCount(s) * (1 + level(s, 'bore')) * 2 ** milestonesReached(s, 'bore') * bodyScale(s) ** 2));
+// A new world's cut law and its count raise it (docs/dig-creation.md §4).
+export const rawCut = s => Math.max(1, Math.round(drillCount(s) * (1 + level(s, 'bore')) * 2 ** milestonesReached(s, 'bore') * bodyScale(s) ** 2 * universeCut(s?.universe)));
 // A visible soft cap (reports/인크리멘털 게임 설계 원칙.md, 2순위): past the
 // start t the cut grows as t·(x/t)^p. Two research topics move it (t 64 →
 // 128, p 0.8 → 0.85). A save still takes at most 256 cells (blocks.js maxCut).
