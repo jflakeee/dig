@@ -811,6 +811,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       return !!c && (c.kind === 'warehouse' || !!c.surface);
     },
     // Past the event horizon once, no portal lets the machine through.
+    get seed() { return seed; },
     get sealed() { return isVoid(layer) && deepest >= horizon; },
     get hazard() { return chunks.get('0,0,0')?.hazard; },
     sense(pos,dt,shock) { return senseHazard(this.hazard,pos,dt,trace,shock); },

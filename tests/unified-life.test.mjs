@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { commit, readSave, saveKey, migrations } from '../next/save.js';
-import { seedElements, growSeconds, growth, grownCount } from '../next/life.js';
+import { seedElements, growSeconds, growth, grownCount, livesHere, validSeeds } from '../next/life.js';
 import { endingById, lifeEnding } from '../next/endings.js';
 import { createWorld } from '../next/world.js';
 
@@ -19,7 +19,7 @@ const start = (data, extra) => data.set(saveKey, JSON.stringify({...readSave(), 
   seeds: [], finds: [], elements: {}, elementLog: Object.keys(seedElements), endingsSeen: [], marketTime: 0, marketClock: null, ...extra}));
 const eye = {id: 'f:eye', kind: 'alien_eye', variant: 'standard'};
 const sessionOf = w => ({pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: JSON.parse(JSON.stringify(w.snapshot()))});
-const seed = (n, plantedAt, extra = {}) => ({id: 'seed:' + n, plantedAt, layer: plantedAt === null ? null : 'iron_world', harvested: false, ...extra});
+const seed = (n, plantedAt, extra = {}) => ({id: 'seed:' + n, plantedAt, layer: plantedAt === null ? null : 'iron_world', harvested: false, at: null, ...extra});
 
 test('a seed takes the elements and one alien find', async t => {
   const data = mockStorage(t);
@@ -42,7 +42,9 @@ test('seeds take root only in a warehouse chunk or on a planet ground', async t 
   assert.equal(heap.plantable([0.5, 0.5, 0.5]), false);
   start(data, {seeds: [seed(1, null)], marketTime: 40, layer: 'iron_world', transited: true});
   const s = await commit(readSave().revision, {type: 'plant-seed', id: 'seed:1'}, sessionOf(planet));
-  assert.deepEqual(s.seeds, [{id: 'seed:1', plantedAt: 40, layer: 'iron_world', harvested: false}]);
+  assert.deepEqual(s.seeds, [{id: 'seed:1', plantedAt: 40, layer: 'iron_world', harvested: false, at: {world: 5, pos: [0, 0, 0]}}]);
+  assert.deepEqual(livesHere(s.seeds, 5, 'iron_world').length, 1);
+  assert.deepEqual(livesHere(s.seeds, 6, 'iron_world').length, 0);
 });
 
 test('a seed grows over market time and is harvested once', async t => {
@@ -69,4 +71,13 @@ test('the third fully grown seed brings life creation, once', async t => {
   assert.deepEqual(s.endingsSeen, ['life']);
   assert.equal(endingById('life'), lifeEnding);
   assert.deepEqual(migrations[50]({version: 50}).seeds, []);
+});
+
+test('a planted seed keeps its world and cell; v54 seeds have no place', () => {
+  assert.ok(validSeeds([seed(1, 10, {at: {world: 7, pos: [1, -2, 3]}})]));
+  assert.ok(validSeeds([seed(1, 10)]));
+  assert.ok(!validSeeds([seed(1, 10, {at: {world: 7, pos: [1, 2]}})]));
+  assert.ok(!validSeeds([seed(1, null, {at: {world: 7, pos: [1, 2, 3]}})]));
+  const {at, ...old} = seed(1, 10);
+  assert.deepEqual(migrations[54]({version: 54, seeds: [old]}).seeds, [seed(1, 10)]);
 });

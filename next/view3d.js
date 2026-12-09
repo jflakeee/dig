@@ -21,6 +21,7 @@ import { isSeam, seamReach } from './pure.js';
 import { forward } from './world.js';
 import { blockSize, groupOf } from './blocks.js';
 import { createDust } from './dust.js';
+import { roll } from './roll.js';
 
 // Cells drawn around the camera (about 7.5 m); lamps widen it, up to maxReach.
 const baseReach = 15;
@@ -505,6 +506,58 @@ export function createView3d(canvas) {
   scene.add(ringOutline);
   const ringLight = new THREE.PointLight(0xffc860, 0, 4, 2);
   scene.add(ringLight);
+
+  // Planted life (docs/dig-life-visible.md): a stem, leaves and a glowing tip
+  // over the cell it was planted in, sized by its growth. Shapes are fixed by
+  // the seed id; withered once harvested.
+  const lifeStem = new THREE.CylinderGeometry(0.03, 0.05, 1, 6);
+  const lifeLeaf = new THREE.SphereGeometry(1, 8, 6);
+  const lifeTip = new THREE.SphereGeometry(0.08, 10, 8);
+  const lives = new Map();
+  function lifeOf(id) {
+    let g = lives.get(id);
+    if (g) return g;
+    g = new THREE.Group();
+    const green = new THREE.MeshStandardMaterial({color: 0x5fae5a, roughness: 0.7});
+    const stem = new THREE.Mesh(lifeStem, green);
+    stem.position.y = 0.5;
+    g.add(stem);
+    const leaves = 3 + Math.floor(roll(0, id + ':leaves') * 3);
+    for (let i = 0; i < leaves; i++) {
+      const leaf = new THREE.Mesh(lifeLeaf, green);
+      const turn = (i / leaves + roll(0, id + ':turn' + i) * 0.2) * Math.PI * 2;
+      leaf.scale.set(0.16, 0.03, 0.07);
+      leaf.position.set(Math.cos(turn) * 0.14, 0.25 + 0.55 * i / leaves, Math.sin(turn) * 0.14);
+      leaf.rotation.set(0, -turn, 0.4);
+      g.add(leaf);
+    }
+    const tip = new THREE.Mesh(lifeTip, new THREE.MeshStandardMaterial({color: 0xbfffa0, emissive: 0x7dff6a, emissiveIntensity: 0.6}));
+    tip.position.y = 1.04;
+    g.add(tip);
+    g.userData = {green, tip, light: new THREE.PointLight(0x9dff7a, 0, 3, 2), lean: (roll(0, id + ':lean') - 0.5) * 0.3};
+    g.userData.light.position.y = 1.1;
+    g.add(g.userData.light);
+    g.rotation.z = g.userData.lean;
+    scene.add(g);
+    lives.set(id, g);
+    return g;
+  }
+  function showLives(list, now) {
+    const seen = new Set();
+    for (const p of list ?? []) {
+      const g = lifeOf(p.id), {green, tip, light} = g.userData;
+      seen.add(p.id);
+      g.visible = true;
+      g.position.set(p.pos[0] + 0.5, p.pos[1], p.pos[2] + 0.5);
+      g.scale.setScalar(0.2 + 0.8 * p.growth);
+      green.color.set(p.harvested ? 0x8a7d5a : 0x5fae5a);
+      tip.visible = !p.harvested;
+      const pulse = p.growth >= 1 && !p.harvested ? 0.5 + 0.5 * Math.sin(now * 2 + g.userData.lean * 20) : 0;
+      tip.material.emissiveIntensity = 0.3 + 0.9 * pulse;
+      light.intensity = p.growth >= 1 && !p.harvested ? 0.3 + 0.4 * pulse : 0;
+    }
+    for (const [id, g] of lives) if (!seen.has(id)) g.visible = false;
+  }
 
   // Portals: a shader surface on the opening and a coloured glow.
   const portalMaterial = new THREE.ShaderMaterial({
@@ -1035,6 +1088,7 @@ export function createView3d(canvas) {
       ringLight.position.copy(ringOutline.position);
     }
     ringLight.intensity = s.resonance ? 0.8 + 0.6 * Math.sin(now * 6) : 0;
+    showLives(s.lives, now);
     showPortals(world, center);
     showCrossing(world, center, s.body?.radius ?? 0);
     portalMaterial.uniforms.time.value = now;

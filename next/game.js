@@ -10,7 +10,7 @@ import { createWorld, forward, offset, portalRayDistance, blockingCells } from '
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, echoStepOf, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
 import { singularity, horizon, tide, dilation } from './void.js';
 import { laws, lawOffer, lawLevel, pickCount, universeCut, universeSale, echoPower } from './universe.js';
-import { seedElements, growSeconds, growth as seedGrowth, grownCount, lifeSeeds, stageLabel, harvestYield } from './life.js';
+import { seedElements, growSeconds, growth as seedGrowth, grownCount, lifeSeeds, stageLabel, harvestYield, livesHere } from './life.js';
 import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, sortTopic } from './vault.js';
@@ -1569,7 +1569,8 @@ function showLife() {
     return li;
   }, (li, {key}) => {
     const p = save.seeds.find(q => q.id === key), g = seedGrowth(p, time);
-    setText(li.firstChild, stageLabel(g) + (p.plantedAt === null ? '' : ' · ' + Math.floor(g * 100) + '% · ' + layers[p.layer].label) + (p.harvested ? ' · 거둠' : ''));
+    setText(li.firstChild, stageLabel(g) + (p.plantedAt === null ? '' : ' · ' + Math.floor(g * 100) + '% · ' + layers[p.layer].label +
+      (p.at?.world === world.seed && p.layer === save.layer ? ' · 이 세계' : ' · 다른 세계')) + (p.harvested ? ' · 거둠' : ''));
     const act = li.lastChild;
     act.hidden = p.harvested || (p.plantedAt !== null && g < 1);
     setText(act, p.plantedAt === null ? '여기에 심기' : '거두기');
@@ -3386,6 +3387,7 @@ function frame(time) {
         mining: save?.front && save.drillCondition !== 0 ? mining : null,
         aims: aims.map(a => ({corner: a.corner, size: a.size, progress: Math.min(1, (age - a.start) / aimSeconds)})),
         resonance: save?.front && resonantNow(save) ? save.resonance.cell : null,
+        lives: save?.front ? livesHere(save.seeds, world.seed, save.layer).map(p => ({id: p.id, pos: p.at.pos, growth: seedGrowth(p, save.marketTime ?? 0), harvested: p.harvested})) : [],
         viewReach: save?.front ? viewReach(save) : 15,
         sideLamps: save?.front ? lampCount(save) : 0,
         glow: save?.front ? level(save, 'glow') : 0,
