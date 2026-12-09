@@ -4,6 +4,7 @@ import { layerEnv } from './layers.js';
 // (same key family, ':pure'), so terrain shapes of saved worlds never change.
 // More of them appear as the machine passes more portals. Trial values.
 import { roll } from './roll.js';
+import { isVoid, voidDepth, pureBoost, singularity } from './void.js';
 import { terrainKind } from './chunk-terrain.js';
 import { table, variantOf, blockYield } from './minerals.js';
 import { finds } from './finds.js';
@@ -35,11 +36,13 @@ export function pureVein(seed, chunk, epoch, trips, layer = 'dump', era = 'now')
   if (!Number.isSafeInteger(seed) || chunk.every(v => v === 0)) return null;
   const id = chunk.join(',') + ':' + (epoch ?? 0);
   // The sorted future holds three times as many (docs/dig-time-travel.md §2).
-  const factor = layerEnv(layer).pure * pureFactor(era);
+  // The black hole: more toward the singularity, all of it there (docs/dig-black-hole.md §4).
+  const depth = isVoid(layer) ? voidDepth(seed, chunk) : 0;
+  const factor = layerEnv(layer).pure * pureFactor(era) * pureBoost(depth);
   const key = seed + '/' + id + '/' + Math.min(8, trips ?? 0) + '/' + factor;
   if (cache.has(key)) return cache.get(key);
   let vein = null;
-  if (terrainKind(roll(seed, id + ':kind'), era) === 'rock' && roll(seed, id + ':pure') < pureVeinChance(trips) * factor) {
+  if (depth >= singularity || (terrainKind(roll(seed, id + ':kind'), era) === 'rock' && roll(seed, id + ':pure') < pureVeinChance(trips) * factor)) {
     let sample = roll(seed, id + ':pure-mineral'), mineral = pureWeights.at(-1)[0];
     for (const [m, w] of pureWeights) { if (sample < w) { mineral = m; break; } sample -= w; }
     vein = {mineral, variant: variantOf(mineral, roll(seed, id + ':pure-variant')), axis: Math.floor(roll(seed, id + ':pure-axis') * 3)};

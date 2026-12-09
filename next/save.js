@@ -4,7 +4,7 @@ import { roll } from './roll.js';
 import { cellOwner, savedAir } from './world.js';
 import { mineralIds, variants, defaultVariant, rockVariantAt, mineralPiece } from './minerals.js';
 import { elementSymbols } from './elements.js';
-import { blockDiscovery, capsuleElement, specimenById, specimenUnits, specimenPiece, captureSeconds, capsuleForms } from './specimens.js';
+import { blockDiscovery, capsuleGuarantee, capsuleElement, specimenById, specimenUnits, specimenPiece, captureSeconds, capsuleForms } from './specimens.js';
 import { findById, findPiece } from './finds.js';
 import { decompose, decompositionFee } from './composition.js';
 import { marketCycle, sellQuote, marketStock, auctionEstimate, auctionOutcome, auctionSeconds, lotById, lotsFor, minimumBid, cycleSeconds as cycleSecondsOf, volumeFactor } from './trade.js';
@@ -18,7 +18,7 @@ import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, sa
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
 import { maxLamps } from './lamps.js';
-import { validDeepest } from './void.js';
+import { validDeepest, isVoid, voidDepth, timeScale, capsuleChance } from './void.js';
 import { layers, validLayer, layerOpen, isPlanet, timeless } from './layers.js';
 import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainMax } from './beyond.js';
 import { lavaCore } from './chunk-terrain.js';
@@ -284,7 +284,8 @@ function advanceMarket(s, world) {
   if (!world || !Number.isFinite(world.elapsed)) return;
   const prev = s.marketClock;
   if (prev && prev.seed === (world.seed ?? 0) && world.elapsed >= prev.elapsed)
-    s.marketTime += Math.min(world.elapsed - prev.elapsed, 30);
+    // Time outside runs faster from inside the black hole (docs/dig-black-hole.md §4).
+    s.marketTime += Math.min(world.elapsed - prev.elapsed, 30) * timeScale(world.layer);
   s.marketClock = {seed: world.seed ?? 0, elapsed: world.elapsed};
 }
 function logTrade(s, text) {
@@ -1038,6 +1039,10 @@ function step(s, operation, session) {
           const open = causeIds.filter(id => !s.history.changes.includes(id) && !s.history.destroyed.includes(id) && !s.finds.some(p => p.kind === id));
           if (open.length) found.discovery = {find: {kind: open[Math.floor(roll(seed, chunk.join(',') + ':' + epoch + ':cell' + index + ':cause-kind') * open.length)], variant: 'standard'}};
         }
+        // Toward the singularity a block may hold an element capsule not yet registered (§4).
+        if (s.front && Number.isSafeInteger(seed) && !found.pure && isVoid(s.layer) &&
+          roll(seed, chunk.join(',') + ':' + epoch + ':cell' + index + ':void-capsule') < capsuleChance(voidDepth(seed, chunk)))
+          found.discovery = {kind: 'capsule', sample: roll(seed, chunk.join(',') + ':' + epoch + ':cell' + index + ':void-sample'), rare: true};
         found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0);
         found.where = {chunk, epoch, cell: operation.cell, seed: seed ?? 0};
       }
@@ -1774,7 +1779,7 @@ function step(s, operation, session) {
         if (!s.endingsSeen.includes(s.ending)) s.endingsSeen.push(s.ending);
       }
     } else if (d?.kind === 'capsule') {
-      const element = capsuleElement(d.sample, s.elementLog, s.capsuleMisses);
+      const element = capsuleElement(d.sample, s.elementLog, d.rare ? capsuleGuarantee : s.capsuleMisses);
       s.capsuleMisses = s.elementLog.includes(element) ? s.capsuleMisses + 1 : 0;
       // An unstable capsule waits in the capture queue; once secured it keeps its form.
       const piece = d.form ? {id: found.id, kind: 'capsule', element, form: d.form} : {id: found.id, kind: 'capsule', element};

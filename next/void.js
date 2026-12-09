@@ -17,3 +17,12 @@ export function voidDepth(seed, chunk) {
   return Math.min(singularity, Math.max(0, sign * chunk[axis]));
 }
 export const validDeepest = n => Number.isInteger(n) && n >= 0 && n <= singularity;
+// Outside time runs this many times faster while in the black hole (§4).
+export const dilation = 10;
+export const timeScale = layer => isVoid(layer) ? dilation : 1;
+// Hull loss per second from tidal stretch: the bigger the body, the worse.
+export const tide = (scale, depth) => 0.05 * scale ** 2 * (1 + depth / 2);
+// Pure chunks: the chance times 1 + depth; the singularity is all pure.
+export const pureBoost = depth => 1 + depth;
+// A rare element capsule per block, one not yet in the element log.
+export const capsuleChance = depth => depth / 600;

@@ -1,4 +1,4 @@
-import { isVoid, voidDepth } from './void.js';
+import { isVoid, voidDepth, singularity } from './void.js';
 import { yieldAt, pureVein, pureStore, gridPoint } from './pure.js';
 import { roll } from './roll.js';
 import { arrivalHazard, senseHazard } from './hazards.js';
@@ -116,6 +116,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       if (kind === 'lava' && !cx && !cy && !cz) kind = 'rock';
       // An ice moon has no melt: open space instead.
       if (kind === 'lava' && !layerEnv(layer).lava) kind = 'empty';
+      // The singularity is solid, all one pure substance (docs/dig-black-hole.md §4).
+      if (isVoid(layer) && voidDepth(seed, [cx, cy, cz]) >= singularity) kind = 'rock';
       // A planet's ground ends at y = 0: the chunks above are open sky
       // (docs/dig-exoplanets.md §5).
       const planet = layerEnv(layer).body === 'planet';
