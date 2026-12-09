@@ -461,6 +461,21 @@ section button {
   margin: 4px 0;
 }
 /* Ending sequence: drawn animation with lines of text over it. */
+#singularity {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
+  background: radial-gradient(circle at 50% 50%, #000 0 18%, #1a1208 34%, #020304 62%);
+  color: #eef3f1;
+  text-align: center;
+}
+#singularity[hidden] { display: none; }
+#singularity h2 { margin: 0 0 8px; letter-spacing: 0.2em; }
+#singularity p { margin: 0 0 20px; }
+.singularity-choices { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 #ending {
   position: fixed;
   inset: 0;

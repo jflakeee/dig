@@ -6,7 +6,7 @@ import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
-import { singularity, tide, dilation } from './void.js';
+import { singularity, horizon, tide, dilation } from './void.js';
 import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, sortTopic } from './vault.js';
@@ -1814,18 +1814,22 @@ function hud(now = false) {
     world.portals().some(p => p.exit && Math.hypot(...p.point.map((v, i) => v - pos[i])) <= sensorRange(save));
   // Depth toward the singularity in the black hole (docs/dig-black-hole.md §3): shown, not announced.
   const depth = !alerted && !molten && !raining && world.depth;
-  const hazardKey = alerted ? hazard.kind + (hazard.fuse === null ? '' : ':lit') : molten ? 'molten' + Number(pouring) : raining ? 'rain' : '';
+  const edge = depth && depth.deepest < horizon && depth.now === horizon - 1;
+  const hazardKey = alerted ? hazard.kind + (hazard.fuse === null ? '' : ':lit') : molten ? 'molten' + Number(pouring) : raining ? 'rain' : edge ? 'horizon' : '';
   if (hazardKey !== announced.hazard) {
     announced.hazard = hazardKey;
     if (alerted) announce(hazard.kind === 'lava' ? '고열 감지 · 방향 전환' : hazard.fuse === null ? '불안정 광물 감지' : '충격 경고', true);
     else if (molten) announce(pouring ? '용암 유입 경고' : '고열 감지 · 용암 청크', true);
     else if (raining) announce('물품 비 · 출구 주의', true);
+    else if (edge) announce('사건의 지평선 1청크 앞', true);
   }
   el('hazard-alert').hidden = !alerted && !molten && !raining && !depth;
   el('hazard-alert').textContent = alerted ? (hazard.kind === 'lava' ? '고열 감지 · 방향 전환' :
     hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : molten ? moltenText :
     raining ? '물품 비 · 출구에서 물건이 쏟아짐 · 남은 ' + world.rainLeft() :
-    depth ? '블랙홀 · 특이점 쪽 깊이 ' + depth.now + ' / ' + singularity + (depth.deepest > depth.now ? ' · 최대 ' + depth.deepest : '') +
+    depth ? (depth.deepest >= horizon ? '지평선 안 · 특이점까지 ' + (singularity - depth.now) + '청크' :
+      depth.now === horizon - 1 ? '사건의 지평선 · 1청크 앞 · 넘으면 돌아올 수 없음' :
+      '블랙홀 · 특이점 쪽 깊이 ' + depth.now + ' / ' + singularity + (depth.deepest > depth.now ? ' · 최대 ' + depth.deepest : '')) +
       ' · 조석 ' + num(Math.round(tide(bodyScale(save), depth.now) * 100) / 100) + '%/초 · 바깥 시간 ×' + dilation : '';
   el('stabilize').hidden = !(alerted && hazard.kind === 'volatile' && hazard.fuse !== null && Math.hypot(...hazard.point.map((v,i) => v-pos[i])) <= 2.5);
   el('stabilize').disabled = false;
@@ -1930,7 +1934,7 @@ async function write(op, after) {
   hud();
   const type = op?.type ?? op;
   try {
-    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','take-stored','repair-hull','patch-hull','resonate'].includes(type)
+    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','take-stored','repair-hull','patch-hull','resonate','bounce'].includes(type)
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
@@ -2105,6 +2109,15 @@ el('add-wagon').onclick = () => {
 };
 el('remove-wagon').onclick = () => write({type: 'remove-wagon'}, () => message('화물칸 분리 · 열차 ' + trainLength(save) + ' m'));
 el('ending-skip').onclick = closeEnding;
+// The singularity's choice (docs/dig-black-hole.md §5): entering waits for the new world (stage 6).
+el('singularity-leave').onclick = () => write({type: 'bounce'}, () => {
+  el('singularity').hidden = true;
+  age = 0;
+  loadWorld();
+  message('특이점에서 돌아섬 · 지평선 밖으로 튕겨 나와 재기동 · 화물 유지');
+  el('memory-line').textContent = '모든 것이 모인 곳의 가장 안쪽에서, 아직은 아니라고 돌아섰다. … 다시 눈을 뜬다.';
+  memoryUntil = age + 10;
+});
 el('new-cycle').onclick = () => {
   if (!confirmCycle) { confirmCycle = true; hud(true); return; }
   confirmCycle = false;
@@ -2573,7 +2586,8 @@ function move(dt, speed = velocity) {
     return false;
   }
   for (const portal of world.portals()) {
-    if (portal.exit) continue;
+    // Past the event horizon no portal lets the machine through (docs/dig-black-hole.md §4).
+    if (portal.exit || world.sealed) continue;
     const {axis, sign, point} = portal;
     const before = sign * (pos[axis] - point[axis]);
     const after = sign * (next[axis] - point[axis]);
@@ -2855,6 +2869,13 @@ function notePure() {
 }
 function tick(dt) {
   if (fatal || document.hidden) return;
+  // Time stands still at the singularity until a choice is made (docs/dig-black-hole.md §5).
+  if (!el('singularity').hidden) return;
+  if (save?.front && !busy && (world.depth?.now ?? 0) >= singularity) {
+    el('singularity').hidden = false;
+    el('singularity-leave').focus();
+    return;
+  }
   age += dt;
   world.advance(dt);
   world.setTrips(save?.trips ?? 0);
@@ -2923,7 +2944,7 @@ function tick(dt) {
       });
       return;
     }
-    const label = {impact:'충격·압착',blast:'광물 폭발',lava:'용암 접촉'}[cause];
+    const label = {impact:'충격·압착',blast:'광물 폭발',lava:'용암 접촉',tide:'조석 손상'}[cause];
     message(label + ' · 기체 ' + Math.ceil(hull) + '%');
   }
   if (hazard.blast) {

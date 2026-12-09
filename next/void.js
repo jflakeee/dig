@@ -26,3 +26,6 @@ export const tide = (scale, depth) => 0.05 * scale ** 2 * (1 + depth / 2);
 export const pureBoost = depth => 1 + depth;
 // A rare element capsule per block, one not yet in the element log.
 export const capsuleChance = depth => depth / 600;
+// Times the singularity was reached; turning back there keeps the cargo (§5).
+export const validReached = n => Number.isSafeInteger(n) && n >= 0;
+export const bounceCondition = 0.7;
