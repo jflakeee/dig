@@ -1,3 +1,4 @@
+import { isVoid, voidDepth } from './void.js';
 import { yieldAt, pureVein, pureStore, gridPoint } from './pure.js';
 import { roll } from './roll.js';
 import { arrivalHazard, senseHazard } from './hazards.js';
@@ -93,7 +94,9 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   let body = radius;
   let cached,
     center = [0, 0, 0],
-    hasMouth = true;
+    hasMouth = true,
+    // The black hole: the deepest chunk reached toward the singularity (docs/dig-black-hole.md §3).
+    deepest = 0;
   function chunkAt(x, y, z, create) {
     const cx = chunkOf(x),
       cy = chunkOf(y),
@@ -476,6 +479,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     const next = pos.map(chunkOf);
     if (next.every((n, i) => n === center[i])) return;
     center = next;
+    if (isVoid(layer)) deepest = Math.max(deepest, voidDepth(seed, center));
     enter(chunkAt(...pos.map(Math.floor), true));
     for (const [key, chunk] of chunks) {
       if (
@@ -494,7 +498,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     }
   }
   function snapshot() {
-    return {seed, layer, era, generations: Array.from(generations), elapsed, center, hasMouth, cargoTime, chunks: Array.from(chunks.values(), chunk => {
+    return {seed, layer, era, generations: Array.from(generations), elapsed, center, hasMouth, cargoTime, ...(isVoid(layer) ? {deepest} : {}), chunks: Array.from(chunks.values(), chunk => {
       const {air, ...state} = chunk;
       if (air.size < 1024) return {...state, air: Array.from(air)};
       const bytes = new Uint8Array(side ** 3 / 8);
@@ -506,6 +510,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     elapsed = saved.elapsed;
     center = saved.center;
     hasMouth = saved.hasMouth;
+    deepest = saved.deepest ?? 0;
     for (const state of saved.chunks) {
       const air = new Set();
       if (Array.isArray(state.air)) {
@@ -787,6 +792,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     mineralAt, setTrips, setSwallow, emit, steamNear, rainLeft, pureAt, storeAt, scaleAt,
     seed,
     get elapsed() { return elapsed; },
+    // Chunks inward now and at most so far, in the black hole only.
+    get depth() { return isVoid(layer) ? {now: voidDepth(seed, center), deepest} : null; },
     get hazard() { return chunks.get('0,0,0')?.hazard; },
     sense(pos,dt,shock) { return senseHazard(this.hazard,pos,dt,trace,shock); },
     advance(dt) {
