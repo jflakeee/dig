@@ -46,7 +46,7 @@ const autoPowered = type => spare(save?.energy, energyCost[type] ?? 0, energyRes
 // Set while a fitted device waits for the reserve, shown in the HUD.
 let deviceWaiting = false;
 const lowPower = type => '에너지 부족 · 필요 ' + energyCost[type];
-import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, machineLength, wagonLength, crossingCars } from './train.js';
+import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, machineLength, wagonLength, crossingCars, wagonOffsets, pointsBack, wagonMeltSeconds, wagonRadius } from './train.js';
 let crossing = null;
 import { mineralIds, mineralName, variantName, mineralPiece } from './minerals.js';
 import { craftRecipes, craftCost, affords, owned, hullRepairBelow, hullRepairFor, held } from './craft.js';
@@ -228,6 +228,8 @@ let discoveryNoticeUntil = 0;
 let laserJob = null;
 // Chunk the machine was last in, and whether a long-train crossing awaits saving.
 let lastChunk = '', crossPending = false;
+// The path the wagons follow (newest first) and how long each has sat in lava.
+let trail = [], wagonHeat = [];
 // Whether the new-run button is waiting for its confirming press.
 let confirmCycle = false;
 // `?seed=N` fixes the seed of every newly created world (N plus the number of
@@ -243,6 +245,8 @@ function loadWorld() {
   // A new or reloaded world starts a fresh chunk reference; arriving is not a crossing.
   lastChunk = '';
   crossPending = false;
+  trail = [];
+  wagonHeat = [];
   const session = save?.session;
   contact = fracture = null;
   lastRockGain = -Infinity;
@@ -2096,7 +2100,7 @@ try {
 hud();
 // A press that arrives while a save is running waits for it instead of being
 // lost; the world's own saves (mining, checkpoints) simply retry next frame.
-const worldOps = ['collect', 'drill', 'laser', 'strike', 'crumble', 'checkpoint', 'blast', 'pickup', 'collect-ejected', 'take-stored', 'repair-hull', 'cross-chunk', 'transit', 'reboot'];
+const worldOps = ['collect', 'drill', 'laser', 'strike', 'crumble', 'checkpoint', 'blast', 'pickup', 'collect-ejected', 'take-stored', 'repair-hull', 'cross-chunk', 'melt-wagon', 'transit', 'reboot'];
 let queued = null;
 async function write(op, after) {
   if (fatal) return;
@@ -2156,7 +2160,7 @@ async function write(op, after) {
     }
     // Wagons gone without being uncoupled stayed behind in a collapsed chunk or a small portal.
     if ((save.wagons?.length ?? 0) < (before.wagons?.length ?? 0) && type !== 'remove-wagon') {
-      const text = '화물칸 ' + (before.wagons.length - save.wagons.length) + '량 소실 · 광물 ' + (load(before) - load(save)) + '개와 함께 남겨짐';
+      const text = '화물칸 ' + (before.wagons.length - save.wagons.length) + '량 소실 · 광물 ' + (load(before) - load(save)) + (type === 'melt-wagon' ? '개와 함께 용암에 녹음' : '개와 함께 남겨짐');
       message(text);
       // Mining messages follow quickly, so the loss also stays at the top for a while.
       discoveryNoticeUntil = age + 4;
@@ -3147,6 +3151,24 @@ function tick(dt) {
   if (saveFailures) {
     write('checkpoint');
     return;
+  }
+  // Wagons follow the machine's path; one left in molten rock for 3 s melts
+  // with its cargo (docs/dig-portal-gravity-lava.md §4).
+  if (save.front && save.wagons?.length) {
+    if (!trail.length || Math.hypot(...pos.map((v, i) => v - trail[0][i])) >= 0.25) {
+      trail.unshift([...pos]);
+      trail.length = Math.min(trail.length, Math.ceil(trainLength(save) / 0.25) + 8);
+    }
+    const spots = pointsBack([pos, ...trail], wagonOffsets(save));
+    const heat = save.wagons.map((_, i) => spots[i] && world.lavaTouch(spots[i], wagonRadius) ? (wagonHeat[i] ?? 0) + dt : 0);
+    const started = heat.findIndex((h, i) => h > 0 && !(wagonHeat[i] > 0));
+    if (started >= 0) message('화물칸 ' + (started + 1) + ' 용암 접촉 · ' + wagonMeltSeconds + '초 머물면 녹음');
+    wagonHeat = heat;
+    const melt = heat.findIndex(h => h >= wagonMeltSeconds);
+    if (melt >= 0) {
+      write({type: 'melt-wagon', wagon: save.wagons[melt]}, () => { wagonHeat = []; });
+      return;
+    }
   }
   const {push,damage,impactPoint,swallowed} = world.hullContacts(dt,pos,velocity.map((v,i) => v+drift[i]),anchors.length > 0 && anchorMass(save));
   if (swallowed.length) message('튕겨낸 조각 ' + swallowed.length + '개가 포탈로 빨려 들어갔습니다');

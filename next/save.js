@@ -14,7 +14,7 @@ import { freshLayout, validLayout } from './layout.js';
 import { studies, fragments } from './research.js';
 import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById, eternalDeaths } from './endings.js';
-import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance } from './train.js';
+import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance, wagonLoad } from './train.js';
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
 import { maxLamps } from './lamps.js';
@@ -248,8 +248,11 @@ function validEjected(e) {
 function dropWagons(s, lost) {
   if (!lost.length) return 0;
   s.wagons = s.wagons.filter(w => !lost.includes(w));
-  let excess = Math.max(0, load(s) - capacity(s));
-  const gone = excess;
+  return spendLoad(s, Math.max(0, load(s) - capacity(s)));
+}
+// Takes `count` pieces off the load, rocks first, then minerals in list order.
+function spendLoad(s, count) {
+  let excess = count;
   const rocks = Math.min(excess, s.rocks);
   if (rocks) spendRocks(s, rocks);
   excess -= rocks;
@@ -260,7 +263,7 @@ function dropWagons(s, lost) {
       excess--;
     }
   }
-  return gone;
+  return count - excess;
 }
 // An analysis finishes once the market clock passes its end; its kind is then known.
 // An automation study finishes on the market clock and unlocks its switch, on.
@@ -1668,6 +1671,15 @@ function step(s, operation, session) {
         if (!s.wagons.length) throw Error('분리할 화물칸이 없습니다.');
         if (load(s) > capacity(s) - wagonRoom(s)) throw Error('마지막 화물칸에 실린 광물을 먼저 비워 주세요.');
         s.wagons.pop();
+        break;
+      }
+      case 'melt-wagon': {
+        // A wagon left in molten rock melts with what it holds (docs/dig-portal-gravity-lava.md §4).
+        const index = s.wagons.indexOf(operation?.wagon);
+        if (!s.front || index < 0) throw Error('녹을 화물칸이 없습니다.');
+        const lost = wagonLoad(s, index);
+        s.wagons.splice(index, 1);
+        spendLoad(s, lost);
         break;
       }
       case 'cross-chunk':
