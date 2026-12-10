@@ -6,7 +6,7 @@
 // Called with the same state object as view.js; game logic is untouched.
 import { mountPose, recoil, flash, missilePoint, bombPoint } from './turret.js';
 import { mountCount, mountDirections, orbitAbout, toWorld, gatherForward, gatherBack, dropSwing } from './mounts.js';
-import { lampDirections, lampAngle, lampWorld, maxLamps, glowLight } from './lamps.js';
+import { lampDirections, lampAngle, lampWorld, maxLamps, glowLight, sweepAngle } from './lamps.js';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -1112,6 +1112,7 @@ export function createView3d(canvas) {
       lamp.target.position.set(...center.map((n, k) => n + sides[i][k] * 4));
       lamp.intensity = i < lit ? (light[0] * 0.5 + light[2] * 0.5) * each * glow.intensity : 0;
       lamp.distance = reach + 6 + glow.distance;
+      lamp.angle = lampSlots.length ? sweepAngle(lit) : lampAngle;
     });
     beam.position.copy(workLamp.position);
     beam.lookAt(workLamp.target.position);
