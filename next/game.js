@@ -2913,6 +2913,8 @@ function chainReach() {
     reach: Math.min(1, (age - c.at) / chainOut) * (c.off === undefined ? 1 : Math.max(0, 1 - (age - c.off) / chainIn))}));
 }
 const blocking = blockingCells;
+// Metres within which a block counts as touching the hull.
+const hullContact = 0.05;
 function move(dt, speed = velocity) {
   const next = offset(pos, speed, dt);
   if (blocking(world.blockers(next), pos, speed).length) {
@@ -3366,14 +3368,18 @@ function tick(dt) {
   const reachProbe = extra ? offset(pos, d, 0.7 * bodyRadius(save) / baseRadius + extra) : null;
   const farther = reachProbe ? world.blockers(reachProbe, bodyRadius(save) * 0.8) : [];
   const byProbe = (a, b) => Math.hypot(...a.map((v, i) => v + 0.5 - probe[i])) - Math.hypot(...b.map((v, i) => v + 0.5 - probe[i]));
-  const near = ahead.length || !snagged ? ahead : blocking(world.blockers(snagged), pos, snagged.map((v, i) => v - pos[i]));
+  // The machine stops to drill only for a block its hull touches: one a short
+  // step ahead would run into, or the wall a sideways pull pressed it against.
+  // Blocks the forward probe sees further off are driven up to.
+  const front = blocking(world.blockers(offset(pos, d, hullContact)), pos, d);
+  const near = front.length ? front : snagged ? blocking(world.blockers(snagged), pos, snagged.map((v, i) => v - pos[i])) : [];
   // The drill layout adds side or rear blocks and sets the cut order; the
   // block that stops the machine always goes first.
   const layout = save.drillLayout ?? {dir: 'front', shape: 'line'};
   const rightAxis = [Math.cos(yaw), 0, -Math.sin(yaw)];
   const upAxis = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
   const beside = near.length ? layoutProbes(pos, d, rightAxis, bodyRadius(save), layout.dir).flatMap(p => world.blockers(p, bodyRadius(save) * 0.7)) : [];
-  const pool = near.length ? [...near, ...farther, ...beside].filter((c, i, all) => all.findIndex(o => o.join() === c.join()) === i) : [];
+  const pool = near.length ? [...near, ...ahead, ...farther, ...beside].filter((c, i, all) => all.findIndex(o => o.join() === c.join()) === i) : [];
   const blocks = pool.length ? orderCells(pool, near.slice().sort(byProbe)[0], pos, d, rightAxis, upAxis, layout.shape) : [];
   if (blocks.length) {
     velocity = [0, 0, 0];
