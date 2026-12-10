@@ -7,7 +7,7 @@ import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { legacyFound, legacyCode } from './legacy.js';
 import { cargoNames } from './chunk-terrain.js';
-import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
+import { createWorld, forward, offset, portalRayDistance, blockingCells, crossesOpening, portalSide } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, echoStepOf, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
 import { singularity, horizon, tide, dilation, voidAxis, isVoid } from './void.js';
 import { laws, lawIds, lawOffer, lawLevel, lawCap, raiseMax, pickCount, universeCut, universeSale, echoPower, universeLeft } from './universe.js';
@@ -2922,14 +2922,8 @@ function move(dt, speed = velocity) {
   for (const portal of world.portals()) {
     // Past the event horizon no portal lets the machine through (docs/dig-black-hole.md §4).
     if (portal.exit || world.sealed) continue;
-    const {axis, sign, point} = portal;
-    const before = sign * (pos[axis] - point[axis]);
-    const after = sign * (next[axis] - point[axis]);
-    if (before >= 0 || after < 0) continue;
-    const t = -before / (after - before);
-    const lateral = point.map((v, i) => i === axis ? 0 : pos[i] + (next[i] - pos[i]) * t - v);
-    // The portal's working radius grows with the machine.
-    if (Math.max(...lateral.map(Math.abs)) + bodyRadius(save) <= world.portalRadius(portal)) entered = portal;
+    // The portal's working radius grows with the machine; it may face any way.
+    if (crossesOpening(portal, pos, next, bodyRadius(save), world.portalRadius(portal))) entered = portal;
   }
   if (crossing) crossing.traveled += Math.hypot(...next.map((v, i) => v - pos[i])) * 0.5;
   pos = next;
@@ -2943,8 +2937,8 @@ function move(dt, speed = velocity) {
     if (lastChunk && save?.wagons?.length) crossing = {traveled: 0, cars: crossingCars(save, 0)};
     lastChunk = chunkKey;
   }
-  if (entered && entered.sign * (pos[entered.axis] - entered.point[entered.axis]) < 0) entered = false;
-  if (entered && entered.sign * (pos[entered.axis] - entered.point[entered.axis]) >= bodyRadius(save) && !busy) {
+  if (entered && portalSide(entered, pos) < 0) entered = false;
+  if (entered && portalSide(entered, pos) >= bodyRadius(save) && !busy) {
     velocity = [0, 0, 0];
     // The view dims as the machine goes through and comes back on arrival.
     if (!reducedMotion) {

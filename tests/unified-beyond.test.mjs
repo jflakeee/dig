@@ -41,7 +41,7 @@ test('a portal onto a loose cluster has no pull, forming or open; the same seed 
   assert.deepEqual([gate.beyond, gate.strength], ['loose', 0]);
   const near = gate.point.map((v, i) => v + (i === gate.axis ? 2 : 0));
   const micro = w.microgravity(near);
-  assert.deepEqual(w.gravity(near, [gate]), micro ? micro.dir.map(v => v * micro.strength) : [0, 0, 0]);
+  assert.deepEqual(w.gravity(near, [gate]).map(v => v + 0), micro ? micro.dir.map(v => v * micro.strength) : [0, 0, 0]);
   const faces = seed => {
     const world = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, seed);
     for (let x = -3; x <= 3; x++) world.dig(x * 32, 0, 0);

@@ -17,25 +17,49 @@ export const forward = (yaw, pitch) => [
   Math.cos(yaw) * Math.cos(pitch),
 ];
 export const offset = (p, d, t) => p.map((v, i) => v + d[i] * t);
-// Whether a body of the given radius moving from `a` to `b` passes through an
-// entrance's square opening, front side first. Exits let nothing in.
-export function throughOpening(portal, a, b, size) {
-  if (portal.exit) return false;
-  const {axis, sign, point} = portal;
-  const before = sign * (a[axis] - point[axis]), after = sign * (b[axis] - point[axis]);
+// A portal's frame (docs/dig-world-expansion.md §3-1): `n` is the way through
+// (the side it is entered from has dot(x - point, n) < 0), `u` and `v` span
+// its square opening. A portal saved without `normal` lies on an axis.
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = a => { const l = Math.hypot(...a) || 1; return a.map(x => x / l); };
+export function portalFrame(portal) {
+  if (portal.normal) {
+    const n = unit(portal.normal);
+    const u = unit(cross(n, Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+    return {n, u, v: cross(n, u)};
+  }
+  const n = [0, 0, 0], u = [0, 0, 0], v = [0, 0, 0];
+  n[portal.axis] = portal.sign ?? 1;
+  u[(portal.axis + 1) % 3] = 1;
+  v[(portal.axis + 2) % 3] = 1;
+  return {n, u, v};
+}
+// How far `x` lies past the portal's plane along its way through.
+export const portalSide = (portal, x) => dot(x.map((c, i) => c - portal.point[i]), portalFrame(portal).n);
+// Whether a body of the given size moving from `a` to `b` passes through the
+// square opening of half-width `radius`, front side first.
+export function crossesOpening(portal, a, b, size, radius = portal.radius) {
+  const {n, u, v} = portalFrame(portal), p = portal.point;
+  const before = dot(a.map((c, i) => c - p[i]), n), after = dot(b.map((c, i) => c - p[i]), n);
   if (before >= 0 || after < 0) return false;
   const t = -before / (after - before);
-  return [0, 1, 2].every(i => i === axis || Math.abs(a[i] + (b[i] - a[i]) * t - point[i]) + size <= portal.radius);
+  const h = a.map((c, i) => c + (b[i] - c) * t - p[i]);
+  return Math.abs(dot(h, u)) + size <= radius && Math.abs(dot(h, v)) + size <= radius;
+}
+// Exits let nothing in.
+export function throughOpening(portal, a, b, size) {
+  return !portal.exit && crossesOpening(portal, a, b, size);
 }
 // Use the same one-sided square opening for visible surfaces and laser targeting.
 export function portalRayDistance(portal, pos, ray, limit) {
-  const {axis, sign, point, radius} = portal;
-  if (ray[axis] * sign <= 0.001) return Infinity;
-  const t = (point[axis] - pos[axis]) / ray[axis];
+  const {n, u, v} = portalFrame(portal), p = portal.point, radius = portal.radius;
+  const facing = dot(ray, n);
+  if (facing <= 0.001) return Infinity;
+  const t = dot(p.map((c, i) => c - pos[i]), n) / facing;
   if (t <= 0 || t > limit + 0.00001) return Infinity;
-  for (let i = 0; i < 3; i++)
-    if (i !== axis && Math.abs(pos[i] + ray[i] * t - point[i]) > radius) return Infinity;
-  return t;
+  const h = pos.map((c, i) => c + ray[i] * t - p[i]);
+  return Math.abs(dot(h, u)) > radius || Math.abs(dot(h, v)) > radius ? Infinity : t;
 }
 // Chunks are 16 m wide. Their voxel coordinates share one world frame.
 const side = 32;
@@ -174,7 +198,17 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       // The terrain beyond sets the pull; a loose cluster has none.
       const far = rollBeyond(random(id + 'beyond'), random(id + 'strength'), random(id + 'beyond-split'));
       if (far.beyond === 'lava' && !layerEnv(layer).lava) far.beyond = 'empty';
-      chunk.faces.push({point, axis, sign, chunk: owner, exit: false,
+      // A random portal faces any way (docs/dig-world-expansion.md §3-1): its
+      // way through is even over the sphere; `axis` and `sign` keep its
+      // nearest axis for what still sorts portals by axis.
+      let normal;
+      if (cause === 'random') {
+        const z = 2 * random(id + 'normal-z') - 1, a = 2 * Math.PI * random(id + 'normal-a'), r = Math.sqrt(1 - z * z);
+        normal = [r * Math.cos(a), z, r * Math.sin(a)];
+        axis = normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
+        sign = normal[axis] < 0 ? -1 : 1;
+      }
+      chunk.faces.push({point, axis, sign, ...(normal ? {normal} : {}), chunk: owner, exit: false,
         radius: width / 2, strength: far.strength, beyond: far.beyond,
         ready, cleared: elapsed, cause});
   }
@@ -230,9 +264,9 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
         const n = pour.left--, key = 'pour:' + n + ':';
         pour.wait += pourInterval;
         const spread = i => (roll(seed, key + i) - 0.5) * 0.9;
-        const point = initial.point.map((v, i) => i === initial.axis ? v - initial.sign * 0.1 : v + spread(i));
-        const speed = [0, 1, 2].map(i => i === initial.axis ? -initial.sign * pour.speed * (0.8 + 0.4 * roll(seed, key + 'v'))
-          : spread(i) * 1.2);
+        const {n: dir, u, v} = portalFrame(initial), a = spread(0), b = spread(1), out = pour.speed * (0.8 + 0.4 * roll(seed, key + 'v'));
+        const point = initial.point.map((c, i) => c - dir[i] * 0.1 + u[i] * a + v[i] * b);
+        const speed = [0, 1, 2].map(i => -dir[i] * out + (u[i] * a + v[i] * b) * 1.2);
         state.parts.push({point, speed, mass: 1 + 3 * roll(seed, key + 'm')});
       }
     }
@@ -428,8 +462,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     if (!origin || !p || n >= rainMax || elapsed < rainStart + n * rainEvery) return;
     origin.rained = n + 1;
     const piece = rainPiece(seed, n), r = k => roll(seed, 'rain:' + n + ':' + k);
-    const out = [0, 0, 0];
-    out[p.axis] = p.sign;
+    const out = portalFrame(p).n;
     const point = p.point.map((v, i) => v + out[i] * 0.6);
     const speed = out.map((v, i) => v * 4 + (r('s' + i) - 0.5) * 1.5);
     origin.ejected ??= [];
