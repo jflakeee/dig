@@ -28,7 +28,8 @@ test('every layer table covers all bands and each layer leans its own way', () =
     return n / 20000;
   };
   assert.ok(share('dump', 'rock') > 0.6 && share('core', 'rock') < 0.1);
-  assert.ok(share('core', 'iron') > 0.45);
+  assert.ok(share('core', 'molten_lump') > 0.45 && share('inner_core', 'molten_lump') === 0);
+  assert.ok(share('core', 'iron') > 0.05);
   assert.ok(share('mantle', 'chromite') > share('dump', 'chromite'));
   // The heap is the old table: the default argument changes nothing.
   for (let i = 0; i < 200; i++) assert.deepEqual(blockYield(9, [1, 2, 3], 0, i), blockYield(9, [1, 2, 3], 0, i, undefined, 'dump'));

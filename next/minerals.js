@@ -25,6 +25,9 @@ export const minerals = [
   ['moissanite', '탄화규소', [0.7, 1.05, 0.95]],
   ['water_ice', '얼음', [1.2, 1.32, 1.5]],
   ['methane_ice', '메탄 하이드레이트', [1.1, 1.18, 1.3]],
+  // The outer core's liquid iron and nickel, chilled into a lump as the drill
+  // bites it (docs/dig-world-expansion.md §3-2). Glows orange.
+  ['molten_lump', '용융 덩어리', [1.9, 0.95, 0.4]],
 ];
 export const mineralIds = minerals.map(([id]) => id);
 export const mineralName = id => minerals.find(m => m[0] === id)?.[1] ?? id;
@@ -54,6 +57,7 @@ export const variants = {
   moissanite: [['moissanite', '모아사나이트', 10000, {Si: 1, C: 1}]],
   water_ice: [['water_ice', '물 얼음', 10000, {H: 2, O: 1}]],
   methane_ice: [['clathrate', '메탄 클라스레이트', 10000, {C: 1, H: 6, O: 1}]],
+  molten_lump: [['fe_ni', '철·니켈 용융체', 10000, {Fe: 9, Ni: 1}]],
 };
 export const defaultVariant = id => variants[id][0][0];
 export const variantName = (id, variant) => variants[id]?.find(v => v[0] === variant)?.[1] ?? variant;
@@ -93,10 +97,12 @@ export const layerTables = {
     [500, 'graphite', [['diamond', 2000]]],
     [1500, null, [['diamond', 3000], ['platinum', 2500], ['ilmenite', 2500], ['wolframite', 2000]]],
   ],
+  // The outer core flows: liquid iron and nickel come up as molten lumps
+  // instead of solid ore (§3-2).
   core: [
     [500, 'rock', []],
-    [5000, 'iron', [['nickel_ore', 5000]]],
-    [2500, 'nickel_ore', [['iron', 3000]]],
+    [6000, 'molten_lump', [['nickel_ore', 2000]]],
+    [1500, 'iron', [['nickel_ore', 5000]]],
     [1000, 'gold', [['silver_ore', 1000], ['platinum', 2000]]],
     [1000, null, [['platinum', 6000], ['wolframite', 2000], ['ilmenite', 2000]]],
   ],
