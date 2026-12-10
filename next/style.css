@@ -1281,29 +1281,7 @@ section .item-detail button {
   border: 1px solid #8fded766;
 }
 
-/* Confirmation bar for decomposing before an action; above the sheet. */
-#ask {
-  position: fixed;
-  left: max(16px, env(safe-area-inset-left));
-  right: max(16px, env(safe-area-inset-right));
-  top: calc(var(--top, 16px) + 8px);
-  z-index: 20;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: 0 8px 24px #000a;
-}
-#ask[hidden] { display: none; }
-#ask p {
-  margin: 0 0 10px;
-  white-space: pre-line;
-  font-size: 14px;
-  line-height: 1.45;
-}
-#ask div { display: flex; gap: var(--gap); justify-content: flex-end; }
-#ask button { min-height: 44px; padding: 0 14px; }
+/* The decompose confirmation: its go-ahead is the primary button. */
 #ask-yes { border-color: var(--accent); color: var(--accent); }
 
 /* Share code entry in the settings. */
@@ -1452,32 +1430,6 @@ section .item-detail button {
 #challenge-pick button small { display: block; opacity: 0.75; }
 #challenge-list li { padding: 4px 0; border-bottom: 1px solid #ffffff0d; }
 
-/* Broken drill: the repair sits in the middle of the view until done. */
-#drill-down {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 6;
-  width: max-content;
-  max-width: calc(100vw - var(--gutter-l) - var(--gutter-r));
-  padding: 14px 16px;
-  border: 1px solid var(--warn);
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow: 0 8px 24px #000a;
-  text-align: center;
-}
-#drill-down[hidden] { display: none; }
-#drill-down p {
-  margin: 0 0 10px;
-  color: var(--warn);
-  font-weight: 600;
-}
-#drill-down button {
-  min-width: 200px;
-  border-color: var(--warn);
-}
 
 /* Recent pickups: a narrow column at the lower left, not a full-width bar
    on wide screens. */
@@ -1527,4 +1479,53 @@ section .item-detail button {
 /* Notices start below the plated gauges (five rows and the plate's padding). */
 aside {
   top: calc(var(--top) + 182px);
+}
+
+/* Action cards (#ask, #drill-down): one look and one place. Low in the
+   middle, above the alerts and the action bar, in thumb reach; at the top
+   while the menu sheet covers the lower screen. */
+.action-card {
+  position: fixed;
+  left: 50%;
+  right: auto;
+  top: auto;
+  bottom: calc(var(--bottom) + var(--bar) + 140px);
+  transform: translateX(-50%);
+  z-index: 20;
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - var(--gutter-l) - var(--gutter-r)));
+  max-width: none;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 24px #000a;
+  text-align: left;
+}
+.action-card[hidden] { display: none; }
+.action-card > p {
+  margin: 0 0 10px;
+  white-space: pre-line;
+  font-size: var(--text-m);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.action-card button { min-height: 48px; }
+.action-card > div { display: flex; gap: var(--gap); justify-content: flex-end; }
+.action-card > button { width: 100%; min-width: 0; }
+.action-card.warn { border-color: var(--warn); }
+.action-card.warn > p { color: var(--warn); }
+.action-card.warn > button { border-color: var(--warn); }
+body.sheet-open .action-card {
+  top: calc(var(--top) + 8px);
+  bottom: auto;
+}
+@media (orientation: landscape) and (min-width: 700px) {
+  /* The side sheet leaves the lower middle free. */
+  body.sheet-open .action-card {
+    top: auto;
+    bottom: calc(var(--bottom) + var(--bar) + 140px);
+    left: calc((100vw - min(400px, 46vw) - var(--gutter-r)) / 2);
+  }
 }
