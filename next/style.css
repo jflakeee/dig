@@ -1368,6 +1368,19 @@ section .item-detail button {
   font-variant-numeric: tabular-nums;
 }
 #resonance[hidden] { display: none; }
+/* The running challenge, small and quiet. */
+#challenge-badge {
+  display: block;
+  width: fit-content;
+  margin: 6px auto 0;
+  padding: 2px 8px;
+  border: 1px solid #ffffff33;
+  border-radius: 999px;
+  background: #0b1113aa;
+  color: var(--ink-dim);
+  font-size: var(--text-s);
+}
+#challenge-badge[hidden] { display: none; }
 /* The sorting portal's store: one row per mineral, name left, two switches right. */
 #vault-list,
 #cause-list,

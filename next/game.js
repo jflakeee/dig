@@ -992,11 +992,12 @@ function noteSorting() {
   sortingUntil = age + 3;
   setTimeout(() => showMenu(), 3100);
 }
-function playEnding(id) {
+function playEnding(id, closing = null) {
   const found = playable(id);
   if (!found) return;
-  // From ten kinds of single-substance chunks on, every ending gains one closing line.
-  const ending = {...found, lines: withWarehouseLine(found.lines, save?.pureLog, tidiness(save))};
+  // From ten kinds of single-substance chunks on, every ending gains one closing line;
+  // a challenge finished with it adds one more (docs/dig-challenges.md §1).
+  const ending = {...found, lines: [...withWarehouseLine(found.lines, save?.pureLog, tidiness(save)), ...(closing ? [closing] : [])]};
   const box = el('ending'), canvas = el('ending-canvas'), line = el('ending-line'), title = el('ending-title');
   const ctx = canvas.getContext('2d');
   const still = reducedMotion;
@@ -2246,12 +2247,13 @@ async function write(op, after) {
       el('discovery-notice').textContent = '기억 일부 복구 · ' + save.selfParts.length + ' / ' + selfParts.length;
       // With the last memory back, the ending chosen from the player's habits follows it.
       if (save.ending && !before.ending) {
-        setTimeout(() => playEnding(save.ending), 8000);
         const won = save.challenge.done.find(id => !before.challenge?.done?.includes(id));
-        if (won) message('도전 완료 · ' + challenges[won].label + ' · ' + challenges[won].reward, {hold: true});
+        const closing = won ? '도전 완료 · ' + challenges[won].label + ' · ' + challenges[won].reward : null;
+        setTimeout(() => playEnding(save.ending, closing), 8000);
+        if (won) message(closing, {hold: true});
         // Seeing the last of the three endings brings the epilogue after it.
         if (allEndingsSeen(save) && !allEndingsSeen(before))
-          setTimeout(() => playEnding(epilogue.id), 8000 + (endingById(save.ending).lines.length * 4.5 + 5) * 1000);
+          setTimeout(() => playEnding(epilogue.id), 8000 + ((endingById(save.ending).lines.length + (won ? 1 : 0)) * 4.5 + 5) * 1000);
       }
     }
     // Wagons gone without being uncoupled stayed behind in a collapsed chunk or a small portal.
@@ -2904,6 +2906,13 @@ function welcomeBack() {
     message('자리를 비운 동안 운행 시간 ' + clock(boostLeft - before) + ' 적립 · 2배속으로 진행합니다', {hold: true});
     showBoost();
   }
+}
+// The running challenge's name, small, under the top gauges (docs/dig-challenges.md §4).
+function showChallenge() {
+  const out = el('challenge-badge'), id = save?.challenge?.active;
+  out.hidden = !id;
+  const text = id ? '도전 중 · ' + challenges[id].label : '';
+  if (out.textContent !== text) out.textContent = text;
 }
 function showBoost() {
   const out = el('boost');
@@ -3574,6 +3583,7 @@ function frame(time) {
       time / 1000,
     );
     showResonance();
+    showChallenge();
     const now = Date.now();
     const notice = save?.craftReadyAt ? (now < save.craftReadyAt-fabricationMs+950 ?
       '기본 드릴 제작 시작' : '기본 드릴 제작중') : installedPending || now < installedUntil ? '기본 드릴 장착함' : '';
