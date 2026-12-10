@@ -92,7 +92,8 @@ test('pure chunks grow toward the singularity, which is all pure', () => {
 test('tidal loss grows with the square of the body and with depth; it takes the front racks', () => {
   assert.equal(tide(1, 0), 0.05);
   assert.equal(tide(1, 6), 0.2);
-  assert.ok(Math.abs(tide(2, 6) - 0.8) < 1e-9);
+  assert.ok(Math.abs(tide(2, 6) - 0.4) < 1e-9);
+  assert.ok(Math.abs(tide(4, 6) - 0.8) < 1e-9);
   assert.deepEqual(cargoLoss('tide', [0, 0, 0], [0, 0, 0], 0, 0), [1, 1, 0]);
   assert.equal(capsuleChance(0), 0);
   assert.ok(capsuleChance(6) > capsuleChance(3));

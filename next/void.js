@@ -21,7 +21,10 @@ export const validDeepest = n => Number.isInteger(n) && n >= 0 && n <= singulari
 export const dilation = 10;
 export const timeScale = layer => isVoid(layer) ? dilation : 1;
 // Hull loss per second from tidal stretch: the bigger the body, the worse.
-export const tide = (scale, depth) => 0.05 * scale ** 2 * (1 + depth / 2);
+// Linear in the body's scale, which counts growth and hull upgrades: with the
+// square, an ordinary ×4 body lost 3%/s at depth 6 and broke before the
+// singularity (2026-12-10). Now ×4 at depth 6 is 0.8%/s.
+export const tide = (scale, depth) => 0.05 * scale * (1 + depth / 2);
 // Pure chunks: the chance times 1 + depth; the singularity is all pure.
 export const pureBoost = depth => 1 + depth;
 // A rare element capsule per block, one not yet in the element log.
