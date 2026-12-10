@@ -231,6 +231,7 @@ let laserJob = null;
 let lastChunk = '', crossPending = false;
 // The path the wagons follow (newest first) and how long each has sat in lava.
 let trail = [], wagonHeat = [];
+const cellsPerMetre = 2;
 // Whether the new-run button is waiting for its confirming press.
 let confirmCycle = false;
 // `?seed=N` fixes the seed of every newly created world (N plus the number of
@@ -3301,9 +3302,10 @@ function tick(dt) {
   if (save.front && save.wagons?.length) {
     if (!trail.length || Math.hypot(...pos.map((v, i) => v - trail[0][i])) >= 0.25) {
       trail.unshift([...pos]);
-      trail.length = Math.min(trail.length, Math.ceil(trainLength(save) / 0.25) + 8);
+      // Train lengths are in metres; a cell is half a metre.
+      trail.length = Math.min(trail.length, Math.ceil(trainLength(save) * cellsPerMetre / 0.25) + 8);
     }
-    const spots = pointsBack([pos, ...trail], wagonOffsets(save));
+    const spots = pointsBack([pos, ...trail], wagonOffsets(save).map(d => d * cellsPerMetre));
     const heat = save.wagons.map((_, i) => spots[i] && world.lavaTouch(spots[i], wagonRadius) ? (wagonHeat[i] ?? 0) + dt : 0);
     const started = heat.findIndex((h, i) => h > 0 && !(wagonHeat[i] > 0));
     if (started >= 0) message('화물칸 ' + (started + 1) + ' 용암 접촉 · ' + wagonMeltSeconds + '초 머물면 녹음');
