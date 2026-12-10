@@ -9,7 +9,10 @@ export const freshVault = () => ({route: [], minerals: {}, moved: 0});
 export const inVault = (s, id) => s?.vault?.minerals?.[id] ?? 0;
 export const routes = (s, id) => !!s?.topics?.done?.includes(sortTopic) && !!s?.vault?.route?.includes(id);
 // Kinds sorted into the store: the more, the tidier the warehouse.
-export const tidiness = s => (s?.vault?.route ?? []).length;
+// Tidiness (docs/dig-world-expansion.md §4): sorted kinds that hold something,
+// each one shelf of a single kind. Steps raise a clue, then the ending line.
+export const tidiness = s => (s?.vault?.route ?? []).filter(id => (s?.vault?.minerals?.[id] ?? 0) > 0).length;
+export const tidySteps = {murmur: 4, last: 8};
 export const validVault = v => !!v && typeof v === 'object' && Object.keys(v).length === 3 &&
   Array.isArray(v.route) && v.route.every(id => mineralIds.includes(id)) && new Set(v.route).size === v.route.length &&
   !!v.minerals && typeof v.minerals === 'object' && Object.entries(v.minerals).every(([id, n]) => mineralIds.includes(id) && Number.isSafeInteger(n) && n > 0) &&

@@ -104,4 +104,5 @@ export function gridPoint(chunk, id, count) {
 // seen unlocks. The added ending line follows any ending from ten kinds on.
 export const clueSteps = {murmur: 3, exchange: 6, last: 10};
 export const endingLine = '창고는 오늘도 조금 더 정돈되었다.';
-export const withWarehouseLine = (lines, pureLog) => (pureLog?.length ?? 0) >= clueSteps.last ? [...lines, endingLine] : lines;
+// Eight tidy shelves in the sorting store count the same (docs/dig-world-expansion.md §4).
+export const withWarehouseLine = (lines, pureLog, tidy = 0) => (pureLog?.length ?? 0) >= clueSteps.last || tidy >= 8 ? [...lines, endingLine] : lines;

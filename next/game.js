@@ -13,7 +13,7 @@ import { laws, lawOffer, lawLevel, pickCount, universeCut, universeSale, echoPow
 import { seedElements, growSeconds, growth as seedGrowth, grownCount, lifeSeeds, stageLabel, harvestYield, livesHere } from './life.js';
 import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
-import { inVault, routes, tidiness, sortTopic } from './vault.js';
+import { inVault, routes, tidiness, tidySteps, sortTopic } from './vault.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize, resonanceSecondsOf } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed, linkReady, swallowing, fluidCap } from './save.js';
@@ -995,7 +995,7 @@ function playEnding(id) {
   const found = playable(id);
   if (!found) return;
   // From ten kinds of single-substance chunks on, every ending gains one closing line.
-  const ending = {...found, lines: withWarehouseLine(found.lines, save?.pureLog)};
+  const ending = {...found, lines: withWarehouseLine(found.lines, save?.pureLog, tidiness(save))};
   const box = el('ending'), canvas = el('ending-canvas'), line = el('ending-line'), title = el('ending-title');
   const ctx = canvas.getContext('2d');
   const still = reducedMotion;
@@ -1244,7 +1244,7 @@ function showVault() {
   const open = studied(save, sortTopic);
   el('vault-label').hidden = el('vault-list').hidden = !open;
   if (!open) return;
-  setText(el('vault-label'), '분류 포탈 창고 · 분류 ' + tidiness(save) + '종 · 100개당 1개 수수료 · 적재량에 들지 않음');
+  setText(el('vault-label'), '분류 포탈 창고 · 분류 ' + (save.vault.route?.length ?? 0) + '종 · 정돈도 ' + tidiness(save) + ' · 100개당 1개 수수료 · 적재량에 들지 않음');
   const kinds = mineralIds.filter(id => save.mineralLog.includes(id) || inVault(save, id));
   syncRows(el('vault-list'), kinds.map(id => ({key: id})), () => {
     const li = document.createElement('li');
@@ -2247,6 +2247,8 @@ async function write(op, after) {
     // The warehouse clue track: kinds of single-substance chunks seen (docs/dig-pure-chunks.md §8).
     for (const step of [clueSteps.murmur, clueSteps.last])
       if ((save.pureLog?.length ?? 0) >= step && (before.pureLog?.length ?? 0) < step) story.emit('pure_count', step);
+    for (const step of [tidySteps.murmur, tidySteps.last])
+      if (tidiness(save) >= step && tidiness(before) < step) story.emit('vault_tidy', step);
     if (type === 'decompose' || type === 'decompose-all') noteSorting();
     for (const kind of save.research.filter(k => !before.research?.includes(k))) story.emit('material_identified', kind);
     if ((save.memoryLog?.length ?? 0) > (before.memoryLog?.length ?? 0)) story.emit('memory_recognized', 'film' + save.memoryLog.length);
