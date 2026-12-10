@@ -568,8 +568,10 @@ function ask(text, yes, labels = {yes: '분해 후 진행', no: '취소'}) {
   el('ask-yes').textContent = labels.yes;
   el('ask-no').textContent = labels.no;
   box.hidden = false;
-  el('ask-yes').onclick = () => { box.hidden = true; yes(); };
-  el('ask-no').onclick = () => { box.hidden = true; message('취소했습니다'); };
+  // The broken-drill card shares the place: it steps aside while this is up.
+  el('drill-down').hidden = true;
+  el('ask-yes').onclick = () => { box.hidden = true; yes(); hud(true); };
+  el('ask-no').onclick = () => { box.hidden = true; message('취소했습니다'); hud(true); };
   el('ask-yes').focus();
 }
 // What a planned decomposition takes, grouped: "화강암 2개 · 철광 1개".
@@ -1162,7 +1164,7 @@ function showRecent() {
   recentAt = stamp;
   noteRecent();
   const {counts, label} = cargoCounts(save);
-  const rows = recentKeys.slice(0, 3).map(key => ({key, text: label.get(key) + ' ' + num(counts.get(key) ?? 0)}));
+  const rows = recentKeys.slice(0, 3).map(key => ({key, count: counts.get(key) ?? 0, text: label.get(key) + ' ' + num(counts.get(key) ?? 0)}));
   syncRows(el('recent'), rows, () => {
     const li = document.createElement('li');
     const name = document.createElement('span'), split = document.createElement('button'), keep = document.createElement('button');
@@ -1178,6 +1180,10 @@ function showRecent() {
   }, (li, r) => {
     const [name, split, keep] = li.children;
     setText(name, r.text);
+    // A pickup: the row lights up briefly as its count rises.
+    if (li.count !== undefined && r.count > li.count && !reducedMotion)
+      li.animate([{borderColor: 'var(--accent)', backgroundColor: '#8fded733'}, {}], {duration: 700, easing: 'ease-out'});
+    li.count = r.count;
     const can = itemChoices(r.key).some(c => c.decompose);
     split.hidden = !can;
     if (can) setAction(split, powered('decompose') ? 'ready' : 'short', '분해', lowPower('decompose'));
@@ -2227,7 +2233,8 @@ async function write(op, after) {
     if (save.rocks > before.rocks && ['collect','laser','drill'].includes(type)) lastRockGain = age;
     const gained = mineralIds.filter(id => (save.minerals?.[id] ?? 0) > (before.minerals?.[id] ?? 0));
     if (gained.length && ['laser','drill'].includes(type)) {
-      message(gained.map(id => mineralName(id) + ' +1').join(' · '));
+      // The count rises on the recent pickups at the lower left (showRecent);
+      // the middle of the screen stays for what needs attention.
       const first = gained.find(id => !before.mineralLog?.includes(id));
       if (first) {
         discoveryNoticeUntil = age + 2;
@@ -2525,11 +2532,12 @@ el('repair').onclick = () => { const before = save.drillMax; write('repair', () 
   timer = 0;
   message(repairText(before));
 }); };
-// A broken drill with no repair automation running: the repair waits in the
-// middle of the screen. Ceramic is fired first when only rocks are there.
+// A broken drill with no repair automation running: the repair waits on an
+// action card, low in the middle of the screen. Ceramic is fired first when only rocks are there.
 function showDrillDown(condition, ceramic) {
   const box = el('drill-down'), b = el('drill-fix');
-  box.hidden = !save?.front || panel || condition !== 0 || isOn(save, 'repair') || !allowed('repair');
+  // One action card at a time: a pending confirmation takes the place first.
+  box.hidden = !save?.front || panel || condition !== 0 || isOn(save, 'repair') || !allowed('repair') || !el('ask').hidden;
   if (box.hidden) return;
   const cost = repairCost(save), verb = save.drillMax <= 0 ? '드릴 재조립 ' : '드릴 수리 ';
   const fire = ceramic < cost && save.rocks >= ceramicRocks(save) && cost - ceramic === 1;
@@ -3521,9 +3529,12 @@ function frame(time) {
     showMounting();
     showStory(drawDt);
     if (panel && save?.front && valueCollapse(save) >= 2) showCredits();
-    fade(el('discovery-notice'), age < discoveryNoticeUntil);
-    fade(el('memory-line'), age < memoryUntil);
-    fade(el('message'), age < messageUntil && !!el('message').textContent);
+    // At most two notices at once: the story line steps back while a
+    // discovery and a work message are both up.
+    const discoveryShown = age < discoveryNoticeUntil, messageShown = age < messageUntil && !!el('message').textContent;
+    fade(el('discovery-notice'), discoveryShown);
+    fade(el('memory-line'), age < memoryUntil && !(discoveryShown && messageShown));
+    fade(el('message'), messageShown);
     const light = [0, 0.5, 1].map((delay) =>
       Math.max(0, Math.min(1, (age - delay) * 1.7)),
     );

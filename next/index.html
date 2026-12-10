@@ -44,13 +44,14 @@
       <div id="transit-fade" aria-hidden="true"></div>
       <div id="train-strip" role="img" hidden></div>
       <output id="story-line" class="fades" aria-live="polite"></output>
-      <!-- One confirmation at a time: decompose for a shortfall, then act. -->
-      <div id="ask" role="alertdialog" aria-labelledby="ask-text" hidden>
+      <!-- Action cards share one look and place: low in the middle, in thumb reach.
+           One confirmation at a time: decompose for a shortfall, then act. -->
+      <div id="ask" class="action-card" role="alertdialog" aria-labelledby="ask-text" hidden>
         <p id="ask-text"></p>
         <div><button id="ask-no">취소</button> <button id="ask-yes">분해 후 진행</button></div>
       </div>
       <!-- Broken drill, no repair automation: repair from the middle of the screen. -->
-      <div id="drill-down" role="alert" hidden>
+      <div id="drill-down" class="action-card warn" role="alert" hidden>
         <p>드릴 파손</p>
         <button id="drill-fix">드릴 수리 <small></small></button>
       </div>
