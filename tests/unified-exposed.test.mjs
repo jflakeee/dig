@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exposedCells, drawnRadius, maxDrawn } from '../next/view3d.js';
+import { exposedCells, drawnRadius, maxDrawn, dustFog } from '../next/view3d.js';
 import { createWorld } from '../next/world.js';
 
 // The plain scan the occupancy grid replaced: every cell in the sphere,
@@ -70,4 +70,10 @@ test('the drawing scan adds cells that touch open air only by an edge or a corne
   // All 26 neighbours, and nothing at the edge of the sphere.
   assert.equal(touching.size, 26);
   assert.ok(touching.has('1,1,1') && touching.has('-1,1,0'));
+});
+
+test('the dust fog hides everything by the drawn edge and starts later with brighter lamps', () => {
+  assert.equal(dustFog(20).far, 20);
+  assert.ok(dustFog(20).near < dustFog(20, 0.5).near);
+  assert.ok(dustFog(20, 0.44).near < 20);
 });
