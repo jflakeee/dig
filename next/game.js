@@ -2022,6 +2022,9 @@ function hud(now = false) {
   }
   // Credits at the top of the screen, once the machine has its drill.
   el('credits-top').hidden = !save?.front;
+  // Before the drill, the rock count is the one thing on screen (docs/DIG_unified_design.md §2).
+  el('rocks-top').hidden = !save || !!save.front;
+  if (save && !save.front) setText(el('rocks-top').firstElementChild, num(save.rocks ?? 0));
   if (save?.front) setText(el('credits-top').firstElementChild, num(save.credits ?? 0));
   el('menu').hidden = !save?.front;
   el('menu').setAttribute('aria-expanded', String(panel));
@@ -3546,9 +3549,13 @@ function frame(time) {
     fade(el('discovery-notice'), discoveryShown);
     fade(el('memory-line'), age < memoryUntil && !(discoveryShown && messageShown));
     fade(el('message'), messageShown);
-    const light = [0, 0.5, 1].map((delay) =>
-      Math.max(0, Math.min(1, (age - delay) * 1.7)),
+    // The intro opens in the dark and the lamps come on one by one
+    // (docs/DIG_unified_design.md §2); later starts light up at once.
+    const intro = !save?.front;
+    const light = (intro ? [1.2, 2.1, 3] : [0, 0.5, 1]).map((delay) =>
+      Math.max(0, Math.min(1, (age - delay) * (intro ? 1.4 : 1.7))),
     );
+    el('rocks-top').classList.toggle('gained', age - lastRockGain < 1.2);
     const working = !fatal && (!!contact || !!laserJob || anchors.length > 0);
     render(
       {

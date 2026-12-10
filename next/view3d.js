@@ -1222,7 +1222,9 @@ export function createView3d(canvas) {
     // Contact heat glows and lights the cut.
     // Each cut gives a short pulse of heat light; the drills kick forward with it.
     const cutPulse = Math.exp(-(s.sinceCut ?? Infinity) * 14);
-    heatLight.intensity = contact ? 4 * contact.heat + 2.5 * cutPulse : 0;
+    // In the dark opening the cut glows but barely lights the rock round it,
+    // so the lamps coming on one by one still read (light[0] is 1 once lit).
+    heatLight.intensity = contact ? (4 * contact.heat + 2.5 * cutPulse) * (0.15 + 0.85 * light[0]) : 0;
     contactGlow.visible = !!contact;
     if (contact) {
       heatLight.position.set(...contact.point);
