@@ -72,6 +72,12 @@
         <!-- Portrait only: drag or tap to switch between half and full height;
              drag down to close. Only the handle drags, so lists scroll freely. -->
         <div id="sheet-handle" role="button" tabindex="0" aria-label="메뉴 높이 바꾸기"><span></span></div>
+        <!-- The machine's vitals stay in sight while the menu is open: mining goes on behind it. -->
+        <div id="panel-status" role="group" aria-label="기체 상태" hidden>
+          <div class="gauge" id="gauge-panel-hull"><span class="label">기체</span><span class="bar"><i></i></span><b></b></div>
+          <div class="gauge" id="gauge-panel-drill"><span class="label">드릴</span><span class="bar"><i></i></span><b></b></div>
+          <div class="gauge" id="gauge-panel-energy"><span class="label">에너지</span><span class="bar"><i></i></span><b></b></div>
+        </div>
         <div id="tabs" role="tablist" aria-label="메뉴 구역">
           <button role="tab" data-tab="work" id="tab-work" aria-controls="tab-panel">작업</button>
           <button role="tab" data-tab="research" id="tab-research" aria-controls="tab-panel">연구</button>
@@ -83,6 +89,8 @@
         <!-- Each tab opens on a hub of cards, one per system; a card opens that
              system alone, with a way back. -->
         <button id="section-back" type="button" hidden>← 목록</button>
+        <!-- A tab with a single section has no way back; this names it instead. -->
+        <p id="section-title" hidden></p>
         <div id="hub" class="hub"></div>
         <output id="cargo" data-tab="work" aria-live="off"></output>
         <output id="materials" data-tab="work" aria-live="off"></output>
