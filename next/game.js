@@ -19,7 +19,7 @@ import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize, resonanceS
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed, linkReady, swallowing, fluidCap } from './save.js';
 import { massText } from './composition.js';
-import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid, volumeFree } from './trade.js';
+import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, traderVoice, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid, volumeFree } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, fitted, drillInterval, sensorRange, anchorMass } from './equipment.js';
 import { mountCount, mountDirections, toWorld } from './mounts.js';
 import { flightSeconds } from './turret.js';
@@ -469,13 +469,13 @@ function showTrade() {
   if (!panel || box.hidden) return;
   const cycle = marketCycle(save.marketTime);
   // On a planet the quotes come from another universe's market (save.js sellSeed).
-  const trader = traderOf(sellSeed(save), cycle);
+  const trader = traderOf(sellSeed(save), cycle), voice = traderVoice(sellSeed(save), cycle, trader.id);
   const reserved = reservedCredits(save);
   showCredits();
   const collapse = valueCollapse(save);
   const left = Math.ceil((cycle + 1) * cycleSeconds - save.marketTime);
   el('trader').textContent = '거래 상대 · 알 수 없음' + (sellSeed(save) !== save.marketSeed ? ' · 다른 우주의 시장' : '') + ' · 신호 #' + trader.signal + ' · 시세 갱신까지 ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') +
-    '\n' + traderLook(trader.id, recall(save)) + (collapse ? '\n' + collapseNotes[collapse] : '');
+    '\n' + traderLook(trader.id, recall(save)) + '\n수신 · "' + voice.line + '" · ' + voice.clue + (collapse ? '\n' + collapseNotes[collapse] : '');
   // What the machine has come to suspect about the other side, step by step.
   const guesses = insightStages.slice(0, insightStage(save) + 1).map(st => st.text);
   syncLines(el('insight-list'), guesses);
