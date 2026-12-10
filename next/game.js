@@ -1097,17 +1097,23 @@ function showQuick() {
   const box = el('quick');
   box.hidden = !save?.front || panel;
   el('actionbar').classList.toggle('open', panel);
-  if (box.hidden) return;
+  el('panel-status').hidden = !save?.front || !panel;
+  if (!save?.front) return;
+  if (panel) { vitals('panel-'); return; }
   const text = '화물 ' + load(save) + ' / ' + capacity(save) + ' · 기체 ' + Math.ceil(hull) + '% · 에너지 ' + save.energy + ' · 드릴 ' + (save.drillCondition ?? 100) + '%' +
     (save.drillMax <= 0 ? ' · 수명 다함, 수리로 재조립 · 세라믹 ' + rebuildCeramic : save.drillMax < 100 ? ' / 최대 ' + save.drillMax + '%' : '');
   if (el('quick-cargo').textContent !== text) el('quick-cargo').textContent = text;
-  const condition = save.drillCondition ?? 100, ceramic = save.ceramic ?? 0;
   gauge('cargo', load(save) / Math.max(1, capacity(save)), num(load(save)) + '/' + num(capacity(save)), load(save) >= capacity(save));
-  gauge('hull', hull / 100, Math.ceil(hull) + '%', hull < 35);
-  gauge('drill', condition / 100, save.drillMax <= 0 ? '수명 다함' : condition + '%', condition < 30 || save.drillMax <= 0, save.drillMax / 100);
-  gauge('energy', save.energy / energyCapOf(save), num(save.energy), save.energy < energyCost.decompose);
+  vitals('');
   showRecent();
   showGoal();
+}
+// Hull, drill and energy: on the quick bar, or on the open menu under prefix 'panel-'.
+function vitals(prefix) {
+  const condition = save.drillCondition ?? 100;
+  gauge(prefix + 'hull', hull / 100, Math.ceil(hull) + '%', hull < 35);
+  gauge(prefix + 'drill', condition / 100, save.drillMax <= 0 ? '수명 다함' : condition + '%', condition < 30 || save.drillMax <= 0, save.drillMax / 100);
+  gauge(prefix + 'energy', save.energy / energyCapOf(save), num(save.energy), save.energy < energyCost.decompose);
 }
 let goalAt = null;
 function showGoal() {
@@ -1935,6 +1941,9 @@ function showHub() {
   back.hidden = !open || single;
   const title = open ? document.getElementById(open).querySelector(':scope > summary').firstChild.textContent.trim() : '';
   setText(back, '← ' + tabNames[tab] + (title ? ' · ' + title : ''));
+  const named = el('section-title');
+  named.hidden = !single;
+  if (single) setText(named, title === tabNames[tab] ? title : tabNames[tab] + ' · ' + title);
   if (open) return;
   syncRows(el('hub'), shown.map(d => {
     const summary = d.querySelector(':scope > summary');
@@ -2008,6 +2017,7 @@ function hud(now = false) {
   if (save?.front) setText(el('credits-top').firstElementChild, num(save.credits ?? 0));
   el('menu').hidden = !save?.front;
   el('menu').setAttribute('aria-expanded', String(panel));
+  setText(el('menu'), panel ? '닫기 ✕' : '메뉴');
   el('panel').hidden = !panel;
   el('scrim').hidden = !panel;
   document.body.classList.toggle('sheet-open', panel);

@@ -1478,3 +1478,53 @@ section .item-detail button {
   min-width: 200px;
   border-color: var(--warn);
 }
+
+/* Recent pickups: a narrow column at the lower left, not a full-width bar
+   on wide screens. */
+#recent {
+  max-width: min(420px, calc(100% - 100px));
+}
+
+/* The gauges sit on a dark plate so they read over bright rock. */
+#quick {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #0b1113b8;
+  /* Room for the goal's name inside the plate. */
+  max-width: min(320px, 80%);
+}
+#quick .gauge .label {
+  color: var(--ink);
+}
+
+/* The machine's vitals on the open menu, one compact row. */
+#panel-status {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 2px 0 8px;
+}
+#panel-status[hidden] { display: none; }
+#panel-status .gauge {
+  grid-template-columns: auto minmax(16px, 1fr) auto;
+  gap: 6px;
+}
+#panel-status .gauge .bar { min-width: 0; }
+#panel-status .gauge b { min-width: 0; }
+@media (orientation: landscape) and (min-width: 700px) {
+  #panel-status { padding-top: 12px; }
+}
+
+/* A tab with one section names it, where others show the way back. */
+#section-title {
+  margin: 8px 0 4px;
+  padding: 6px 0;
+  font-weight: 600;
+  color: var(--ink);
+}
+#section-title[hidden] { display: none; }
+/* Notices start below the plated gauges (five rows and the plate's padding). */
+aside {
+  top: calc(var(--top) + 182px);
+}
