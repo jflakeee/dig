@@ -68,3 +68,12 @@ test('a version-38 save gains an empty store; a malformed one is refused', t => 
   assert.ok(!validVault({route: ['gold_bar'], minerals: {}, moved: 0}));
   assert.ok(!validVault({route: [], minerals: {iron: 0}, moved: 0}));
 });
+
+test('tidiness counts sorted kinds that hold something, and eight add the ending line', async () => {
+  const { tidiness } = await import('../next/vault.js');
+  const { withWarehouseLine, endingLine } = await import('../next/pure.js');
+  const s = {vault: {route: ['iron', 'gold', 'coal'], minerals: {iron: 3, gold: 0, coal: 1, copper: 9}, moved: 0}};
+  assert.equal(tidiness(s), 2);
+  assert.deepEqual(withWarehouseLine(['a'], [], 7), ['a']);
+  assert.deepEqual(withWarehouseLine(['a'], [], 8), ['a', endingLine]);
+});

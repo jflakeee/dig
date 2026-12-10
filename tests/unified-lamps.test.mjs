@@ -64,3 +64,10 @@ test('lamp brightness climbs until the whole chunk is lit, then stops', async ()
   assert.deepEqual(glowLight(99), levels[glowMax]);
   assert.equal(levels[0].fill, 0.02, 'level 0 is the old faint fill');
 });
+
+test('few sweeping lamps widen their cones', async () => {
+  const { sweepAngle, lampAngle } = await import('../next/lamps.js');
+  assert.ok(sweepAngle(1) > sweepAngle(3) && sweepAngle(3) > sweepAngle(4));
+  assert.equal(sweepAngle(9), lampAngle);
+  assert.ok(sweepAngle(1) < Math.PI / 2);
+});

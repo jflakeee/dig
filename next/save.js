@@ -14,14 +14,14 @@ import { freshLayout, validLayout } from './layout.js';
 import { studies, fragments } from './research.js';
 import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById, eternalDeaths } from './endings.js';
-import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance } from './train.js';
+import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance, wagonLoad } from './train.js';
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
 import { maxLamps } from './lamps.js';
 import { seedElements, harvestYield, growth, grownCount, lifeSeeds, validSeeds, maxSeeds } from './life.js';
-import { freshUniverse, validUniverse, lawsOf, lawOffer, pickCount, universeSale } from './universe.js';
+import { freshUniverse, validUniverse, lawsOf, lawOffer, pickCount, universeSale, keptOk, universeLeft, laws, raiseMax } from './universe.js';
 import { validDeepest, isVoid, voidDepth, timeScale, capsuleChance, horizon, singularity, validReached, bounceCondition } from './void.js';
-import { layers, validLayer, layerOpen, isPlanet, timeless } from './layers.js';
+import { layers, validLayer, layerOpen, isPlanet, timeless, heatWear } from './layers.js';
 import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainMax } from './beyond.js';
 import { lavaCore } from './chunk-terrain.js';
 import { validEra, eraTopic, dialEras, goodsShare, intactEra, tableLayer, causeIds, causeChance, freshHistory, validHistory, goodsCut, wearScale, filmBonus } from './era.js';
@@ -46,7 +46,7 @@ export const rebuildCeramic = 3;
 export const repairCost = s => (s?.drillMax ?? 100) <= 0 ? rebuildCeramic : ceramicPerRepair;
 export const fabricationMs = 3000;
 export const saveKey = 'dig-unified-v1';
-export const saveVersion = 55;
+export const saveVersion = 56;
 const removedKinds = ['drill_head', 'aux_drill', 'focus_lamp', 'chain_winder', 'gravity_array', 'cargo_coupler', 'buffer_gripper', 'seal_cartridge'];
 // migrations[n] turns a version-n save into version n + 1. Add one entry per
 // schema change and bump saveVersion; readSave applies them in order.
@@ -192,6 +192,8 @@ export const migrations = {
   53: s => ({...s, challenge: freshChallenge()}),
   // Planted life shows in its own world (docs/dig-life-visible.md §3).
   54: s => ({...s, seeds: (s.seeds ?? []).map(p => ({...p, at: null}))}),
+  // Studies kept through new worlds with the universe currency (docs/dig-creation.md §4-4).
+  55: s => ({...s, universe: {...s.universe, kept: [], raised: {}, rerolls: 0}}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -248,8 +250,11 @@ function validEjected(e) {
 function dropWagons(s, lost) {
   if (!lost.length) return 0;
   s.wagons = s.wagons.filter(w => !lost.includes(w));
-  let excess = Math.max(0, load(s) - capacity(s));
-  const gone = excess;
+  return spendLoad(s, Math.max(0, load(s) - capacity(s)));
+}
+// Takes `count` pieces off the load, rocks first, then minerals in list order.
+function spendLoad(s, count) {
+  let excess = count;
   const rocks = Math.min(excess, s.rocks);
   if (rocks) spendRocks(s, rocks);
   excess -= rocks;
@@ -260,7 +265,7 @@ function dropWagons(s, lost) {
       excess--;
     }
   }
-  return gone;
+  return count - excess;
 }
 // An analysis finishes once the market clock passes its end; its kind is then known.
 // An automation study finishes on the market clock and unlocks its switch, on.
@@ -1141,7 +1146,7 @@ function step(s, operation, session) {
         if (!s.front || s.drillCondition === 0) throw Error('드릴을 사용할 수 없습니다.');
         // Hot layers wear the drill faster (next/layers.js).
         // What the exchanger swallows wears no drill.
-        if (!operation.rest && !swallowed && Math.random() < 0.05 * (layers[s.layer]?.heat ?? 1) * wearScale(s)) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
+        if (!operation.rest && !swallowed && Math.random() < 0.05 * heatWear(s) * wearScale(s)) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
         break;
       case 'fire-device': {
         // The fitted, mounted device spends its energy and one point of durability.
@@ -1244,6 +1249,31 @@ function step(s, operation, session) {
         for (let i = 0; i < harvestYield.limestone; i++) grant(s, 'rock', 'limestone');
         break;
       }
+      case 'keep-study': {
+        // One universe keeps a finished study through every later new world (docs/dig-creation.md §4-4).
+        const key = operation?.key;
+        if (!keptOk(key) || s.universe.kept.includes(key)) throw Error('보존할 수 없는 연구입니다.');
+        const id = key.slice(2);
+        const done = key[0] === 't' ? !!topics[id] && studied(s, id) && !exchangerTopics.includes(id) : !!automations[id] && s.automation.unlocked.includes(id);
+        if (!done) throw Error('끝낸 연구만 보존할 수 있습니다.');
+        if (key[0] === 't' && topics[id].needs && !s.universe.kept.includes('t:' + topics[id].needs)) throw Error('앞선 연구를 먼저 보존해야 합니다.');
+        if (universeLeft(s.universe) < 1) throw Error('우주가 부족합니다.');
+        s.universe = {...s.universe, kept: [...s.universe.kept, key]};
+        break;
+      }
+      case 'raise-law': {
+        // One universe lifts a law's cap by one (docs/dig-creation.md §4-5).
+        const id = operation?.law;
+        if (!laws[id] || (s.universe.raised[id] ?? 0) >= raiseMax) throw Error('더 올릴 수 없는 법칙입니다.');
+        if (universeLeft(s.universe) < 1) throw Error('우주가 부족합니다.');
+        s.universe = {...s.universe, raised: {...s.universe.raised, [id]: (s.universe.raised[id] ?? 0) + 1}};
+        break;
+      }
+      case 'reroll-laws':
+        // One universe draws the next new world's three laws again.
+        if (universeLeft(s.universe) < 1) throw Error('우주가 부족합니다.');
+        s.universe = {...s.universe, rerolls: s.universe.rerolls + 1};
+        break;
       case 'new-world': {
         // Into the singularity: a new universe on laws of the machine's choosing,
         // everything but the records and the memory starting over (§4).
@@ -1257,7 +1287,8 @@ function step(s, operation, session) {
         const held = Object.entries(s.minerals).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
         const lawLevels = {...s.universe.laws};
         for (const id of picked) lawLevels[id] = (lawLevels[id] ?? 0) + 1;
-        s.universe = {count: s.universe.count + 1, laws: lawLevels, favored: picked.includes('favored') && held ? held : s.universe.favored};
+        s.universe = {count: s.universe.count + 1, laws: lawLevels, favored: picked.includes('favored') && held ? held : s.universe.favored,
+          kept: s.universe.kept, raised: s.universe.raised, rerolls: s.universe.rerolls};
         s.voidReached++;
         // What a recast clears, and more: research, automation, equipment, the
         // store, the echo, elements, fluids, eras, history and seeds.
@@ -1277,6 +1308,12 @@ function step(s, operation, session) {
         s.researchJob = null;
         // A by-hand challenge done keeps the automation studies (docs/dig-challenges.md §2).
         s.automation = s.challenge.done.includes('by_hand') ? {...freshAutomation(), unlocked: [...s.automation.unlocked], off: [...s.automation.off]} : freshAutomation();
+        // Studies kept with the universe currency come back at once (§4-4).
+        for (const k of s.universe.kept) {
+          const id = k.slice(2);
+          if (k[0] === 't' && topics[id] && !s.topics.done.includes(id)) s.topics.done.push(id);
+          if (k[0] === 'a' && automations[id] && !s.automation.unlocked.includes(id)) s.automation.unlocked.push(id);
+        }
         s.mounts = [];
         s.finds = s.finds.filter(p => findById(p.kind)?.category !== 'equipment');
         s.parts = {};
@@ -1668,6 +1705,15 @@ function step(s, operation, session) {
         if (!s.wagons.length) throw Error('분리할 화물칸이 없습니다.');
         if (load(s) > capacity(s) - wagonRoom(s)) throw Error('마지막 화물칸에 실린 광물을 먼저 비워 주세요.');
         s.wagons.pop();
+        break;
+      }
+      case 'melt-wagon': {
+        // A wagon left in molten rock melts with what it holds (docs/dig-portal-gravity-lava.md §4).
+        const index = s.wagons.indexOf(operation?.wagon);
+        if (!s.front || index < 0) throw Error('녹을 화물칸이 없습니다.');
+        const lost = wagonLoad(s, index);
+        s.wagons.splice(index, 1);
+        spendLoad(s, lost);
         break;
       }
       case 'cross-chunk':

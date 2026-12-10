@@ -12,6 +12,9 @@ export const maxLamps = lampDirections.length;
 // Cone half-angles in radians: the work lamp ahead and each added lamp.
 export const workAngle = 0.75;
 export const lampAngle = 0.95;
+// Few fitted lamps sweep with the orbit and leave tunnel walls dark between
+// them, so each cone widens until four are fitted (docs/dig-sphere-mounts.md §8).
+export const sweepAngle = lit => lampAngle + 0.3 * Math.max(0, 4 - Math.max(1, lit)) / 3;
 // The lamps lit at an upgrade level, as world directions from the view's axes.
 export function lampWorld(count, right, up, forward) {
   return lampDirections.slice(0, Math.max(0, Math.min(maxLamps, count))).map(({dir: [r, u, f]}) =>

@@ -34,9 +34,9 @@ export function senseHazard(h, pos, dt, trace, shock = false) {
 export function cargoLoss(cause, origin, pos, yaw, pitch) {
   const rear = [-Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)];
   const right = [Math.cos(yaw),0,-Math.sin(yaw)];
-  const reach = {impact:0.85,blast:3.2,lava:1.45,tide:Infinity}[cause];
+  const reach = {impact:0.85,blast:3.2,lava:1.45,tide:Infinity,pressure:Infinity}[cause];
   return [0,1,2].map(i => {
-    const vulnerable = cause === 'lava' || cause === 'tide' ? i !== 2 : i === 0;
+    const vulnerable = cause === 'lava' || cause === 'tide' || cause === 'pressure' ? i !== 2 : i === 0;
     const rack = pos.map((v,j) => v+0.7*rear[j]+(i-1)*0.42*right[j]);
     return Number(vulnerable && Math.hypot(...rack.map((v,j) => v-origin[j])) <= reach);
   });

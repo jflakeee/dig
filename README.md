@@ -111,7 +111,7 @@ node --experimental-strip-types --test tests/*.test.mjs
 
 ## 시험판 후속 구현
 
-광물별 분해 산출물, 드릴 강화와 추가 제작, 거래 드론 경제는 후속 작업입니다.
+분해·강화·제작·거래 경제, 연구, 엔딩, 재주조, 포탈 목적지(지구 층·외계행성·과거와 미래·블랙홀), 신세계까지 시험판에 구현되어 있습니다. 현재 상태와 남은 항목은 프로젝트 메모리를 기준으로 합니다.
 
 - [통합판 구현 상세설계](docs/dig-next-implementation-detail-20261126.md)
 - [청크 여섯 면과 포탈 생성 규칙](docs/dig-chunk-faces-and-portals.md)

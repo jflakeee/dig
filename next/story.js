@@ -52,11 +52,12 @@ export const categories = Object.keys(lines);
 export const eventCategory = {
   arrival: 'time_shift', trader_signal: 'other_miner', quote_observed: 'trade_echo',
   material_identified: 'future_material', life_found: 'adapted_life', memory_recognized: 'memory',
-  pure_chunk: 'time_shift', pure_count: 'memory',
+  pure_chunk: 'time_shift', pure_count: 'memory', vault_tidy: 'memory',
 };
 // The line an event shows first when it is still unseen (docs/dig-pure-chunks.md §3).
 export const preferredLine = {pure_chunk: '이 칸엔 한 가지만 쌓여 있어. 누가 분류해 둔 것처럼.',
-  'pure_count:3': '분류된 칸이 늘고 있어. 내가 지나간 뒤에.', 'pure_count:10': '정리가 끝나면, 나는 어느 칸에 놓일까.'};
+  'pure_count:3': '분류된 칸이 늘고 있어. 내가 지나간 뒤에.', 'pure_count:10': '정리가 끝나면, 나는 어느 칸에 놓일까.',
+  'vault_tidy:4': '분류된 칸이 늘고 있어. 내가 지나간 뒤에.', 'vault_tidy:8': '정리가 끝나면, 나는 어느 칸에 놓일까.'};
 // The director picks one unseen line per accepted event, at most one queued,
 // with a global gap and a per-session cap. `store` holds seen keys and lines;
 // a failing store only loses dedupe across sessions, never blocks play.

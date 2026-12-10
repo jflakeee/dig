@@ -73,3 +73,15 @@ test('a version-37 save is in the heap and aims there', t => {
   data.set(saveKey, JSON.stringify({...s, portalTarget: 'core'}));
   assert.throws(() => readSave(), /읽을 수 없습니다/);
 });
+
+test('the inner core presses on a grown body, and the heat shield halves the extra wear', async () => {
+  const { pressureDamage, heatWear, layers } = await import('../next/layers.js');
+  const { layerTables } = await import('../next/minerals.js');
+  assert.ok(layerTables.inner_core && layers.inner_core.topic === 'portal_tuning_deep');
+  assert.equal(pressureDamage('inner_core', 1.4), 0);
+  assert.equal(pressureDamage('inner_core', 2), 1);
+  assert.equal(pressureDamage('core', 3), 0);
+  assert.equal(heatWear({layer: 'core', topics: {done: []}}), 3);
+  assert.equal(heatWear({layer: 'core', topics: {done: ['heat_shield']}}), 2);
+  assert.equal(heatWear({layer: 'dump', topics: {done: ['heat_shield']}}), 1);
+});

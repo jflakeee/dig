@@ -48,7 +48,7 @@
 
 - 제약 도전([설계](dig-challenges.md), #219–#221, v54, `next/challenges.js`):
   - 엔딩 뒤 `new-cycle {challenge}`로 시작. 4종: `no_research`(기억 없이, `research` 카운터 금지) / `no_equip`(맨몸, `equip` — 강화 포함) / `no_repair`(고치지 않고) / `by_hand`(손으로만, `isOn` 항상 거짓·켜기 거부).
-  - 금지 연산은 `step` 첫머리 `banned()`로 거부, game.js `write()`도 저장 전에 같은 문구로 안내(버튼 개별 비활성은 안 함).
+  - 금지 연산은 `step` 첫머리 `banned()`로 거부, game.js `write()`도 저장 전에 같은 문구로 안내. 금지 버튼은 `data-ban` + `markBans()`로 잠금 표시(2026-12-10), 자동화는 금지 동작을 건너뜀.
   - 몸체 조각 완성으로 엔딩이 정해지는 순간 `active` → `done`. `abandon-challenge`로 포기. 완료한 도전은 재선택 불가.
   - 보상(영구, 신세계에서도 유지): 분석·주제 연구 원소 비용 ×0.5(`researchCost`), 장착 칸 +1(`mountBonus`), 마모 ×0.75(`wearScale`), 신세계에서 `automation` 유지.
   - UI: 자기 기억 카드의 새 회차 확인 때 `#challenge-pick`, 도감 `#challenge-book`(진행·포기·완료). 연구 비용·시간 표시는 `researchCost`·`studyTime`을 따름.
@@ -93,7 +93,7 @@
   - 브라우저 확인은 세션 스냅숏의 `center`까지 맞춰 넣어야 한다(위치만 바꾸면 `stream`이 불리기 전까지 깊이가 안 바뀜). 메뉴 섹션은 `#card-<details id>`를 눌러 연다.
 - 쌓인 PR 머지 절차: 원래 브랜치 끝 커밋을 먼저 기록 → 첫 PR 스쿼시 → 다음 브랜치마다 `git rebase --onto origin/main <이전 브랜치의 원래 끝>` → force-with-lease 푸시 → base를 main으로 → mergeable 확인 → 스쿼시. 머지 후 `git diff <마지막 원래 끝> origin/main`이 비어야 한다. `mergeable`은 잠깐 `false`로 나올 수 있으니 다시 조회.
 - CI: `DIG 4D restore smoke`가 느린 러너에서 12분 제한으로 취소(테스트는 전부 통과)되거나 `@rollup/rollup-linux-x64-gnu` 누락으로 빌드가 실패한 적이 있다. 둘 다 코드와 무관했고, 재실행 대신 새로 `workflow_dispatch`하면 통과했다.
-- 남은 항목: `우주` 화폐의 다른 쓰임, 실기기 확인.
+- 남은 항목: 실기기 확인. (`우주` 화폐는 2026-12-10 연구 보존으로 구현, [영생·생명·신세계](dig-creation.md) 4-5절, v56)
 
 ## 2026-11-27 구현 현황
 

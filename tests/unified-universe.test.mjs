@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { commit, readSave, saveKey, migrations } from '../next/save.js';
-import { lawOffer, lawsOf, laws, lawIds, freshUniverse, validUniverse, universeCut, universeSale } from '../next/universe.js';
+import { lawOffer, lawsOf, laws, lawIds, freshUniverse, validUniverse, universeCut, universeSale, universeLeft } from '../next/universe.js';
 import { echoTotal, echoFor } from '../next/recast.js';
 import { rawCut } from '../next/upgrades.js';
 import { pureVein, yieldAt } from '../next/pure.js';
@@ -37,7 +37,7 @@ test('three laws are offered by seed and count; capped laws drop out', () => {
   assert.ok(offer.every(id => lawIds.includes(id)));
   const offers = new Set(Array.from({length: 40}, (_, i) => lawOffer(u, i).join()));
   assert.ok(offers.size > 3);
-  const full = {count: 5, laws: {favored: 2, portals: 2, cut: 2}, favored: 'iron'};
+  const full = {count: 5, laws: {favored: 2, portals: 2, cut: 2}, favored: 'iron', kept: [], raised: {}, rerolls: 0};
   assert.deepEqual(lawOffer(full, 7), ['pure', 'slow']);
   assert.ok(validUniverse(full));
   assert.equal(validUniverse({...full, laws: {slow: 2}}), false);
@@ -101,7 +101,7 @@ test('a new world resets work and keeps records; laws add up', async t => {
 
 test('the slow law doubles market time outside the black hole', async t => {
   const data = mockStorage(t);
-  start(data, {layer: 'dump', transited: true, universe: {count: 1, laws: {slow: 1}, favored: null}});
+  start(data, {layer: 'dump', transited: true, universe: {count: 1, laws: {slow: 1}, favored: null, kept: [], raised: {}, rerolls: 0}});
   const w = createWorld(false, undefined, 1.64, 2.8, undefined, undefined, 21, 'dump', 'rock');
   const session = () => ({pos: [0.5, 0.5, 1.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: w.snapshot()});
   let s = await commit(readSave().revision, 'checkpoint', session());
@@ -119,4 +119,47 @@ test('a by-hand challenge done keeps the automation studies through a new world'
   const offer = lawOffer(freshUniverse(), readSave().marketSeed);
   const s = await commit(readSave().revision, {type: 'new-world', laws: offer.slice(0, 2)}, session);
   assert.deepEqual([s.automation.unlocked, s.automation.off, s.topics.done], [['sell', 'repair'], ['repair'], []]);
+});
+
+test('a universe keeps a finished study through later new worlds', async t => {
+  const data = mockStorage(t);
+  const session = atSingularity(41);
+  const u = {count: 2, laws: {}, favored: null, kept: [], raised: {}, rerolls: 0};
+  start(data, {layer: 'black_hole', transited: true, seeds: [grown], universe: u,
+    topics: {done: ['mineral_assay', 'ceramic_firing'], job: null},
+    automation: {...readSave().automation, unlocked: ['sell']}});
+  await assert.rejects(commit(readSave().revision, {type: 'keep-study', key: 't:ceramic_firing'}), /앞선 연구/);
+  await assert.rejects(commit(readSave().revision, {type: 'keep-study', key: 't:portal_emission'}), /끝낸 연구/);
+  let s = await commit(readSave().revision, {type: 'keep-study', key: 't:mineral_assay'});
+  s = await commit(s.revision, {type: 'keep-study', key: 'a:sell'});
+  assert.equal(universeLeft(s.universe), 0);
+  await assert.rejects(commit(s.revision, {type: 'keep-study', key: 't:ceramic_firing'}), /우주가 부족/);
+  await assert.rejects(commit(s.revision, {type: 'keep-study', key: 'a:sell'}), /보존할 수 없는/);
+  const offer = lawOffer(s.universe, s.marketSeed);
+  s = await commit(s.revision, {type: 'new-world', laws: offer.slice(0, 2)}, session);
+  assert.deepEqual([s.topics.done, s.automation.unlocked, s.universe.count, s.universe.kept], [['mineral_assay'], ['sell'], 3, ['t:mineral_assay', 'a:sell']]);
+  assert.equal(universeLeft(s.universe), 1);
+  assert.deepEqual(migrations[55]({universe: {count: 1, laws: {}, favored: null}}).universe, {count: 1, laws: {}, favored: null, kept: [], raised: {}, rerolls: 0});
+});
+
+test('a universe raises a law cap or draws the offer again', async t => {
+  const { lawCap } = await import('../next/universe.js');
+  const data = mockStorage(t);
+  start(data, {universe: {count: 3, laws: {slow: 1}, favored: null, kept: [], raised: {}, rerolls: 0}});
+  const before = lawOffer(readSave().universe, readSave().marketSeed);
+  assert.ok(!before.includes('slow'));
+  let s = await commit(readSave().revision, {type: 'raise-law', law: 'slow'});
+  assert.equal(lawCap(s.universe, 'slow'), 2);
+  assert.ok(lawOffer(s.universe, s.marketSeed).length <= 3);
+  s = await commit(s.revision, {type: 'raise-law', law: 'slow'});
+  await assert.rejects(commit(s.revision, {type: 'raise-law', law: 'slow'}), /더 올릴 수 없는/);
+  s = await commit(s.revision, 'reroll-laws');
+  assert.deepEqual([s.universe.rerolls, universeLeft(s.universe)], [1, 0]);
+  await assert.rejects(commit(s.revision, 'reroll-laws'), /우주가 부족/);
+  await assert.rejects(commit(s.revision, {type: 'raise-law', law: 'cut'}), /우주가 부족/);
+});
+
+test('rerolls change the offer, fixed by the count', () => {
+  const offers = new Set(Array.from({length: 8}, (_, r) => lawOffer({count: 0, laws: {}, rerolls: r}, 77).join()));
+  assert.ok(offers.size > 1);
 });

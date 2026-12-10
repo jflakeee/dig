@@ -48,3 +48,25 @@ export function crossingCars(s, traveled) {
     return traveled >= rear ? 'passed' : 'pending';
   });
 }
+// Wagons in lava (docs/dig-portal-gravity-lava.md §4): each wagon follows the
+// machine's path; one that stays in molten rock this long melts with its cargo.
+export const wagonMeltSeconds = 3;
+export const wagonRadius = 0.9;
+// How far behind the machine's centre each wagon's centre lies, front first.
+export const wagonOffsets = s => (s?.wagons ?? []).map((_, i) => machineLength / 2 + wagonLength * (i + 0.5));
+// Points `distances` metres back along a path of points (newest first);
+// null past its end.
+export function pointsBack(path, distances) {
+  return distances.map(d => {
+    for (let i = 1; i < path.length; i++) {
+      const step = Math.hypot(...path[i].map((v, j) => v - path[i - 1][j]));
+      if (d <= step) return path[i - 1].map((v, j) => v + (path[i][j] - v) * (step ? d / step : 0));
+      d -= step;
+    }
+    return null;
+  });
+}
+// The cargo a wagon holds now: the hold fills front first.
+export function wagonLoad(s, index) {
+  return Math.max(0, Math.min(wagonRoom(s), load(s) - machineRoom(s) - wagonRoom(s) * index));
+}

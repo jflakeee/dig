@@ -242,3 +242,11 @@ test('ceramic sells like any other piece', async t => {
   assert.equal(s.ceramic, 1);
   assert.ok(s.credits > 0);
 });
+
+test('each counterpart speaks in its own manner, fixed by the cycle', async () => {
+  const { traderVoice, voices, eraClues } = await import('../next/trade.js');
+  const a = traderVoice(5, 3, 'smelter');
+  assert.deepEqual(traderVoice(5, 3, 'smelter'), a);
+  assert.ok(voices.smelter.includes(a.line) && eraClues.includes(a.clue));
+  assert.ok(new Set(Array.from({length: 20}, (_, c) => traderVoice(5, c, 'mechanic').line)).size > 1);
+});

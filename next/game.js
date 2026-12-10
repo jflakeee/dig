@@ -5,24 +5,25 @@ import { formatNumber, setNotation, notation } from './numbers.js';
 import { clueSteps, withWarehouseLine } from './pure.js';
 import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
+import { legacyFound, legacyCode } from './legacy.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, echoStepOf, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
-import { singularity, horizon, tide, dilation } from './void.js';
-import { laws, lawOffer, lawLevel, pickCount, universeCut, universeSale, echoPower } from './universe.js';
+import { singularity, horizon, tide, dilation, voidAxis, isVoid } from './void.js';
+import { laws, lawIds, lawOffer, lawLevel, lawCap, raiseMax, pickCount, universeCut, universeSale, echoPower, universeLeft } from './universe.js';
 import { seedElements, growSeconds, growth as seedGrowth, grownCount, lifeSeeds, stageLabel, harvestYield, livesHere } from './life.js';
-import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless } from './layers.js';
+import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless, pressureDamage, heatShield } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
-import { inVault, routes, tidiness, sortTopic } from './vault.js';
+import { inVault, routes, tidiness, tidySteps, sortTopic } from './vault.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize, resonanceSecondsOf } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
 import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed, linkReady, swallowing, fluidCap } from './save.js';
 import { massText } from './composition.js';
-import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid, volumeFree } from './trade.js';
+import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, traderVoice, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid, volumeFree } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, fitted, drillInterval, sensorRange, anchorMass } from './equipment.js';
 import { mountCount, mountDirections, toWorld } from './mounts.js';
 import { flightSeconds } from './turret.js';
-import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain, topicShown } from './research.js';
+import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain, topicShown, exchangerTopics } from './research.js';
 import { automations, automationIds, isOn, nextThreshold } from './automation.js';
 import { eras, eraTopic, dialEras, causes, causeIds, historyTouched, collapseLine, formScale } from './era.js';
 import { arrivalReading } from './arrival.js';
@@ -46,7 +47,7 @@ const autoPowered = type => spare(save?.energy, energyCost[type] ?? 0, energyRes
 // Set while a fitted device waits for the reserve, shown in the HUD.
 let deviceWaiting = false;
 const lowPower = type => '에너지 부족 · 필요 ' + energyCost[type];
-import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, machineLength, wagonLength, crossingCars } from './train.js';
+import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, machineLength, wagonLength, crossingCars, wagonOffsets, pointsBack, wagonMeltSeconds, wagonRadius } from './train.js';
 let crossing = null;
 import { mineralIds, mineralName, variantName, mineralPiece } from './minerals.js';
 import { craftRecipes, craftCost, affords, owned, hullRepairBelow, hullRepairFor, held } from './craft.js';
@@ -228,6 +229,8 @@ let discoveryNoticeUntil = 0;
 let laserJob = null;
 // Chunk the machine was last in, and whether a long-train crossing awaits saving.
 let lastChunk = '', crossPending = false;
+// The path the wagons follow (newest first) and how long each has sat in lava.
+let trail = [], wagonHeat = [];
 // Whether the new-run button is waiting for its confirming press.
 let confirmCycle = false;
 // `?seed=N` fixes the seed of every newly created world (N plus the number of
@@ -243,6 +246,8 @@ function loadWorld() {
   // A new or reloaded world starts a fresh chunk reference; arriving is not a crossing.
   lastChunk = '';
   crossPending = false;
+  trail = [];
+  wagonHeat = [];
   const session = save?.session;
   contact = fracture = null;
   lastRockGain = -Infinity;
@@ -464,13 +469,13 @@ function showTrade() {
   if (!panel || box.hidden) return;
   const cycle = marketCycle(save.marketTime);
   // On a planet the quotes come from another universe's market (save.js sellSeed).
-  const trader = traderOf(sellSeed(save), cycle);
+  const trader = traderOf(sellSeed(save), cycle), voice = traderVoice(sellSeed(save), cycle, trader.id);
   const reserved = reservedCredits(save);
   showCredits();
   const collapse = valueCollapse(save);
   const left = Math.ceil((cycle + 1) * cycleSeconds - save.marketTime);
   el('trader').textContent = '거래 상대 · 알 수 없음' + (sellSeed(save) !== save.marketSeed ? ' · 다른 우주의 시장' : '') + ' · 신호 #' + trader.signal + ' · 시세 갱신까지 ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') +
-    '\n' + traderLook(trader.id, recall(save)) + (collapse ? '\n' + collapseNotes[collapse] : '');
+    '\n' + traderLook(trader.id, recall(save)) + '\n수신 · "' + voice.line + '" · ' + voice.clue + (collapse ? '\n' + collapseNotes[collapse] : '');
   // What the machine has come to suspect about the other side, step by step.
   const guesses = insightStages.slice(0, insightStage(save) + 1).map(st => st.text);
   syncLines(el('insight-list'), guesses);
@@ -622,6 +627,7 @@ function showTopics() {
     : '· ' + save.topics.done.length + ' / ' + topicIds.filter(id => topicShown(save, id)).length;
   syncRows(el('topic-list'), readyFirst('topics', topicIds.filter(id => topicShown(save, id)), topicRank).map(key => ({key})), () => {
     const act = document.createElement('button');
+    act.dataset.ban = 'research';
     const li = costRow(act);
     act.onclick = () => {
       const id = li.row.key, t = topics[id];
@@ -670,6 +676,7 @@ function showMaintain() {
     const act = document.createElement('button');
     // Two salvaged mechanical parts can stand in for the minerals.
     const alt = document.createElement('button');
+    act.dataset.ban = alt.dataset.ban = 'repair';
     const li = costRow(act, alt);
     act.onclick = () => { if (!blocked(act, message)) write({type: 'maintain', id: li.row.key}, () => message('장비 정비 완료')); };
     alt.onclick = () => { if (!blocked(alt, message)) write({type: 'maintain', id: li.row.key, parts: true}, () => message('부품으로 장비 정비 완료')); };
@@ -699,6 +706,7 @@ function showAutomation() {
   };
   syncRows(el('automation-list'), readyFirst('automation', automationIds, automationRank).map(key => ({key})), row => {
     const act = document.createElement('button');
+    act.dataset.ban = 'automation';
     const li = costRow(act);
     // The repair automation's threshold cycles 30 → 50 → 70 → 90%.
     if (row.key === 'repair') {
@@ -742,12 +750,53 @@ function showAutomation() {
     if (done) li.lastChild.setAttribute('aria-pressed', String(isOn(save, id)));
   });
 }
+// Under a challenge the forbidden buttons show locked and say why when pressed
+// (docs/dig-challenges.md §4). An automation row bans its study under 기억 없이
+// and, once studied, only switching it on under 손으로만.
+function banOf(button) {
+  if (!save?.challenge?.active) return null;
+  let counter = button.dataset.ban, type = null, op = null;
+  if (counter === 'automation') {
+    const key = button.closest('li')?.row?.key;
+    if (save.automation.unlocked.includes(key)) { counter = null; type = 'automation-switch'; op = {on: !isOn(save, key)}; }
+    else counter = 'research';
+  }
+  return banned(save, counter, type, op);
+}
+function markBans() {
+  for (const b of document.querySelectorAll('button[data-ban]')) {
+    const ban = banOf(b);
+    if (ban) {
+      b.dataset.banned = '1';
+      b.dataset.state = 'locked';
+      b.dataset.reason = ban;
+      b.setAttribute('aria-disabled', 'true');
+      b.disabled = false;
+    } else if (b.dataset.banned) {
+      delete b.dataset.banned;
+      delete b.dataset.state;
+      b.dataset.reason = '';
+      b.removeAttribute('aria-disabled');
+    }
+  }
+}
+// A locked button says why before its own handler runs (some would first
+// decompose for elements).
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('button[data-banned]');
+  if (!b) return;
+  e.stopPropagation();
+  e.preventDefault();
+  message(b.dataset.reason);
+}, true);
+// Whether a challenge lets an automation press this.
+const allowed = (type, op) => !(save && banned(save, counterFor(type, op), type, op));
 // Presses one automated button when its condition holds; true when it wrote.
 // Units of each mineral auto-sell leaves for crafting and upgrades.
 const sellKeep = 20;
 function automate() {
   if (isOn(save, 'capture') && save.captures?.length && !el('capture').hidden) { el('capture').click(); return true; }
-  if (isOn(save, 'repair') && (save.drillCondition ?? 100) < (save.repairBelow ?? 50)) {
+  if (isOn(save, 'repair') && allowed('repair') && (save.drillCondition ?? 100) < (save.repairBelow ?? 50)) {
     if ((save.ceramic ?? 0) >= repairCost(save)) { write('repair', () => message('자동 드릴 수리')); return true; }
     if (save.rocks >= ceramicRocks(save) && powered('fire-ceramic')) { write('fire-ceramic', () => message('자동 세라믹 가열')); return true; }
   }
@@ -770,17 +819,17 @@ function automate() {
     const p = save.finds.find(q => ['household', 'artifact', 'alien'].includes(findById(q.kind).category) && findPiece(q.kind, q.variant));
     if (p) { write({type: 'decompose', find: p.kind, variant: p.variant}, () => message('자동 분해 · ' + pieceName(p))); return true; }
   }
-  if (isOn(save, 'analyze') && !save.researchJob && autoPowered('research')) {
+  if (isOn(save, 'analyze') && allowed('research') && !save.researchJob && autoPowered('research')) {
     const kind = save.finds.map(p => p.kind).find(k => studies[k] && !save.research.includes(k) &&
       Object.entries(studies[k].cost).every(([e, g]) => (save.elements[e] ?? 0) >= g));
     if (kind) { write({type: 'research', kind}, () => message('자동 분석 시작 · ' + findById(kind).name)); return true; }
     if (!el('read-film').hidden) { el('read-film').click(); return true; }
   }
-  if (isOn(save, 'equip')) {
+  if (isOn(save, 'equip') && allowed('equip')) {
     const p = freeMounts() > 0 && save.finds.find(q => slotOf(q.kind) && q.durability > 0 && (q.kind !== 'exchanger' || studied(save, 'exchanger_drill')));
     if (p) { write({type: 'equip', id: p.id}, () => message('자동 장착 · ' + pieceName(p))); return true; }
   }
-  if (isOn(save, 'upgrade')) {
+  if (isOn(save, 'upgrade') && allowed('upgrade')) {
     const id = upgradeIds.map(k => [k, upgradeCost(save, k)]).filter(([, c]) => c && affords(save, c))
       .sort((a, b) => Object.values(a[1]).reduce((n, x) => n + x, 0) - Object.values(b[1]).reduce((n, x) => n + x, 0))[0]?.[0];
     if (id) { write({type: 'upgrade', id}, () => message('자동 강화 · ' + upgrades[id].label + ' ' + level(save, id) + '단계')); return true; }
@@ -947,7 +996,7 @@ function playEnding(id) {
   const found = playable(id);
   if (!found) return;
   // From ten kinds of single-substance chunks on, every ending gains one closing line.
-  const ending = {...found, lines: withWarehouseLine(found.lines, save?.pureLog)};
+  const ending = {...found, lines: withWarehouseLine(found.lines, save?.pureLog, tidiness(save))};
   const box = el('ending'), canvas = el('ending-canvas'), line = el('ending-line'), title = el('ending-title');
   const ctx = canvas.getContext('2d');
   const still = reducedMotion;
@@ -1196,7 +1245,7 @@ function showVault() {
   const open = studied(save, sortTopic);
   el('vault-label').hidden = el('vault-list').hidden = !open;
   if (!open) return;
-  setText(el('vault-label'), '분류 포탈 창고 · 분류 ' + tidiness(save) + '종 · 100개당 1개 수수료 · 적재량에 들지 않음');
+  setText(el('vault-label'), '분류 포탈 창고 · 분류 ' + (save.vault.route?.length ?? 0) + '종 · 정돈도 ' + tidiness(save) + ' · 100개당 1개 수수료 · 적재량에 들지 않음');
   const kinds = mineralIds.filter(id => save.mineralLog.includes(id) || inVault(save, id));
   syncRows(el('vault-list'), kinds.map(id => ({key: id})), () => {
     const li = document.createElement('li');
@@ -1372,6 +1421,7 @@ function showCraft() {
   el('craft-summary').textContent = '· 제작 가능 ' + ready + ' / ' + recipes.length;
   syncRows(el('craft-list'), recipes.map(r => ({key: r.kind, ok: r.ok, cost: r.cost})), () => {
     const make = document.createElement('button');
+    make.dataset.ban = 'equip';
     const li = costRow(make);
     make.onclick = () => {
       if (blocked(make, message)) return;
@@ -1492,6 +1542,7 @@ function showUpgrades() {
   const upgradeRank = id => { const cost = upgradeCost(save, id); return !cost ? 2 : affords(save, cost) ? 0 : 1; };
   syncRows(el('upgrade-list'), readyFirst('upgrades', upgradeIds, upgradeRank).map(key => ({key})), () => {
     const make = document.createElement('button');
+    make.dataset.ban = 'equip';
     const li = costRow(make);
     make.onclick = () => {
       if (blocked(make, message)) return;
@@ -1661,8 +1712,41 @@ function showUniverse() {
     '우주 ' + u.count + ' · 절삭 ×' + (1.1 ** u.count).toFixed(2) + ' · 판매가 ×' + universeSale(u).toFixed(2) + ' · 잔향 지수 ' + echoPower(u),
     ...Object.entries(u.laws).map(([id, n]) => laws[id].label + ' ' + n + '단계 · ' + laws[id].effect(n) +
       (id === 'favored' ? ' · ' + (u.favored ? mineralName(u.favored) : '정해진 광물 없음') : '')),
+    ...u.kept.map(k => '보존한 연구 · ' + studyName(k)),
   ]);
+  // Spending a universe (docs/dig-creation.md §4-5): the next offer drawn
+  // again, a law's cap raised, or a finished study kept.
+  const left = universeLeft(u);
+  setText(el('universe-offer'), '남은 우주 ' + left + ' · 다음 신세계 법칙 후보 · ' + (lawOffer(u, save.marketSeed).map(id => laws[id].label).join(' · ') || '없음'));
+  el('universe-reroll').disabled = left < 1;
+  syncRows(el('universe-laws'), lawIds.filter(id => (u.raised[id] ?? 0) < raiseMax).map(key => ({key})), () => {
+    const raise = document.createElement('button');
+    const li = actionRow(raise);
+    raise.onclick = () => write({type: 'raise-law', law: li.row.key}, () => message('법칙 상한 · ' + laws[li.row.key].label + ' ' + lawCap(save.universe, li.row.key) + '단계'));
+    return li;
+  }, (li, {key}) => {
+    setText(li.firstChild, laws[key].label + ' · ' + lawLevel(u, key) + ' / ' + lawCap(u, key) + '단계');
+    setText(li.lastChild, '상한 +1 · 우주 1');
+    li.lastChild.disabled = left < 1;
+  });
+  const keepable = [
+    ...save.topics.done.filter(id => !exchangerTopics.includes(id) && (!topics[id].needs || u.kept.includes('t:' + topics[id].needs))).map(id => 't:' + id),
+    ...save.automation.unlocked.map(id => 'a:' + id),
+  ].filter(k => !u.kept.includes(k));
+  setText(el('universe-keep-note'), '우주 1로 끝낸 연구 하나를 다음 신세계부터 계속 가져갑니다' +
+    (keepable.length ? '' : ' · 보존할 수 있는 연구 없음'));
+  syncRows(el('universe-keep'), keepable.map(key => ({key})), () => {
+    const keep = document.createElement('button');
+    const li = actionRow(keep);
+    keep.onclick = () => write({type: 'keep-study', key: li.row.key}, () => message('연구 보존 · ' + studyName(li.row.key)));
+    return li;
+  }, (li, {key}) => {
+    setText(li.firstChild, studyName(key));
+    setText(li.lastChild, '보존 · 우주 1');
+    li.lastChild.disabled = left < 1;
+  });
 }
+const studyName = k => k[0] === 't' ? '연구 주제 · ' + topics[k.slice(2)].label : '자동화 · ' + automations[k.slice(2)].label;
 function showHistory() {
   const held = (save?.finds ?? []).filter(p => causeIds.includes(p.kind));
   const open = !!save?.front && (historyTouched(save) || held.length > 0);
@@ -1774,6 +1858,7 @@ function showStored() {
   syncRows(el('stored-list'), rows.map(([key, text, slot]) => ({key, text, slot})), row => {
     if (!row.slot) return actionRow();
     const on = document.createElement('button');
+    on.dataset.ban = 'equip';
     const li = actionRow(on);
     on.onclick = () => write({type: 'equip', id: li.row.key}, () => {
       const kind = fitted(save).find(f => f.piece.id === li.row.key)?.piece.kind;
@@ -1824,6 +1909,7 @@ function showMenu() {
   showTrain();
   showCraft();
   showHub();
+  markBans();
 }
 // The hub: each tab opens on cards for its systems (title and status from
 // the section's summary). A card opens that section alone, under a way back.
@@ -1952,6 +2038,7 @@ function hud(now = false) {
   el('fire-ceramic').lastElementChild.textContent = '암석 ' + ceramicRocks(save) + '개 · 에너지 ' + energyCost['fire-ceramic'];
   el('repair').hidden = !save?.front || condition >= save.drillMax && save.drillMax > 0 || ceramic < repairCost(save);
   el('repair').disabled = false;
+  markBans();
   el('emergency').hidden = !save?.front || condition !== 0 || ceramic >= repairCost(save) || save.rocks >= ceramicRocks(save);
   el('emergency').disabled = !!laserJob || (!el('emergency').hidden && !laserHit());
   if (panel && save?.front) {
@@ -1997,14 +2084,16 @@ function hud(now = false) {
     else if (raining) announce('물품 비 · 출구 주의', true);
     else if (edge) announce('사건의 지평선 1청크 앞', true);
   }
-  el('hazard-alert').hidden = !alerted && !molten && !raining && !depth;
+  const pressing = save?.front ? pressureDamage(save.layer, bodyScale(save)) : 0;
+  el('hazard-alert').hidden = !alerted && !molten && !raining && !depth && !pressing;
   el('hazard-alert').textContent = alerted ? (hazard.kind === 'lava' ? '고열 감지 · 방향 전환' :
     hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : molten ? moltenText :
     raining ? '물품 비 · 출구에서 물건이 쏟아짐 · 남은 ' + world.rainLeft() :
     depth ? (depth.deepest >= horizon ? '지평선 안 · 특이점까지 ' + (singularity - depth.now) + '청크' :
       depth.now === horizon - 1 ? '사건의 지평선 · 1청크 앞 · 넘으면 돌아올 수 없음' :
       '블랙홀 · 특이점 쪽 깊이 ' + depth.now + ' / ' + singularity + (depth.deepest > depth.now ? ' · 최대 ' + depth.deepest : '')) +
-      ' · 조석 ' + num(Math.round(tide(bodyScale(save), depth.now) * 100) / 100) + '%/초 · 바깥 시간 ×' + dilation : '';
+      ' · 조석 ' + num(Math.round(tide(bodyScale(save), depth.now) * 100) / 100) + '%/초 · 바깥 시간 ×' + dilation :
+    pressing ? '내핵 압력 · 기체 ×' + bodyScale(save).toFixed(2) + ' > 한도 ×' + layers[save.layer].pressure + ' · 손상 ' + pressing.toFixed(1) + '%/초' : '';
   el('stabilize').hidden = !(alerted && hazard.kind === 'volatile' && hazard.fuse !== null && Math.hypot(...hazard.point.map((v,i) => v-pos[i])) <= 2.5);
   el('stabilize').disabled = false;
   const marker = el('sensor');
@@ -2096,7 +2185,7 @@ try {
 hud();
 // A press that arrives while a save is running waits for it instead of being
 // lost; the world's own saves (mining, checkpoints) simply retry next frame.
-const worldOps = ['collect', 'drill', 'laser', 'strike', 'crumble', 'checkpoint', 'blast', 'pickup', 'collect-ejected', 'take-stored', 'repair-hull', 'cross-chunk', 'transit', 'reboot'];
+const worldOps = ['collect', 'drill', 'laser', 'strike', 'crumble', 'checkpoint', 'blast', 'pickup', 'collect-ejected', 'take-stored', 'repair-hull', 'cross-chunk', 'melt-wagon', 'transit', 'reboot'];
 let queued = null;
 async function write(op, after) {
   if (fatal) return;
@@ -2156,7 +2245,7 @@ async function write(op, after) {
     }
     // Wagons gone without being uncoupled stayed behind in a collapsed chunk or a small portal.
     if ((save.wagons?.length ?? 0) < (before.wagons?.length ?? 0) && type !== 'remove-wagon') {
-      const text = '화물칸 ' + (before.wagons.length - save.wagons.length) + '량 소실 · 광물 ' + (load(before) - load(save)) + '개와 함께 남겨짐';
+      const text = '화물칸 ' + (before.wagons.length - save.wagons.length) + '량 소실 · 광물 ' + (load(before) - load(save)) + (type === 'melt-wagon' ? '개와 함께 용암에 녹음' : '개와 함께 남겨짐');
       message(text);
       // Mining messages follow quickly, so the loss also stays at the top for a while.
       discoveryNoticeUntil = age + 4;
@@ -2174,6 +2263,8 @@ async function write(op, after) {
     // The warehouse clue track: kinds of single-substance chunks seen (docs/dig-pure-chunks.md §8).
     for (const step of [clueSteps.murmur, clueSteps.last])
       if ((save.pureLog?.length ?? 0) >= step && (before.pureLog?.length ?? 0) < step) story.emit('pure_count', step);
+    for (const step of [tidySteps.murmur, tidySteps.last])
+      if (tidiness(save) >= step && tidiness(before) < step) story.emit('vault_tidy', step);
     if (type === 'decompose' || type === 'decompose-all') noteSorting();
     for (const kind of save.research.filter(k => !before.research?.includes(k))) story.emit('material_identified', kind);
     if ((save.memoryLog?.length ?? 0) > (before.memoryLog?.length ?? 0)) story.emit('memory_recognized', 'film' + save.memoryLog.length);
@@ -2414,6 +2505,9 @@ el('patch-hull').onclick = () => write({type: 'patch-hull'}, () => {
   message('경량 판재로 기체 보강 · 기체 ' + Math.ceil(hull) + '%');
 });
 el('fire-ceramic').onclick = () => write('fire-ceramic', () => message('암석 가열 완료 · 세라믹 1개'));
+// Buttons a running challenge forbids (docs/dig-challenges.md §4).
+for (const [id, ban] of [['repair', 'repair'], ['research-start', 'research'], ['read-film', 'research'], ['build-portal', 'research']]) el(id).dataset.ban = ban;
+el('universe-reroll').onclick = () => write('reroll-laws', () => message('법칙 후보를 다시 뽑았습니다'));
 el('repair').onclick = () => { const before = save.drillMax; write('repair', () => {
   laserJob = null;
   contact = null;
@@ -2606,6 +2700,9 @@ el('share-open').onclick = () => {
 };
 el('share-restore').onclick = async () => {
   let shared;
+  // A code of an earlier edition is restored in its preserved edition.
+  const old = legacyCode(el('share-input').value);
+  if (old) { message(old.label + '입니다 · 보존판에서 복원하세요'); showLegacy(old); return; }
   try { shared = await readShareCode(el('share-input').value); }
   catch (e) { message(e.message); return; }
   const stats = '광물 ' + num(load(shared)) + ' · 크레딧 ' + num(shared.credits ?? 0) + ' · 채굴 ' + num(shared.blocksMined ?? 0) + '블록';
@@ -2616,6 +2713,19 @@ el('share-restore').onclick = async () => {
     location.reload();
   }, {yes: '백업 후 복원', no: '취소'});
 };
+// Earlier editions' records in this browser, each with its preserved edition.
+function showLegacy(extra) {
+  let found = [];
+  try { found = legacyFound(localStorage); } catch { /* storage blocked */ }
+  if (extra && !found.some(f => f.url === extra.url)) found = [...found, extra];
+  el('legacy').hidden = !found.length;
+  el('legacy-list').replaceChildren(...found.map(f => {
+    const li = document.createElement('li');
+    li.append(Object.assign(document.createElement('a'), {href: f.url, textContent: f.label + ' · 보존판 열기'}));
+    return li;
+  }));
+}
+showLegacy();
 el('reset').onclick = () => {
   el('reset').hidden = true;
   el('reset-prompt').hidden = false;
@@ -3148,6 +3258,24 @@ function tick(dt) {
     write('checkpoint');
     return;
   }
+  // Wagons follow the machine's path; one left in molten rock for 3 s melts
+  // with its cargo (docs/dig-portal-gravity-lava.md §4).
+  if (save.front && save.wagons?.length) {
+    if (!trail.length || Math.hypot(...pos.map((v, i) => v - trail[0][i])) >= 0.25) {
+      trail.unshift([...pos]);
+      trail.length = Math.min(trail.length, Math.ceil(trainLength(save) / 0.25) + 8);
+    }
+    const spots = pointsBack([pos, ...trail], wagonOffsets(save));
+    const heat = save.wagons.map((_, i) => spots[i] && world.lavaTouch(spots[i], wagonRadius) ? (wagonHeat[i] ?? 0) + dt : 0);
+    const started = heat.findIndex((h, i) => h > 0 && !(wagonHeat[i] > 0));
+    if (started >= 0) message('화물칸 ' + (started + 1) + ' 용암 접촉 · ' + wagonMeltSeconds + '초 머물면 녹음');
+    wagonHeat = heat;
+    const melt = heat.findIndex(h => h >= wagonMeltSeconds);
+    if (melt >= 0) {
+      write({type: 'melt-wagon', wagon: save.wagons[melt]}, () => { wagonHeat = []; });
+      return;
+    }
+  }
   const {push,damage,impactPoint,swallowed} = world.hullContacts(dt,pos,velocity.map((v,i) => v+drift[i]),anchors.length > 0 && anchorMass(save));
   if (swallowed.length) message('튕겨낸 조각 ' + swallowed.length + '개가 포탈로 빨려 들어갔습니다');
   const hazard = world.sense(pos,dt,damage > 0);
@@ -3156,13 +3284,15 @@ function tick(dt) {
   for (const [loss,cause,origin] of [[damage * impactShare(save),'impact',impactPoint],
     [hazard.damage,hazard.blast ? 'blast' : 'lava',world.hazard?.point],
     // A lava chunk's molten core burns the hull on contact (docs/dig-portal-gravity-lava.md §3).
-    [save.front && world.lavaTouch(pos, bodyRadius(save) + 0.2) ? 42 * dt : 0, 'lava', pos],
+    [save.front && world.lavaTouch(pos, bodyRadius(save) + 0.2) ? 42 * (studied(save, heatShield) ? 0.5 : 1) * dt : 0, 'lava', pos],
+    // The inner core presses on a body grown past its limit (docs/dig-world-expansion.md §3-2).
+    [save.front ? pressureDamage(save.layer, bodyScale(save)) * dt : 0, 'pressure', pos],
     // Tidal stretch in the black hole grows with the body and the depth (docs/dig-black-hole.md §4).
     [save.front && world.depth ? tide(bodyScale(save), world.depth.now) * dt : 0, 'tide', pos]]) {
     if (loss <= 0) continue;
     hull = Math.max(0,hull-loss);
     // Collisions and blasts shake the camera in proportion to the damage; lava burns without a jolt.
-    if (cause !== 'lava' && cause !== 'tide') trauma = Math.min(1, trauma + loss / 15);
+    if (cause !== 'lava' && cause !== 'tide' && cause !== 'pressure') trauma = Math.min(1, trauma + loss / 15);
     if (!hull) {
       const eternal = save.endingsSeen.includes('eternal');
       write({type:'reboot',loss:cargoLoss(cause,origin,pos,yaw,pitch)}, () => {
@@ -3177,7 +3307,7 @@ function tick(dt) {
       });
       return;
     }
-    const label = {impact:'충격·압착',blast:'광물 폭발',lava:'용암 접촉',tide:'조석 손상'}[cause];
+    const label = {impact:'충격·압착',blast:'광물 폭발',lava:'용암 접촉',tide:'조석 손상',pressure:'압력 손상'}[cause];
     message(label + ' · 기체 ' + Math.ceil(hull) + '%');
   }
   if (hazard.blast) {
@@ -3394,6 +3524,8 @@ function frame(time) {
         pure: pureHere,
         // A planet's sky shows from the surface (docs/dig-exoplanets.md §5).
         sky: isPlanet(save?.layer) && save?.transited ? save.layer : null,
+        // The black hole hangs inward, nearer with depth (docs/dig-black-hole.md §8).
+        hole: isVoid(save?.layer) && save?.transited && world.depth ? {...voidAxis(world.seed), depth: world.depth.now} : null,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age, since: age - b.placed})),
         flares: flares.map(f => ({from: f.from, to: f.to, age: age - f.start})),
         flights: flights.map(f => ({id: f.id, to: f.target.map(v => v + 0.5), t: (age - f.start) / flightSeconds})),

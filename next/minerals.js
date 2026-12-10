@@ -100,6 +100,14 @@ export const layerTables = {
     [1000, 'gold', [['silver_ore', 1000], ['platinum', 2000]]],
     [1000, null, [['platinum', 6000], ['wolframite', 2000], ['ilmenite', 2000]]],
   ],
+  // The inner core: solid iron and nickel, the platinum group richer.
+  inner_core: [
+    [300, 'rock', []],
+    [4000, 'iron', [['nickel_ore', 6000], ['platinum', 1000]]],
+    [3000, 'nickel_ore', [['iron', 3000], ['platinum', 1500]]],
+    [500, 'gold', [['platinum', 3000]]],
+    [2200, null, [['platinum', 7000], ['wolframite', 1500], ['ilmenite', 1500]]],
+  ],
   // Planets of another universe (docs/dig-exoplanets.md §2). Trial values.
   iron_world: [
     [500, 'rock', []],

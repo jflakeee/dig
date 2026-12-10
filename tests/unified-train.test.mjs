@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { trainLength, capacity, load, wagonsBeyondSafe, baseCapacity, wagonCapacity } from '../next/train.js';
+import { trainLength, capacity, load, wagonsBeyondSafe, baseCapacity, wagonCapacity, wagonOffsets, pointsBack, wagonLoad } from '../next/train.js';
 import { commit, readSave, saveKey, saveVersion } from '../next/save.js';
 import { createWorld } from '../next/world.js';
 
@@ -129,4 +129,24 @@ test('a nearly full hold grows a wagon by itself, for its materials, without con
   // Not yet nearly full: no growth.
   data.set(saveKey, JSON.stringify({...fresh, front: 'drill-1', drills: ['drill-1'], rocks: 20, minerals: {...fresh.minerals, iron: 3}}));
   await assert.rejects(commit(readSave().revision, {type: 'add-wagon', snake: true}), /아직 차지/);
+});
+
+test('a wagon follows the path behind the machine, front first', () => {
+  const s = {wagons: wagons(2)};
+  assert.deepEqual(wagonOffsets(s), [2.5, 5.5]);
+  const path = [[0, 0, 0], [0, 0, -2], [0, 0, -4], [0, 0, -6]];
+  assert.deepEqual(pointsBack(path, wagonOffsets(s)), [[0, 0, -2.5], [0, 0, -5.5]]);
+  assert.deepEqual(pointsBack(path, [7]), [null]);
+});
+
+test('a wagon melting in lava takes only its own cargo', async t => {
+  const data = mockStorage(t);
+  // Machine full, first wagon full, second holding 100.
+  data.set(saveKey, JSON.stringify(drilling({wagons: wagons(2), wagonCount: 2,
+    rocks: baseCapacity + wagonCapacity + 100})));
+  assert.equal(wagonLoad(readSave(), 1), 100);
+  let s = await commit(0, {type: 'melt-wagon', wagon: 'wagon-1'});
+  assert.deepEqual([s.wagons, s.rocks], [['wagon-2'], baseCapacity + 100]);
+  assert.equal(load(s) <= capacity(s), true);
+  await assert.rejects(commit(s.revision, {type: 'melt-wagon', wagon: 'wagon-9'}), /녹을 화물칸이 없습니다/);
 });

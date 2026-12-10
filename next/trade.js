@@ -28,6 +28,27 @@ export const traders = [
   {id: 'mechanic', name: '정비형 채굴기', likes: {equipment: 1.3, household: 1.15}},
 ];
 export const marketCycle = time => Math.floor(time / cycleSeconds);
+// What the counterpart sends each cycle, in its own manner, and a clue to
+// the time it sends from (docs/dig-4d-trade-implementation-detail-20261125.md
+// "아직 없는 것"). Text only: the machines speak in text since the neural link.
+export const voices = {
+  collector: ['표본 상태 양호하면 값 더 쳐줌.', '이번 묶음 출처 기록 있으면 첨부 바람.', '깨진 건 사양. 온전한 것만.', '같은 종류 또 있으면 다음 주기에도.'],
+  smelter: ['광석. 무게. 순도. 그것만.', '녹이면 다 같다. 빨리 보내라.', '철 남으면 전부 받는다.', '불순물 많으면 깎는다.'],
+  mechanic: ['부품 맞는지 먼저 볼게요. 규격이 익숙하네요.', '쓰던 장비면 정비 기록도 주세요.', '나사산 방향이 우리 쪽이랑 같아요. 신기하네.', '고장 난 거라도 괜찮아요. 고쳐 쓰면 돼요.'],
+};
+export const eraClues = [
+  '송신 시각이 수신 시각보다 늦게 찍혀 있다.',
+  '날짜 표기가 아직 쓰이지 않은 달력을 따른다.',
+  '포장 표식이 사고 전 공장 규격이다.',
+  '서명 아래 기록 번호가 내 다음 번호다.',
+  '시각 칸이 비어 있다. 지우다 만 흔적이 있다.',
+  '같은 문장이 두 시각에 두 번 도착했다.',
+];
+export function traderVoice(seed, cycle, traderId) {
+  const lines = voices[traderId] ?? voices.collector;
+  return {line: lines[Math.floor(roll(seed, 'voice:' + cycle) * lines.length)],
+    clue: eraClues[Math.floor(roll(seed, 'era-clue:' + cycle) * eraClues.length)]};
+}
 export function traderOf(seed, cycle) {
   const t = traders[Math.floor(roll(seed, 'trader:' + cycle) * traders.length)];
   return {...t, signal: 1000 + Math.floor(roll(seed, 'signal:' + cycle) * 9000)};
