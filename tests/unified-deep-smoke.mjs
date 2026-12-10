@@ -1,5 +1,5 @@
 // Browser smoke for the deep features (PR #226, #227): a running challenge
-// locks its banned buttons; the inner core's pressure shows in the hazard
+// shows its name and locks its banned buttons; the inner core's pressure shows in the hazard
 // line; a portal tilted off every axis still takes the machine through.
 // Wagon melting and the black hole's view are covered by unit tests.
 import assert from 'node:assert/strict';
@@ -37,6 +37,7 @@ try {
 
   // A bare-hands challenge (no_equip) marks the upgrade buttons as banned.
   await edit(`s.challenge = {...s.challenge, active: 'no_equip'};`);
+  await page.locator('#challenge-badge', {hasText: '도전 중 · 맨몸'}).waitFor({timeout: 10000});
   await page.locator('#menu').click();
   await page.waitForFunction(() => document.querySelector('button[data-ban="equip"][data-banned]'), null, {timeout: 10000});
   await page.locator('#menu').click();
@@ -66,7 +67,7 @@ try {
   if (process.env.DIG_SHOT) await page.screenshot({path: process.env.DIG_SHOT});
 
   assert.deepEqual(errors, []);
-  console.log('Challenge locks banned buttons, inner-core pressure alert, tilted portal crossed: passed.');
+  console.log('Challenge badge and locked buttons, inner-core pressure alert, tilted portal crossed: passed.');
 } finally {
   await browser.close();
 }
