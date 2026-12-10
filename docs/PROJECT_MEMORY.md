@@ -48,7 +48,7 @@
 
 - 제약 도전([설계](dig-challenges.md), #219–#221, v54, `next/challenges.js`):
   - 엔딩 뒤 `new-cycle {challenge}`로 시작. 4종: `no_research`(기억 없이, `research` 카운터 금지) / `no_equip`(맨몸, `equip` — 강화 포함) / `no_repair`(고치지 않고) / `by_hand`(손으로만, `isOn` 항상 거짓·켜기 거부).
-  - 금지 연산은 `step` 첫머리 `banned()`로 거부, game.js `write()`도 저장 전에 같은 문구로 안내(버튼 개별 비활성은 안 함).
+  - 금지 연산은 `step` 첫머리 `banned()`로 거부, game.js `write()`도 저장 전에 같은 문구로 안내. 금지 버튼은 `data-ban` + `markBans()`로 잠금 표시(2026-12-10), 자동화는 금지 동작을 건너뜀.
   - 몸체 조각 완성으로 엔딩이 정해지는 순간 `active` → `done`. `abandon-challenge`로 포기. 완료한 도전은 재선택 불가.
   - 보상(영구, 신세계에서도 유지): 분석·주제 연구 원소 비용 ×0.5(`researchCost`), 장착 칸 +1(`mountBonus`), 마모 ×0.75(`wearScale`), 신세계에서 `automation` 유지.
   - UI: 자기 기억 카드의 새 회차 확인 때 `#challenge-pick`, 도감 `#challenge-book`(진행·포기·완료). 연구 비용·시간 표시는 `researchCost`·`studyTime`을 따름.

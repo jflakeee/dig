@@ -626,6 +626,7 @@ function showTopics() {
     : '· ' + save.topics.done.length + ' / ' + topicIds.filter(id => topicShown(save, id)).length;
   syncRows(el('topic-list'), readyFirst('topics', topicIds.filter(id => topicShown(save, id)), topicRank).map(key => ({key})), () => {
     const act = document.createElement('button');
+    act.dataset.ban = 'research';
     const li = costRow(act);
     act.onclick = () => {
       const id = li.row.key, t = topics[id];
@@ -674,6 +675,7 @@ function showMaintain() {
     const act = document.createElement('button');
     // Two salvaged mechanical parts can stand in for the minerals.
     const alt = document.createElement('button');
+    act.dataset.ban = alt.dataset.ban = 'repair';
     const li = costRow(act, alt);
     act.onclick = () => { if (!blocked(act, message)) write({type: 'maintain', id: li.row.key}, () => message('장비 정비 완료')); };
     alt.onclick = () => { if (!blocked(alt, message)) write({type: 'maintain', id: li.row.key, parts: true}, () => message('부품으로 장비 정비 완료')); };
@@ -703,6 +705,7 @@ function showAutomation() {
   };
   syncRows(el('automation-list'), readyFirst('automation', automationIds, automationRank).map(key => ({key})), row => {
     const act = document.createElement('button');
+    act.dataset.ban = 'automation';
     const li = costRow(act);
     // The repair automation's threshold cycles 30 → 50 → 70 → 90%.
     if (row.key === 'repair') {
@@ -746,12 +749,53 @@ function showAutomation() {
     if (done) li.lastChild.setAttribute('aria-pressed', String(isOn(save, id)));
   });
 }
+// Under a challenge the forbidden buttons show locked and say why when pressed
+// (docs/dig-challenges.md §4). An automation row bans its study under 기억 없이
+// and, once studied, only switching it on under 손으로만.
+function banOf(button) {
+  if (!save?.challenge?.active) return null;
+  let counter = button.dataset.ban, type = null, op = null;
+  if (counter === 'automation') {
+    const key = button.closest('li')?.row?.key;
+    if (save.automation.unlocked.includes(key)) { counter = null; type = 'automation-switch'; op = {on: !isOn(save, key)}; }
+    else counter = 'research';
+  }
+  return banned(save, counter, type, op);
+}
+function markBans() {
+  for (const b of document.querySelectorAll('button[data-ban]')) {
+    const ban = banOf(b);
+    if (ban) {
+      b.dataset.banned = '1';
+      b.dataset.state = 'locked';
+      b.dataset.reason = ban;
+      b.setAttribute('aria-disabled', 'true');
+      b.disabled = false;
+    } else if (b.dataset.banned) {
+      delete b.dataset.banned;
+      delete b.dataset.state;
+      b.dataset.reason = '';
+      b.removeAttribute('aria-disabled');
+    }
+  }
+}
+// A locked button says why before its own handler runs (some would first
+// decompose for elements).
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('button[data-banned]');
+  if (!b) return;
+  e.stopPropagation();
+  e.preventDefault();
+  message(b.dataset.reason);
+}, true);
+// Whether a challenge lets an automation press this.
+const allowed = (type, op) => !(save && banned(save, counterFor(type, op), type, op));
 // Presses one automated button when its condition holds; true when it wrote.
 // Units of each mineral auto-sell leaves for crafting and upgrades.
 const sellKeep = 20;
 function automate() {
   if (isOn(save, 'capture') && save.captures?.length && !el('capture').hidden) { el('capture').click(); return true; }
-  if (isOn(save, 'repair') && (save.drillCondition ?? 100) < (save.repairBelow ?? 50)) {
+  if (isOn(save, 'repair') && allowed('repair') && (save.drillCondition ?? 100) < (save.repairBelow ?? 50)) {
     if ((save.ceramic ?? 0) >= repairCost(save)) { write('repair', () => message('자동 드릴 수리')); return true; }
     if (save.rocks >= ceramicRocks(save) && powered('fire-ceramic')) { write('fire-ceramic', () => message('자동 세라믹 가열')); return true; }
   }
@@ -774,17 +818,17 @@ function automate() {
     const p = save.finds.find(q => ['household', 'artifact', 'alien'].includes(findById(q.kind).category) && findPiece(q.kind, q.variant));
     if (p) { write({type: 'decompose', find: p.kind, variant: p.variant}, () => message('자동 분해 · ' + pieceName(p))); return true; }
   }
-  if (isOn(save, 'analyze') && !save.researchJob && autoPowered('research')) {
+  if (isOn(save, 'analyze') && allowed('research') && !save.researchJob && autoPowered('research')) {
     const kind = save.finds.map(p => p.kind).find(k => studies[k] && !save.research.includes(k) &&
       Object.entries(studies[k].cost).every(([e, g]) => (save.elements[e] ?? 0) >= g));
     if (kind) { write({type: 'research', kind}, () => message('자동 분석 시작 · ' + findById(kind).name)); return true; }
     if (!el('read-film').hidden) { el('read-film').click(); return true; }
   }
-  if (isOn(save, 'equip')) {
+  if (isOn(save, 'equip') && allowed('equip')) {
     const p = freeMounts() > 0 && save.finds.find(q => slotOf(q.kind) && q.durability > 0 && (q.kind !== 'exchanger' || studied(save, 'exchanger_drill')));
     if (p) { write({type: 'equip', id: p.id}, () => message('자동 장착 · ' + pieceName(p))); return true; }
   }
-  if (isOn(save, 'upgrade')) {
+  if (isOn(save, 'upgrade') && allowed('upgrade')) {
     const id = upgradeIds.map(k => [k, upgradeCost(save, k)]).filter(([, c]) => c && affords(save, c))
       .sort((a, b) => Object.values(a[1]).reduce((n, x) => n + x, 0) - Object.values(b[1]).reduce((n, x) => n + x, 0))[0]?.[0];
     if (id) { write({type: 'upgrade', id}, () => message('자동 강화 · ' + upgrades[id].label + ' ' + level(save, id) + '단계')); return true; }
@@ -1376,6 +1420,7 @@ function showCraft() {
   el('craft-summary').textContent = '· 제작 가능 ' + ready + ' / ' + recipes.length;
   syncRows(el('craft-list'), recipes.map(r => ({key: r.kind, ok: r.ok, cost: r.cost})), () => {
     const make = document.createElement('button');
+    make.dataset.ban = 'equip';
     const li = costRow(make);
     make.onclick = () => {
       if (blocked(make, message)) return;
@@ -1496,6 +1541,7 @@ function showUpgrades() {
   const upgradeRank = id => { const cost = upgradeCost(save, id); return !cost ? 2 : affords(save, cost) ? 0 : 1; };
   syncRows(el('upgrade-list'), readyFirst('upgrades', upgradeIds, upgradeRank).map(key => ({key})), () => {
     const make = document.createElement('button');
+    make.dataset.ban = 'equip';
     const li = costRow(make);
     make.onclick = () => {
       if (blocked(make, message)) return;
@@ -1778,6 +1824,7 @@ function showStored() {
   syncRows(el('stored-list'), rows.map(([key, text, slot]) => ({key, text, slot})), row => {
     if (!row.slot) return actionRow();
     const on = document.createElement('button');
+    on.dataset.ban = 'equip';
     const li = actionRow(on);
     on.onclick = () => write({type: 'equip', id: li.row.key}, () => {
       const kind = fitted(save).find(f => f.piece.id === li.row.key)?.piece.kind;
@@ -1828,6 +1875,7 @@ function showMenu() {
   showTrain();
   showCraft();
   showHub();
+  markBans();
 }
 // The hub: each tab opens on cards for its systems (title and status from
 // the section's summary). A card opens that section alone, under a way back.
@@ -1956,6 +2004,7 @@ function hud(now = false) {
   el('fire-ceramic').lastElementChild.textContent = '암석 ' + ceramicRocks(save) + '개 · 에너지 ' + energyCost['fire-ceramic'];
   el('repair').hidden = !save?.front || condition >= save.drillMax && save.drillMax > 0 || ceramic < repairCost(save);
   el('repair').disabled = false;
+  markBans();
   el('emergency').hidden = !save?.front || condition !== 0 || ceramic >= repairCost(save) || save.rocks >= ceramicRocks(save);
   el('emergency').disabled = !!laserJob || (!el('emergency').hidden && !laserHit());
   if (panel && save?.front) {
@@ -2418,6 +2467,8 @@ el('patch-hull').onclick = () => write({type: 'patch-hull'}, () => {
   message('경량 판재로 기체 보강 · 기체 ' + Math.ceil(hull) + '%');
 });
 el('fire-ceramic').onclick = () => write('fire-ceramic', () => message('암석 가열 완료 · 세라믹 1개'));
+// Buttons a running challenge forbids (docs/dig-challenges.md §4).
+for (const [id, ban] of [['repair', 'repair'], ['research-start', 'research'], ['read-film', 'research'], ['build-portal', 'research']]) el(id).dataset.ban = ban;
 el('repair').onclick = () => { const before = save.drillMax; write('repair', () => {
   laserJob = null;
   contact = null;
