@@ -59,3 +59,15 @@ test('zooming out draws further, in steps of 5, up to the phone cap', () => {
   assert.equal(drawnRadius(15, 12), 30);
   assert.equal(drawnRadius(30, 20), maxDrawn);
 });
+
+test('the drawing scan adds cells that touch open air only by an edge or a corner', () => {
+  // One open cell at the origin in solid rock.
+  const world = {solid: (x, y, z) => !(x === 0 && y === 0 && z === 0)};
+  const key = cells => { const out = new Set(); for (let i = 0; i < cells.length; i += 3) out.add(cells.slice(i, i + 3).join()); return out; };
+  const faces = key(exposedCells(world, [0.5, 0.5, 0.5], 6));
+  const touching = key(exposedCells(world, [0.5, 0.5, 0.5], 6, true));
+  assert.equal(faces.size, 6);
+  // All 26 neighbours, and nothing at the edge of the sphere.
+  assert.equal(touching.size, 26);
+  assert.ok(touching.has('1,1,1') && touching.has('-1,1,0'));
+});
