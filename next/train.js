@@ -53,8 +53,10 @@ export function crossingCars(s, traveled) {
 export const wagonMeltSeconds = 3;
 export const wagonRadius = 0.9;
 // How far behind the machine's centre each wagon's centre lies, front first.
+// Each wagon's centre behind the machine's, in metres.
 export const wagonOffsets = s => (s?.wagons ?? []).map((_, i) => machineLength / 2 + wagonLength * (i + 0.5));
-// Points `distances` metres back along a path of points (newest first);
+// Points `distances` back along a path of points (newest first), in the
+// path's own units (cells; wagon offsets are metres, twice as many cells);
 // null past its end.
 export function pointsBack(path, distances) {
   return distances.map(d => {

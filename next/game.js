@@ -231,6 +231,7 @@ let laserJob = null;
 let lastChunk = '', crossPending = false;
 // The path the wagons follow (newest first) and how long each has sat in lava.
 let trail = [], wagonHeat = [];
+const cellsPerMetre = 2;
 // Whether the new-run button is waiting for its confirming press.
 let confirmCycle = false;
 // `?seed=N` fixes the seed of every newly created world (N plus the number of
@@ -994,11 +995,12 @@ function noteSorting() {
   sortingUntil = age + 3;
   setTimeout(() => showMenu(), 3100);
 }
-function playEnding(id) {
+function playEnding(id, closing = null) {
   const found = playable(id);
   if (!found) return;
-  // From ten kinds of single-substance chunks on, every ending gains one closing line.
-  const ending = {...found, lines: withWarehouseLine(found.lines, save?.pureLog, tidiness(save))};
+  // From ten kinds of single-substance chunks on, every ending gains one closing line;
+  // a challenge finished with it adds one more (docs/dig-challenges.md §1).
+  const ending = {...found, lines: [...withWarehouseLine(found.lines, save?.pureLog, tidiness(save)), ...(closing ? [closing] : [])]};
   const box = el('ending'), canvas = el('ending-canvas'), line = el('ending-line'), title = el('ending-title');
   const ctx = canvas.getContext('2d');
   const still = reducedMotion;
@@ -2253,12 +2255,13 @@ async function write(op, after) {
       el('discovery-notice').textContent = '기억 일부 복구 · ' + save.selfParts.length + ' / ' + selfParts.length;
       // With the last memory back, the ending chosen from the player's habits follows it.
       if (save.ending && !before.ending) {
-        setTimeout(() => playEnding(save.ending), 8000);
         const won = save.challenge.done.find(id => !before.challenge?.done?.includes(id));
-        if (won) message('도전 완료 · ' + challenges[won].label + ' · ' + challenges[won].reward, {hold: true});
+        const closing = won ? '도전 완료 · ' + challenges[won].label + ' · ' + challenges[won].reward : null;
+        setTimeout(() => playEnding(save.ending, closing), 8000);
+        if (won) message(closing, {hold: true});
         // Seeing the last of the three endings brings the epilogue after it.
         if (allEndingsSeen(save) && !allEndingsSeen(before))
-          setTimeout(() => playEnding(epilogue.id), 8000 + (endingById(save.ending).lines.length * 4.5 + 5) * 1000);
+          setTimeout(() => playEnding(epilogue.id), 8000 + ((endingById(save.ending).lines.length + (won ? 1 : 0)) * 4.5 + 5) * 1000);
       }
     }
     // Wagons gone without being uncoupled stayed behind in a collapsed chunk or a small portal.
@@ -2913,6 +2916,13 @@ function welcomeBack() {
     showBoost();
   }
 }
+// The running challenge's name, small, under the top gauges (docs/dig-challenges.md §4).
+function showChallenge() {
+  const out = el('challenge-badge'), id = save?.challenge?.active;
+  out.hidden = !id;
+  const text = id ? '도전 중 · ' + challenges[id].label : '';
+  if (out.textContent !== text) out.textContent = text;
+}
 function showBoost() {
   const out = el('boost');
   out.hidden = !(boostLeft > 0);
@@ -3300,9 +3310,10 @@ function tick(dt) {
   if (save.front && save.wagons?.length) {
     if (!trail.length || Math.hypot(...pos.map((v, i) => v - trail[0][i])) >= 0.25) {
       trail.unshift([...pos]);
-      trail.length = Math.min(trail.length, Math.ceil(trainLength(save) / 0.25) + 8);
+      // Train lengths are in metres; a cell is half a metre.
+      trail.length = Math.min(trail.length, Math.ceil(trainLength(save) * cellsPerMetre / 0.25) + 8);
     }
-    const spots = pointsBack([pos, ...trail], wagonOffsets(save));
+    const spots = pointsBack([pos, ...trail], wagonOffsets(save).map(d => d * cellsPerMetre));
     const heat = save.wagons.map((_, i) => spots[i] && world.lavaTouch(spots[i], wagonRadius) ? (wagonHeat[i] ?? 0) + dt : 0);
     const started = heat.findIndex((h, i) => h > 0 && !(wagonHeat[i] > 0));
     if (started >= 0) message('화물칸 ' + (started + 1) + ' 용암 접촉 · ' + wagonMeltSeconds + '초 머물면 녹음');
@@ -3585,6 +3596,7 @@ function frame(time) {
       time / 1000,
     );
     showResonance();
+    showChallenge();
     const now = Date.now();
     const notice = save?.craftReadyAt ? (now < save.craftReadyAt-fabricationMs+950 ?
       '기본 드릴 제작 시작' : '기본 드릴 제작중') : installedPending || now < installedUntil ? '기본 드릴 장착함' : '';
