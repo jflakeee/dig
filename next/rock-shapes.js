@@ -12,7 +12,10 @@ const shapes = Array.from({ length: 64 }, (_, variant) => {
     const y = (corner & 2 ? 1 : -1) * (0.6 + hash(seed + 2));
     const z = (corner & 4 ? 1 : -1) * (0.6 + hash(seed + 3));
     const extent = (Math.abs(x) + Math.abs(y) + Math.abs(z)) / 2;
-    planes.push({ x, y, z, bound: extent * (0.42 + 0.42 * hash(seed + 4)),
+    // No cut reaches the far side of the cell, so a stone never shows a hole
+    // straight through to the cell behind it (its own deepest point stays in).
+    const through = extent - Math.min(Math.abs(x), Math.abs(y), Math.abs(z));
+    planes.push({ x, y, z, bound: Math.max(extent * (0.42 + 0.42 * hash(seed + 4)), through + 0.05),
       shade: 0.78 + (0.24*y - 0.12*x + 0.08*z) / Math.hypot(x,y,z) });
   }
   return planes;

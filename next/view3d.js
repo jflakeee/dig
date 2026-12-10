@@ -133,26 +133,42 @@ export const veinLevel = red => Math.floor(red / 2) / 3;
 // an occupancy grid covers the sphere plus one cell, so the six neighbour
 // checks read the grid instead of the world (about a fifth of the calls).
 let occupancy = null;
-export function exposedCells(world, around, reach) {
+// With `touching`, a cell that meets open air only along an edge or at a
+// corner counts too: the renderer draws those so the cut corners of the
+// stones around a concave edge show stone behind them, not the void.
+export function exposedCells(world, around, reach, touching = false) {
   const [cx, cy, cz] = around.map(Math.floor), r = reach + 1, n = 2 * r + 1;
   if (!occupancy || occupancy.length !== n * n * n) occupancy = new Uint8Array(n * n * n);
   const at = (x, y, z) => ((x + r) * n + (y + r)) * n + (z + r);
   const near = (r + 0.5) * (r + 0.5);
-  // 1 = solid, 0 = open; cells past the padded sphere stay open and are never read.
+  // 1 = solid, 0 = open, 2 = past the padded sphere: never asked, never read
+  // as a face neighbour, and taken as solid by the edge and corner check.
   for (let x = -r; x <= r; x++)
     for (let y = -r; y <= r; y++)
       for (let z = -r; z <= r; z++)
-        occupancy[at(x, y, z)] = x * x + y * y + z * z <= near && world.solid(cx + x, cy + y, cz + z) ? 1 : 0;
+        occupancy[at(x, y, z)] = x * x + y * y + z * z > near ? 2 : world.solid(cx + x, cy + y, cz + z) ? 1 : 0;
   const out = [], limit = reach * reach, step = n * n;
+  const diagonals = touching ? diagonalOffsets(n) : null;
   for (let x = -reach; x <= reach; x++)
     for (let y = -reach; y <= reach; y++)
       for (let z = -reach; z <= reach; z++) {
         if (x * x + y * y + z * z > limit) continue;
         const i = at(x, y, z);
         if (!occupancy[i]) continue;
-        if (occupancy[i + step] && occupancy[i - step] && occupancy[i + n] && occupancy[i - n] && occupancy[i + 1] && occupancy[i - 1]) continue;
+        if (occupancy[i + step] && occupancy[i - step] && occupancy[i + n] && occupancy[i - n] && occupancy[i + 1] && occupancy[i - 1] &&
+          (!diagonals || diagonals.every(d => occupancy[i + d] !== 0))) continue;
         out.push(cx + x, cy + y, cz + z);
       }
+  return out;
+}
+
+// Index steps to the 20 neighbours that share only an edge or a corner.
+function diagonalOffsets(n) {
+  const out = [];
+  for (let x = -1; x <= 1; x++)
+    for (let y = -1; y <= 1; y++)
+      for (let z = -1; z <= 1; z++)
+        if (Math.abs(x) + Math.abs(y) + Math.abs(z) > 1) out.push((x * n + y) * n + z);
   return out;
 }
 
@@ -439,7 +455,7 @@ export function createView3d(canvas) {
   }
   function rebuild(world, around, minerals, options = [1], machine = around) {
     terrain.begin();
-    const cells = exposedCells(world, around, reach);
+    const cells = exposedCells(world, around, reach, true);
     // Large blocks are drawn once, as one stone k times the size, in the
     // colour of their anchor cell; their other cells are skipped.
     // Each group is judged once per rebuild: whole (drawn big, once) or not.
