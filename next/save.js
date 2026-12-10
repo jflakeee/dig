@@ -851,7 +851,7 @@ function validSession(s) {
       Array.isArray(c.remaining) && c.remaining.length === 6 && c.remaining.every(n => Number.isInteger(n) && n >= 0 && n <= 1024) &&
       Array.isArray(c.faces) && c.faces.length <= 6 && c.faces.every(f =>
         f && vector(f.chunk, Number.isSafeInteger) && vector(f.point) && [0,1,2].includes(f.axis) &&
-        [-1,1].includes(f.sign) && f.exit === false && Number.isFinite(f.ready) && Number.isFinite(f.cleared) &&
+        [-1,1].includes(f.sign) && (f.normal === undefined || (vector(f.normal) && Math.abs(Math.hypot(...f.normal) - 1) < 1e-6)) && f.exit === false && Number.isFinite(f.ready) && Number.isFinite(f.cleared) &&
         (f.cause === undefined || ['initial','mined','debris','random'].includes(f.cause)) &&
         Number.isFinite(f.radius) && f.radius > 0 && Number.isFinite(f.strength) && f.strength >= 0 &&
         beyondKinds.includes(f.beyond)));

@@ -18,7 +18,7 @@ import { identify } from './chunk-terrain.js';
 import { stoneCount, stoneVariant, stonePlanes } from './rock-shapes.js';
 import { mineralTint } from './minerals.js';
 import { isSeam, seamReach } from './pure.js';
-import { forward } from './world.js';
+import { forward, portalFrame } from './world.js';
 import { blockSize, groupOf } from './blocks.js';
 import { createDust } from './dust.js';
 import { roll } from './roll.js';
@@ -181,26 +181,28 @@ export function portalCrossing(portals, center, radius, radiusOf = p => p.radius
   if (!(radius > 0)) return null;
   let best = null;
   for (const p of portals) {
-    const gap = center[p.axis] - p.point[p.axis];
+    const {n, u, v} = portalFrame(p), rel = center.map((c, i) => c - p.point[i]);
+    const gap = rel[0] * n[0] + rel[1] * n[1] + rel[2] * n[2];
     if (Math.abs(gap) >= radius) continue;
-    const lateral = Math.hypot(...[0, 1, 2].filter(i => i !== p.axis).map(i => center[i] - p.point[i]));
+    const lateral = Math.hypot(rel[0] * u[0] + rel[1] * u[1] + rel[2] * u[2], rel[0] * v[0] + rel[1] * v[1] + rel[2] * v[2]);
     if (lateral > radiusOf(p) + radius) continue;
-    if (!best || Math.abs(gap) < Math.abs(best.gap)) best = {p, gap};
+    if (!best || Math.abs(gap) < Math.abs(best.gap)) best = {p, gap, n};
   }
   if (!best) return null;
-  const at = center.slice();
-  at[best.p.axis] = best.p.point[best.p.axis];
-  return {at, r: Math.sqrt(radius * radius - best.gap * best.gap), axis: best.p.axis, depth: 1 - Math.abs(best.gap) / radius};
+  const at = center.map((c, i) => c - best.n[i] * best.gap);
+  const axis = best.n.map(Math.abs).indexOf(Math.max(...best.n.map(Math.abs)));
+  return {at, r: Math.sqrt(radius * radius - best.gap * best.gap), axis, normal: best.n, depth: 1 - Math.abs(best.gap) / radius};
 }
 export function portalBehind(portals, center, d, limit, radiusOf) {
   let best = Infinity;
   for (const p of portals) {
-    const {axis, point} = p, step = -d[axis];
+    const {n, u, v} = portalFrame(p), point = p.point;
+    const step = -(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]);
     if (Math.abs(step) < 1e-6) continue;
-    const t = (point[axis] - center[axis]) / step;
+    const t = ((point[0] - center[0]) * n[0] + (point[1] - center[1]) * n[1] + (point[2] - center[2]) * n[2]) / step;
     if (t <= 0 || t > limit || t >= best) continue;
-    const r = radiusOf(p);
-    if ([0, 1, 2].every(i => i === axis || Math.abs(center[i] - d[i] * t - point[i]) <= r)) best = t;
+    const r = radiusOf(p), h = center.map((c, i) => c - d[i] * t - point[i]);
+    if (Math.abs(h[0] * u[0] + h[1] * u[1] + h[2] * u[2]) <= r && Math.abs(h[0] * v[0] + h[1] * v[1] + h[2] * v[2]) <= r) best = t;
   }
   return best;
 }
@@ -615,7 +617,7 @@ export function createView3d(canvas) {
     crossing.visible = !!cut;
     if (!cut) return;
     crossing.position.set(...cut.at);
-    crossing.quaternion.setFromUnitVectors(zAxis, axisNormals[cut.axis]);
+    crossing.quaternion.setFromUnitVectors(zAxis, new THREE.Vector3(...cut.normal));
     crossing.scale.setScalar(cut.r);
     crossRing.material.opacity = 0.5 + 0.4 * cut.depth;
   }
@@ -632,8 +634,9 @@ export function createView3d(canvas) {
       material.uniforms.fade = {value: 1};
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(portal.radius * 2, portal.radius * 2), material);
       mesh.position.set(...portal.point);
-      if (portal.axis === 0) mesh.rotation.y = Math.PI / 2;
-      if (portal.axis === 1) mesh.rotation.x = Math.PI / 2;
+      // The plane's x and y lie along the opening's sides, its normal the way through.
+      const {n, u, v} = portalFrame(portal);
+      mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...u), new THREE.Vector3(...v), new THREE.Vector3(...n)));
       scene.add(mesh);
       portalMeshes.set(portal, mesh);
     }

@@ -1,7 +1,7 @@
 import { identify } from './chunk-terrain.js';
 import { intersectStone } from './rock-shapes.js';
 import { mineralTint } from './minerals.js';
-import { forward, portalRayDistance } from './world.js';
+import { forward, portalRayDistance, portalFrame } from './world.js';
 
 import { createDust } from './dust.js';
 function noise(x, y, z) {
@@ -142,13 +142,14 @@ export function createView(canvas) {
         }
         let nearest = hit?.t ?? 32;
         for (const portal of portals) {
-          const axis = portal.axis, u = (axis + 1) % 3, v = (axis + 2) % 3;
+          const {u, v} = portalFrame(portal);
           const ray = [dx, dy, dz];
           const t = portalRayDistance(portal, pos, ray, nearest);
           if (!Number.isFinite(t)) continue;
           const scale = 1.64 / portal.radius;
-          const ex = (pos[u] + ray[u] * t - portal.point[u]) * scale;
-          const ey = (pos[v] + ray[v] * t - portal.point[v]) * scale;
+          const h = [0, 1, 2].map(i => pos[i] + ray[i] * t - portal.point[i]);
+          const ex = (h[0] * u[0] + h[1] * u[1] + h[2] * u[2]) * scale;
+          const ey = (h[0] * v[0] + h[1] * v[1] + h[2] * v[2]) * scale;
           const dist = Math.max(Math.abs(ex), Math.abs(ey)) ** 2;
           nearest = t;
           const era = Math.floor(now / 3) % 3,

@@ -89,7 +89,9 @@ test('a new chunk rolls one random portal; it forms for a minute, then opens and
   assert.ok(w.gravity([0.5, 0.5, 0.5], [])[0] < 0, 'the forming pull is real');
   w.advance(30);
   const gate = w.portals().find(p => !p.exit);
-  assert.deepEqual([gate.axis, gate.sign, gate.radius, gate.cause], [0, -1, 0.5, 'random']);
+  // random 0 also turns its way through straight down (any direction is possible).
+  assert.deepEqual([gate.axis, gate.sign, gate.radius, gate.cause], [1, -1, 0.5, 'random']);
+  assert.deepEqual(gate.normal.map(v => +v.toFixed(12) + 0), [0, -1, 0]);
   assert.equal(w.forming([0.5, 0.5, 0.5]), null);
   // Portal pull stops at its chunk; only that chunk's own microgravity, if any, remains.
   const micro = w.microgravity([0,0,18]);

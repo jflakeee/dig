@@ -6,7 +6,7 @@ const portal = {point: [0, 0, 10], axis: 2, sign: 1, radius: 2};
 
 test('a hull overlapping a portal face cuts a circle in it', () => {
   // Centred on the face: the full radius.
-  assert.deepEqual(portalCrossing([portal], [0.5, 0, 10], 1), {at: [0.5, 0, 10], r: 1, axis: 2, depth: 1});
+  assert.deepEqual(portalCrossing([portal], [0.5, 0, 10], 1), {at: [0.5, 0, 10], r: 1, axis: 2, normal: [0, 0, 1], depth: 1});
   // Halfway through: r = sqrt(1 - 0.6²) = 0.8.
   const half = portalCrossing([portal], [0, 0, 10.6], 1);
   assert.ok(Math.abs(half.r - 0.8) < 1e-9 && Math.abs(half.depth - 0.4) < 1e-9);
