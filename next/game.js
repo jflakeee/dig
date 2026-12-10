@@ -5,6 +5,7 @@ import { formatNumber, setNotation, notation } from './numbers.js';
 import { clueSteps, withWarehouseLine } from './pure.js';
 import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
+import { legacyFound, legacyCode } from './legacy.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, echoStepOf, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
@@ -2699,6 +2700,9 @@ el('share-open').onclick = () => {
 };
 el('share-restore').onclick = async () => {
   let shared;
+  // A code of an earlier edition is restored in its preserved edition.
+  const old = legacyCode(el('share-input').value);
+  if (old) { message(old.label + '입니다 · 보존판에서 복원하세요'); showLegacy(old); return; }
   try { shared = await readShareCode(el('share-input').value); }
   catch (e) { message(e.message); return; }
   const stats = '광물 ' + num(load(shared)) + ' · 크레딧 ' + num(shared.credits ?? 0) + ' · 채굴 ' + num(shared.blocksMined ?? 0) + '블록';
@@ -2709,6 +2713,19 @@ el('share-restore').onclick = async () => {
     location.reload();
   }, {yes: '백업 후 복원', no: '취소'});
 };
+// Earlier editions' records in this browser, each with its preserved edition.
+function showLegacy(extra) {
+  let found = [];
+  try { found = legacyFound(localStorage); } catch { /* storage blocked */ }
+  if (extra && !found.some(f => f.url === extra.url)) found = [...found, extra];
+  el('legacy').hidden = !found.length;
+  el('legacy-list').replaceChildren(...found.map(f => {
+    const li = document.createElement('li');
+    li.append(Object.assign(document.createElement('a'), {href: f.url, textContent: f.label + ' · 보존판 열기'}));
+    return li;
+  }));
+}
+showLegacy();
 el('reset').onclick = () => {
   el('reset').hidden = true;
   el('reset-prompt').hidden = false;
