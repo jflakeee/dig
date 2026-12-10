@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exposedCells } from '../next/view3d.js';
+import { exposedCells, drawnRadius, maxDrawn } from '../next/view3d.js';
 import { createWorld } from '../next/world.js';
 
 // The plain scan the occupancy grid replaced: every cell in the sphere,
@@ -51,6 +51,13 @@ test('rubble fills only open cells in the outer shell', async () => {
   // A solid world has no open cells, so no rubble.
   exposedCells({solid: () => true}, [0.5, 0.5, 0.5], 6);
   assert.equal(edgeRubble([0.5, 0.5, 0.5], 6).length, 0);
+});
+
+test('zooming out draws further, in steps of 5, up to the phone cap', () => {
+  assert.equal(drawnRadius(15, 0), 15);
+  assert.equal(drawnRadius(15, 0.3), 20);
+  assert.equal(drawnRadius(15, 12), 30);
+  assert.equal(drawnRadius(30, 20), maxDrawn);
 });
 
 test('the drawing scan adds cells that touch open air only by an edge or a corner', () => {
