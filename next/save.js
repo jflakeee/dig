@@ -19,7 +19,7 @@ import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
 import { maxLamps } from './lamps.js';
 import { seedElements, harvestYield, growth, grownCount, lifeSeeds, validSeeds, maxSeeds } from './life.js';
-import { freshUniverse, validUniverse, lawsOf, lawOffer, pickCount, universeSale, keptOk, universeLeft } from './universe.js';
+import { freshUniverse, validUniverse, lawsOf, lawOffer, pickCount, universeSale, keptOk, universeLeft, laws, raiseMax } from './universe.js';
 import { validDeepest, isVoid, voidDepth, timeScale, capsuleChance, horizon, singularity, validReached, bounceCondition } from './void.js';
 import { layers, validLayer, layerOpen, isPlanet, timeless, heatWear } from './layers.js';
 import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainMax } from './beyond.js';
@@ -193,7 +193,7 @@ export const migrations = {
   // Planted life shows in its own world (docs/dig-life-visible.md §3).
   54: s => ({...s, seeds: (s.seeds ?? []).map(p => ({...p, at: null}))}),
   // Studies kept through new worlds with the universe currency (docs/dig-creation.md §4-4).
-  55: s => ({...s, universe: {...s.universe, kept: []}}),
+  55: s => ({...s, universe: {...s.universe, kept: [], raised: {}, rerolls: 0}}),
 };
 // Fluids held through the exchanger: units, each at most `fluidCap`.
 export const fluidCap = 500;
@@ -1261,6 +1261,19 @@ function step(s, operation, session) {
         s.universe = {...s.universe, kept: [...s.universe.kept, key]};
         break;
       }
+      case 'raise-law': {
+        // One universe lifts a law's cap by one (docs/dig-creation.md §4-5).
+        const id = operation?.law;
+        if (!laws[id] || (s.universe.raised[id] ?? 0) >= raiseMax) throw Error('더 올릴 수 없는 법칙입니다.');
+        if (universeLeft(s.universe) < 1) throw Error('우주가 부족합니다.');
+        s.universe = {...s.universe, raised: {...s.universe.raised, [id]: (s.universe.raised[id] ?? 0) + 1}};
+        break;
+      }
+      case 'reroll-laws':
+        // One universe draws the next new world's three laws again.
+        if (universeLeft(s.universe) < 1) throw Error('우주가 부족합니다.');
+        s.universe = {...s.universe, rerolls: s.universe.rerolls + 1};
+        break;
       case 'new-world': {
         // Into the singularity: a new universe on laws of the machine's choosing,
         // everything but the records and the memory starting over (§4).
@@ -1274,7 +1287,8 @@ function step(s, operation, session) {
         const held = Object.entries(s.minerals).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
         const lawLevels = {...s.universe.laws};
         for (const id of picked) lawLevels[id] = (lawLevels[id] ?? 0) + 1;
-        s.universe = {count: s.universe.count + 1, laws: lawLevels, favored: picked.includes('favored') && held ? held : s.universe.favored, kept: s.universe.kept};
+        s.universe = {count: s.universe.count + 1, laws: lawLevels, favored: picked.includes('favored') && held ? held : s.universe.favored,
+          kept: s.universe.kept, raised: s.universe.raised, rerolls: s.universe.rerolls};
         s.voidReached++;
         // What a recast clears, and more: research, automation, equipment, the
         // store, the echo, elements, fluids, eras, history and seeds.

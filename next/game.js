@@ -9,7 +9,7 @@ import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, echoStepOf, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
 import { singularity, horizon, tide, dilation } from './void.js';
-import { laws, lawOffer, lawLevel, pickCount, universeCut, universeSale, echoPower, universeLeft } from './universe.js';
+import { laws, lawIds, lawOffer, lawLevel, lawCap, raiseMax, pickCount, universeCut, universeSale, echoPower, universeLeft } from './universe.js';
 import { seedElements, growSeconds, growth as seedGrowth, grownCount, lifeSeeds, stageLabel, harvestYield, livesHere } from './life.js';
 import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless, pressureDamage, heatShield } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
@@ -1713,13 +1713,26 @@ function showUniverse() {
       (id === 'favored' ? ' · ' + (u.favored ? mineralName(u.favored) : '정해진 광물 없음') : '')),
     ...u.kept.map(k => '보존한 연구 · ' + studyName(k)),
   ]);
-  // Spending a universe keeps a finished study through every later new world (docs/dig-creation.md §4-4).
+  // Spending a universe (docs/dig-creation.md §4-5): the next offer drawn
+  // again, a law's cap raised, or a finished study kept.
   const left = universeLeft(u);
+  setText(el('universe-offer'), '남은 우주 ' + left + ' · 다음 신세계 법칙 후보 · ' + (lawOffer(u, save.marketSeed).map(id => laws[id].label).join(' · ') || '없음'));
+  el('universe-reroll').disabled = left < 1;
+  syncRows(el('universe-laws'), lawIds.filter(id => (u.raised[id] ?? 0) < raiseMax).map(key => ({key})), () => {
+    const raise = document.createElement('button');
+    const li = actionRow(raise);
+    raise.onclick = () => write({type: 'raise-law', law: li.row.key}, () => message('법칙 상한 · ' + laws[li.row.key].label + ' ' + lawCap(save.universe, li.row.key) + '단계'));
+    return li;
+  }, (li, {key}) => {
+    setText(li.firstChild, laws[key].label + ' · ' + lawLevel(u, key) + ' / ' + lawCap(u, key) + '단계');
+    setText(li.lastChild, '상한 +1 · 우주 1');
+    li.lastChild.disabled = left < 1;
+  });
   const keepable = [
     ...save.topics.done.filter(id => !exchangerTopics.includes(id) && (!topics[id].needs || u.kept.includes('t:' + topics[id].needs))).map(id => 't:' + id),
     ...save.automation.unlocked.map(id => 'a:' + id),
   ].filter(k => !u.kept.includes(k));
-  setText(el('universe-keep-note'), '남은 우주 ' + left + ' · 우주 1로 끝낸 연구 하나를 다음 신세계부터 계속 가져갑니다' +
+  setText(el('universe-keep-note'), '우주 1로 끝낸 연구 하나를 다음 신세계부터 계속 가져갑니다' +
     (keepable.length ? '' : ' · 보존할 수 있는 연구 없음'));
   syncRows(el('universe-keep'), keepable.map(key => ({key})), () => {
     const keep = document.createElement('button');
@@ -2493,6 +2506,7 @@ el('patch-hull').onclick = () => write({type: 'patch-hull'}, () => {
 el('fire-ceramic').onclick = () => write('fire-ceramic', () => message('암석 가열 완료 · 세라믹 1개'));
 // Buttons a running challenge forbids (docs/dig-challenges.md §4).
 for (const [id, ban] of [['repair', 'repair'], ['research-start', 'research'], ['read-film', 'research'], ['build-portal', 'research']]) el(id).dataset.ban = ban;
+el('universe-reroll').onclick = () => write('reroll-laws', () => message('법칙 후보를 다시 뽑았습니다'));
 el('repair').onclick = () => { const before = save.drillMax; write('repair', () => {
   laserJob = null;
   contact = null;
