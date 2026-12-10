@@ -16,7 +16,7 @@ export const layers = {
   // The outer core flows: microgravity almost everywhere (§3-2 흐름).
   core: {...earth, label: '외핵', topic: 'portal_tuning_deep', heat: 3, depth: [2890, 5150], micro: 0.9},
   // The inner core presses: a body grown past `pressure` takes damage (§3-2 압력).
-  inner_core: {...earth, label: '내핵', topic: 'portal_tuning_deep', heat: 3, depth: [5150, 6371], pure: 3, pressure: 1.5},
+  inner_core: {...earth, label: '내핵', topic: 'portal_tuning_deep', heat: 3, depth: [5150, 6371], pure: 3, pressure: 3},
   iron_world: {...earth, body: 'planet', label: '철 행성', topic: 'portal_tuning_far', heat: 1, depth: null, gravity: 0.6, thrust: 0.75, pure: 2},
   carbon_world: {...earth, body: 'planet', label: '탄소 행성', topic: 'portal_tuning_far', heat: 2, depth: null, gravity: 0.35},
   ice_moon: {...earth, body: 'planet', label: '얼음 위성', topic: 'portal_tuning_far', heat: 1, depth: null, gravity: 0.15, grip: 1.5, lava: false},
@@ -33,9 +33,12 @@ export const heatWear = s => {
   return s?.topics?.done?.includes(heatShield) ? 1 + (h - 1) / 2 : h;
 };
 // Hull damage a second (%) from the inner core's pressure on a body grown past the limit.
+// Gentle like the black hole's tide: the body counts with its growth and
+// hull upgrades, so the limit sits at ×3 and the damage grows with the square
+// over it (×4 about 0.35%/s, ×6 about 1.35%/s), which auto-repair can answer.
 export const pressureDamage = (id, scale) => {
   const limit = layers[id]?.pressure;
-  return limit && scale > limit ? 2 * (scale - limit) : 0;
+  return limit && scale > limit ? 0.05 * (scale * scale - limit * limit) : 0;
 };
 export const validLayer = id => typeof id === 'string' && Object.hasOwn(layers, id);
 export const isPlanet = id => layers[id]?.body === 'planet';

@@ -78,8 +78,9 @@ test('the inner core presses on a grown body, and the heat shield halves the ext
   const { pressureDamage, heatWear, layers } = await import('../next/layers.js');
   const { layerTables } = await import('../next/minerals.js');
   assert.ok(layerTables.inner_core && layers.inner_core.topic === 'portal_tuning_deep');
-  assert.equal(pressureDamage('inner_core', 1.4), 0);
-  assert.equal(pressureDamage('inner_core', 2), 1);
+  assert.equal(pressureDamage('inner_core', 2.9), 0);
+  assert.ok(Math.abs(pressureDamage('inner_core', 4) - 0.35) < 1e-9);
+  assert.ok(pressureDamage('inner_core', 6) < 1.5, 'a grown body is worn, not crushed in seconds');
   assert.equal(pressureDamage('core', 3), 0);
   assert.equal(heatWear({layer: 'core', topics: {done: []}}), 3);
   assert.equal(heatWear({layer: 'core', topics: {done: ['heat_shield']}}), 2);
