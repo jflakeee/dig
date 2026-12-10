@@ -15,6 +15,8 @@
       <canvas id="scene" aria-label="화면을 드래그해 채굴 방향 변경"></canvas>
       <header>
         <output id="credits-top" aria-live="off">크레딧 <b>0</b></output>
+        <!-- The intro shows the plain rocks gathered toward the first drill, and nothing else. -->
+        <output id="rocks-top" aria-live="off" hidden>일반 암석 <b>0</b> <span class="gain" aria-hidden="true">+1</span></output>
       </header>
       <!-- Status at a glance: cargo, hull, drill and energy as gauges. -->
       <div id="quick" hidden>
