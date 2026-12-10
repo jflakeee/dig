@@ -2039,6 +2039,7 @@ function hud(now = false) {
   el('repair').hidden = !save?.front || condition >= save.drillMax && save.drillMax > 0 || ceramic < repairCost(save);
   el('repair').disabled = false;
   markBans();
+  showDrillDown(condition, ceramic);
   el('emergency').hidden = !save?.front || condition !== 0 || ceramic >= repairCost(save) || save.rocks >= ceramicRocks(save);
   el('emergency').disabled = !!laserJob || (!el('emergency').hidden && !laserHit());
   if (panel && save?.front) {
@@ -2514,6 +2515,28 @@ el('repair').onclick = () => { const before = save.drillMax; write('repair', () 
   timer = 0;
   message(repairText(before));
 }); };
+// A broken drill with no repair automation running: the repair waits in the
+// middle of the screen. Ceramic is fired first when only rocks are there.
+function showDrillDown(condition, ceramic) {
+  const box = el('drill-down'), b = el('drill-fix');
+  box.hidden = !save?.front || panel || condition !== 0 || isOn(save, 'repair') || !allowed('repair');
+  if (box.hidden) return;
+  const cost = repairCost(save), verb = save.drillMax <= 0 ? '드릴 재조립 ' : '드릴 수리 ';
+  const fire = ceramic < cost && save.rocks >= ceramicRocks(save) && cost - ceramic === 1;
+  b.disabled = busy || (ceramic < cost && !(fire && powered('fire-ceramic')));
+  setText(b.firstChild, ceramic >= cost ? verb : fire ? '세라믹 가열 후 수리 ' : '세라믹 부족 ');
+  setText(b.lastElementChild, ceramic >= cost ? '세라믹 ' + cost + '개' : fire ?
+    (powered('fire-ceramic') ? '암석 ' + ceramicRocks(save) + '개' : lowPower('fire-ceramic')) :
+    '세라믹 ' + ceramic + '/' + cost + ' · 암석 ' + save.rocks + '/' + ceramicRocks(save));
+}
+el('drill-fix').onclick = () => {
+  if (busy || save?.drillCondition !== 0) return;
+  if ((save.ceramic ?? 0) >= repairCost(save)) return el('repair').onclick();
+  write('fire-ceramic', () => {
+    message('암석 가열 완료 · 세라믹 1개');
+    if ((save.ceramic ?? 0) >= repairCost(save)) setTimeout(() => el('repair').onclick());
+  });
+};
 el('emergency').onclick = () => {
   if (busy || laserJob || save?.drillCondition !== 0) return;
   const hit = laserHit();

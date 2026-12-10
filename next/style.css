@@ -1451,3 +1451,30 @@ section .item-detail button {
 }
 #challenge-pick button small { display: block; opacity: 0.75; }
 #challenge-list li { padding: 4px 0; border-bottom: 1px solid #ffffff0d; }
+
+/* Broken drill: the repair sits in the middle of the view until done. */
+#drill-down {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  width: max-content;
+  max-width: calc(100vw - var(--gutter-l) - var(--gutter-r));
+  padding: 14px 16px;
+  border: 1px solid var(--warn);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px #000a;
+  text-align: center;
+}
+#drill-down[hidden] { display: none; }
+#drill-down p {
+  margin: 0 0 10px;
+  color: var(--warn);
+  font-weight: 600;
+}
+#drill-down button {
+  min-width: 200px;
+  border-color: var(--warn);
+}
