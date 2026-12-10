@@ -21,7 +21,7 @@ import { maxLamps } from './lamps.js';
 import { seedElements, harvestYield, growth, grownCount, lifeSeeds, validSeeds, maxSeeds } from './life.js';
 import { freshUniverse, validUniverse, lawsOf, lawOffer, pickCount, universeSale, keptOk, universeLeft } from './universe.js';
 import { validDeepest, isVoid, voidDepth, timeScale, capsuleChance, horizon, singularity, validReached, bounceCondition } from './void.js';
-import { layers, validLayer, layerOpen, isPlanet, timeless } from './layers.js';
+import { layers, validLayer, layerOpen, isPlanet, timeless, heatWear } from './layers.js';
 import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainMax } from './beyond.js';
 import { lavaCore } from './chunk-terrain.js';
 import { validEra, eraTopic, dialEras, goodsShare, intactEra, tableLayer, causeIds, causeChance, freshHistory, validHistory, goodsCut, wearScale, filmBonus } from './era.js';
@@ -1146,7 +1146,7 @@ function step(s, operation, session) {
         if (!s.front || s.drillCondition === 0) throw Error('드릴을 사용할 수 없습니다.');
         // Hot layers wear the drill faster (next/layers.js).
         // What the exchanger swallows wears no drill.
-        if (!operation.rest && !swallowed && Math.random() < 0.05 * (layers[s.layer]?.heat ?? 1) * wearScale(s)) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
+        if (!operation.rest && !swallowed && Math.random() < 0.05 * heatWear(s) * wearScale(s)) s.drillCondition = Math.max(0,(s.drillCondition ?? 100)-2);
         break;
       case 'fire-device': {
         // The fitted, mounted device spends its energy and one point of durability.

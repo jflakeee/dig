@@ -11,7 +11,7 @@ import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodySca
 import { singularity, horizon, tide, dilation } from './void.js';
 import { laws, lawOffer, lawLevel, pickCount, universeCut, universeSale, echoPower, universeLeft } from './universe.js';
 import { seedElements, growSeconds, growth as seedGrowth, grownCount, lifeSeeds, stageLabel, harvestYield, livesHere } from './life.js';
-import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless } from './layers.js';
+import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless, pressureDamage, heatShield } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, tidySteps, sortTopic } from './vault.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize, resonanceSecondsOf } from './resonance.js';
@@ -2070,14 +2070,16 @@ function hud(now = false) {
     else if (raining) announce('물품 비 · 출구 주의', true);
     else if (edge) announce('사건의 지평선 1청크 앞', true);
   }
-  el('hazard-alert').hidden = !alerted && !molten && !raining && !depth;
+  const pressing = save?.front ? pressureDamage(save.layer, bodyScale(save)) : 0;
+  el('hazard-alert').hidden = !alerted && !molten && !raining && !depth && !pressing;
   el('hazard-alert').textContent = alerted ? (hazard.kind === 'lava' ? '고열 감지 · 방향 전환' :
     hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : molten ? moltenText :
     raining ? '물품 비 · 출구에서 물건이 쏟아짐 · 남은 ' + world.rainLeft() :
     depth ? (depth.deepest >= horizon ? '지평선 안 · 특이점까지 ' + (singularity - depth.now) + '청크' :
       depth.now === horizon - 1 ? '사건의 지평선 · 1청크 앞 · 넘으면 돌아올 수 없음' :
       '블랙홀 · 특이점 쪽 깊이 ' + depth.now + ' / ' + singularity + (depth.deepest > depth.now ? ' · 최대 ' + depth.deepest : '')) +
-      ' · 조석 ' + num(Math.round(tide(bodyScale(save), depth.now) * 100) / 100) + '%/초 · 바깥 시간 ×' + dilation : '';
+      ' · 조석 ' + num(Math.round(tide(bodyScale(save), depth.now) * 100) / 100) + '%/초 · 바깥 시간 ×' + dilation :
+    pressing ? '내핵 압력 · 기체 ×' + bodyScale(save).toFixed(2) + ' > 한도 ×' + layers[save.layer].pressure + ' · 손상 ' + pressing.toFixed(1) + '%/초' : '';
   el('stabilize').hidden = !(alerted && hazard.kind === 'volatile' && hazard.fuse !== null && Math.hypot(...hazard.point.map((v,i) => v-pos[i])) <= 2.5);
   el('stabilize').disabled = false;
   const marker = el('sensor');
@@ -3251,13 +3253,15 @@ function tick(dt) {
   for (const [loss,cause,origin] of [[damage * impactShare(save),'impact',impactPoint],
     [hazard.damage,hazard.blast ? 'blast' : 'lava',world.hazard?.point],
     // A lava chunk's molten core burns the hull on contact (docs/dig-portal-gravity-lava.md §3).
-    [save.front && world.lavaTouch(pos, bodyRadius(save) + 0.2) ? 42 * dt : 0, 'lava', pos],
+    [save.front && world.lavaTouch(pos, bodyRadius(save) + 0.2) ? 42 * (studied(save, heatShield) ? 0.5 : 1) * dt : 0, 'lava', pos],
+    // The inner core presses on a body grown past its limit (docs/dig-world-expansion.md §3-2).
+    [save.front ? pressureDamage(save.layer, bodyScale(save)) * dt : 0, 'pressure', pos],
     // Tidal stretch in the black hole grows with the body and the depth (docs/dig-black-hole.md §4).
     [save.front && world.depth ? tide(bodyScale(save), world.depth.now) * dt : 0, 'tide', pos]]) {
     if (loss <= 0) continue;
     hull = Math.max(0,hull-loss);
     // Collisions and blasts shake the camera in proportion to the damage; lava burns without a jolt.
-    if (cause !== 'lava' && cause !== 'tide') trauma = Math.min(1, trauma + loss / 15);
+    if (cause !== 'lava' && cause !== 'tide' && cause !== 'pressure') trauma = Math.min(1, trauma + loss / 15);
     if (!hull) {
       const eternal = save.endingsSeen.includes('eternal');
       write({type:'reboot',loss:cargoLoss(cause,origin,pos,yaw,pitch)}, () => {
@@ -3272,7 +3276,7 @@ function tick(dt) {
       });
       return;
     }
-    const label = {impact:'충격·압착',blast:'광물 폭발',lava:'용암 접촉',tide:'조석 손상'}[cause];
+    const label = {impact:'충격·압착',blast:'광물 폭발',lava:'용암 접촉',tide:'조석 손상',pressure:'압력 손상'}[cause];
     message(label + ' · 기체 ' + Math.ceil(hull) + '%');
   }
   if (hazard.blast) {
