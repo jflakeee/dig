@@ -315,7 +315,35 @@ export function createView3d(canvas) {
     return p;
   })();
   const fillLight = new THREE.AmbientLight(0xb8c4d0, 0.02);
-  scene.add(camera, fillLight, dome, stars);
+  // The black hole (docs/dig-black-hole.md §8): a dark disc ringed by a hot
+  // accretion disc and a thin bent-light band, hung far along the inward axis
+  // and riding with the camera like the sky. Rock in front hides it.
+  const hole = (() => {
+    const g = new THREE.Group();
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({color: 0x000000, fog: false, depthWrite: false}));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.25, 3.2, 96, 4), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      uniforms: {time: {value: 0}, glow: {value: 0}},
+      vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform float time, glow; varying vec2 vP;
+        void main() {
+          float r = length(vP), a = atan(vP.y, vP.x);
+          float band = smoothstep(1.25, 1.5, r) * (1.0 - smoothstep(1.8, 3.2, r));
+          float swirl = 0.65 + 0.35 * sin(a * 7.0 - time * 1.7 + r * 5.0);
+          vec3 hot = mix(vec3(1.0, 0.85, 0.6), vec3(0.9, 0.35, 0.08), smoothstep(1.3, 3.0, r));
+          gl_FragColor = vec4(hot * band * swirl * glow, band * glow);
+        }`}));
+    // The bent light: a thin cyan-to-amber circle just outside the dark.
+    const lens = new THREE.Mesh(new THREE.RingGeometry(1.02, 1.12, 96), new THREE.MeshBasicMaterial({
+      color: 0x9fe8ff, transparent: true, opacity: 0, fog: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide}));
+    ring.rotation.x = -1.2;
+    g.add(ring, disc, lens);
+    g.visible = false;
+    g.renderOrder = -1;
+    for (const m of [disc, ring, lens]) m.renderOrder = -1;
+    return {g, disc, ring, lens};
+  })();
+  scene.add(camera, fillLight, dome, stars, hole.g);
 
   // The work lamp: one wide spotlight that casts shadows, so nothing behind rock
   // is lit. A cookie keeps the old look: a bright core beam inside dimmer
@@ -1037,6 +1065,21 @@ export function createView3d(canvas) {
     dome.material.opacity += (open - dome.material.opacity) * fade;
     stars.position.copy(camera.position);
     dome.position.copy(camera.position);
+    // The black hole grows as the machine goes inward; the dust darkens toward it.
+    hole.g.visible = !!s.hole;
+    if (s.hole) {
+      const dir = [0, 0, 0];
+      dir[s.hole.axis] = s.hole.sign;
+      const size = 3 + 1.2 * s.hole.depth;
+      hole.g.position.set(camera.position.x + dir[0] * 44, camera.position.y + dir[1] * 44, camera.position.z + dir[2] * 44);
+      hole.disc.lookAt(camera.position);
+      hole.lens.lookAt(camera.position);
+      hole.g.scale.setScalar(size);
+      hole.ring.material.uniforms.time.value = s.reduced ? 0 : now;
+      hole.ring.material.uniforms.glow.value = 0.55 + 0.07 * s.hole.depth;
+      hole.lens.material.opacity = 0.35 + 0.08 * s.hole.depth;
+      want = want.clone().multiplyScalar(Math.max(0.35, 1 - 0.1 * s.hole.depth));
+    }
     scene.fog.color.lerp(want, 1 - Math.exp(-2 * dt));
     if ((built.world !== world || built.version !== world.version || built.cell !== cell || built.minerals !== minerals) && now - built.at >= rebuildGap) {
       const t0 = performance.now();

@@ -8,7 +8,7 @@ import { cargoLoss } from './hazards.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, echoStepOf, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
-import { singularity, horizon, tide, dilation } from './void.js';
+import { singularity, horizon, tide, dilation, voidAxis, isVoid } from './void.js';
 import { laws, lawIds, lawOffer, lawLevel, lawCap, raiseMax, pickCount, universeCut, universeSale, echoPower, universeLeft } from './universe.js';
 import { seedElements, growSeconds, growth as seedGrowth, grownCount, lifeSeeds, stageLabel, harvestYield, livesHere } from './life.js';
 import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless, pressureDamage, heatShield } from './layers.js';
@@ -3507,6 +3507,8 @@ function frame(time) {
         pure: pureHere,
         // A planet's sky shows from the surface (docs/dig-exoplanets.md §5).
         sky: isPlanet(save?.layer) && save?.transited ? save.layer : null,
+        // The black hole hangs inward, nearer with depth (docs/dig-black-hole.md §8).
+        hole: isVoid(save?.layer) && save?.transited && world.depth ? {...voidAxis(world.seed), depth: world.depth.now} : null,
         strikes, bombs: bombs.map(b => ({point: b.point, left: b.at - age, since: age - b.placed})),
         flares: flares.map(f => ({from: f.from, to: f.to, age: age - f.start})),
         flights: flights.map(f => ({id: f.id, to: f.target.map(v => v + 0.5), t: (age - f.start) / flightSeconds})),
