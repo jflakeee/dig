@@ -48,7 +48,7 @@
 | 초기화 | 보존 |
 |---|---|
 | `upgrades` 전부 0 | `research`, `researchJob`, `topics` (연구·자동화 연구) |
-| `minerals`, `variants`, `rocks`, `cargo` | `elements`, `elementLog`, `mineralLog` (도감) |
+| `minerals`, `variants`, `rocks`, `cargo`, 분류 포탈 창고의 광물(`vault.minerals`, 창고 설정은 유지) | `elements`, `elementLog`, `mineralLog` (도감) |
 | `credits`; 입찰(`bids`)은 취소 (내 경매 `auctions`는 수집품이라 유지) | `automation` 설정 (AD Eternity 마일스톤식) |
 | `wagons` 비움 (`wagonCount`는 id 증가용이라 유지), `leftBehind` 0 | `endingsSeen`, `ending`, `cycles`, `selfParts`, `memoryLog` |
 | `blocksMined` 0 (기체 성장 `growth`도 처음 크기로) | `specimens`, `finds`, `captures` (수집품·보관 물품) |
