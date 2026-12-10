@@ -93,7 +93,7 @@
   - 브라우저 확인은 세션 스냅숏의 `center`까지 맞춰 넣어야 한다(위치만 바꾸면 `stream`이 불리기 전까지 깊이가 안 바뀜). 메뉴 섹션은 `#card-<details id>`를 눌러 연다.
 - 쌓인 PR 머지 절차: 원래 브랜치 끝 커밋을 먼저 기록 → 첫 PR 스쿼시 → 다음 브랜치마다 `git rebase --onto origin/main <이전 브랜치의 원래 끝>` → force-with-lease 푸시 → base를 main으로 → mergeable 확인 → 스쿼시. 머지 후 `git diff <마지막 원래 끝> origin/main`이 비어야 한다. `mergeable`은 잠깐 `false`로 나올 수 있으니 다시 조회.
 - CI: `DIG 4D restore smoke`가 느린 러너에서 12분 제한으로 취소(테스트는 전부 통과)되거나 `@rollup/rollup-linux-x64-gnu` 누락으로 빌드가 실패한 적이 있다. 둘 다 코드와 무관했고, 재실행 대신 새로 `workflow_dispatch`하면 통과했다.
-- 남은 항목: `우주` 화폐의 다른 쓰임, 실기기 확인.
+- 남은 항목: 실기기 확인. (`우주` 화폐는 2026-12-10 연구 보존으로 구현, [영생·생명·신세계](dig-creation.md) 4-5절, v56)
 
 ## 2026-11-27 구현 현황
 

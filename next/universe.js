@@ -11,8 +11,14 @@ export const laws = {
   slow: {label: '느린 바깥', cap: 1, effect: () => '어디서나 시장 시간 ×2 (블랙홀은 ×10)'},
 };
 export const lawIds = Object.keys(laws);
-export const freshUniverse = () => ({count: 0, laws: {}, favored: null});
-export const validUniverse = u => !!u && Number.isSafeInteger(u.count) && u.count >= 0 && Object.keys(u).length === 3 &&
+export const freshUniverse = () => ({count: 0, laws: {}, favored: null, kept: []});
+// Spending the universe currency (docs/dig-creation.md §4-4): one universe
+// keeps one study through every later new world. Keys are 't:<topic>' and
+// 'a:<automation>'. The count's own bonuses are not reduced by spending.
+export const keptOk = k => typeof k === 'string' && /^[ta]:\w{1,40}$/.test(k);
+export const universeLeft = u => (u?.count ?? 0) - (u?.kept?.length ?? 0);
+export const validUniverse = u => !!u && Number.isSafeInteger(u.count) && u.count >= 0 && Object.keys(u).length === 4 &&
+  Array.isArray(u.kept) && u.kept.every(keptOk) && new Set(u.kept).size === u.kept.length && u.kept.length <= u.count &&
   !!u.laws && typeof u.laws === 'object' && Object.entries(u.laws).every(([id, n]) => laws[id] && Number.isInteger(n) && n >= 1 && n <= laws[id].cap) &&
   (u.favored === null || mineralIds.includes(u.favored));
 export const lawLevel = (u, id) => u?.laws?.[id] ?? 0;

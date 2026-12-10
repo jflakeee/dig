@@ -9,7 +9,7 @@ import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, echoStepOf, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
 import { singularity, horizon, tide, dilation } from './void.js';
-import { laws, lawOffer, lawLevel, pickCount, universeCut, universeSale, echoPower } from './universe.js';
+import { laws, lawOffer, lawLevel, pickCount, universeCut, universeSale, echoPower, universeLeft } from './universe.js';
 import { seedElements, growSeconds, growth as seedGrowth, grownCount, lifeSeeds, stageLabel, harvestYield, livesHere } from './life.js';
 import { layers, layerIds, layerOpen, layerDepth, layerEnv, isPlanet, timeless } from './layers.js';
 import { inferBeyond, beyondNames } from './beyond.js';
@@ -22,7 +22,7 @@ import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, marketSt
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, fitted, drillInterval, sensorRange, anchorMass } from './equipment.js';
 import { mountCount, mountDirections, toWorld } from './mounts.js';
 import { flightSeconds } from './turret.js';
-import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain, topicShown } from './research.js';
+import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain, topicShown, exchangerTopics } from './research.js';
 import { automations, automationIds, isOn, nextThreshold } from './automation.js';
 import { eras, eraTopic, dialEras, causes, causeIds, historyTouched, collapseLine, formScale } from './era.js';
 import { arrivalReading } from './arrival.js';
@@ -1711,8 +1711,28 @@ function showUniverse() {
     '우주 ' + u.count + ' · 절삭 ×' + (1.1 ** u.count).toFixed(2) + ' · 판매가 ×' + universeSale(u).toFixed(2) + ' · 잔향 지수 ' + echoPower(u),
     ...Object.entries(u.laws).map(([id, n]) => laws[id].label + ' ' + n + '단계 · ' + laws[id].effect(n) +
       (id === 'favored' ? ' · ' + (u.favored ? mineralName(u.favored) : '정해진 광물 없음') : '')),
+    ...u.kept.map(k => '보존한 연구 · ' + studyName(k)),
   ]);
+  // Spending a universe keeps a finished study through every later new world (docs/dig-creation.md §4-4).
+  const left = universeLeft(u);
+  const keepable = [
+    ...save.topics.done.filter(id => !exchangerTopics.includes(id) && (!topics[id].needs || u.kept.includes('t:' + topics[id].needs))).map(id => 't:' + id),
+    ...save.automation.unlocked.map(id => 'a:' + id),
+  ].filter(k => !u.kept.includes(k));
+  setText(el('universe-keep-note'), '남은 우주 ' + left + ' · 우주 1로 끝낸 연구 하나를 다음 신세계부터 계속 가져갑니다' +
+    (keepable.length ? '' : ' · 보존할 수 있는 연구 없음'));
+  syncRows(el('universe-keep'), keepable.map(key => ({key})), () => {
+    const keep = document.createElement('button');
+    const li = actionRow(keep);
+    keep.onclick = () => write({type: 'keep-study', key: li.row.key}, () => message('연구 보존 · ' + studyName(li.row.key)));
+    return li;
+  }, (li, {key}) => {
+    setText(li.firstChild, studyName(key));
+    setText(li.lastChild, '보존 · 우주 1');
+    li.lastChild.disabled = left < 1;
+  });
 }
+const studyName = k => k[0] === 't' ? '연구 주제 · ' + topics[k.slice(2)].label : '자동화 · ' + automations[k.slice(2)].label;
 function showHistory() {
   const held = (save?.finds ?? []).filter(p => causeIds.includes(p.kind));
   const open = !!save?.front && (historyTouched(save) || held.length > 0);
