@@ -28,7 +28,8 @@ test('every layer table covers all bands and each layer leans its own way', () =
     return n / 20000;
   };
   assert.ok(share('dump', 'rock') > 0.6 && share('core', 'rock') < 0.1);
-  assert.ok(share('core', 'iron') > 0.45);
+  assert.ok(share('core', 'molten_lump') > 0.45 && share('inner_core', 'molten_lump') === 0);
+  assert.ok(share('core', 'iron') > 0.05);
   assert.ok(share('mantle', 'chromite') > share('dump', 'chromite'));
   // The heap is the old table: the default argument changes nothing.
   for (let i = 0; i < 200; i++) assert.deepEqual(blockYield(9, [1, 2, 3], 0, i), blockYield(9, [1, 2, 3], 0, i, undefined, 'dump'));
@@ -78,8 +79,9 @@ test('the inner core presses on a grown body, and the heat shield halves the ext
   const { pressureDamage, heatWear, layers } = await import('../next/layers.js');
   const { layerTables } = await import('../next/minerals.js');
   assert.ok(layerTables.inner_core && layers.inner_core.topic === 'portal_tuning_deep');
-  assert.equal(pressureDamage('inner_core', 1.4), 0);
-  assert.equal(pressureDamage('inner_core', 2), 1);
+  assert.equal(pressureDamage('inner_core', 2.9), 0);
+  assert.ok(Math.abs(pressureDamage('inner_core', 4) - 0.35) < 1e-9);
+  assert.ok(pressureDamage('inner_core', 6) < 1.5, 'a grown body is worn, not crushed in seconds');
   assert.equal(pressureDamage('core', 3), 0);
   assert.equal(heatWear({layer: 'core', topics: {done: []}}), 3);
   assert.equal(heatWear({layer: 'core', topics: {done: ['heat_shield']}}), 2);
