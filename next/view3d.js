@@ -30,8 +30,15 @@ export const maxReach = 30;
 // machine, plus however far the camera stands back from it (in steps of 5
 // cells, so zooming rebuilds rarely), up to maxDrawn for phones.
 export const maxDrawn = 40;
+// Dust fog, linear in distance from the camera: clear up close, then thicker
+// until it hides everything at the drawn edge (the rubble included). The
+// brightness upgrade (`thin` < 1) pushes where it starts further out.
+export const dustFog = (drawn, thin = 1) => ({near: drawn * (1 - 0.85 * thin), far: drawn});
 export const drawnRadius = (reach, back) => Math.min(maxDrawn, reach + Math.ceil(Math.max(0, back) / 5) * 5);
-const baseFog = 0.075;
+const dustColor = 0x1d1a16;
+// Fog by true distance from the camera, not depth along the view: with the
+// wide phone view, the screen's edges would otherwise see past the fog.
+THREE.ShaderChunk.fog_vertex = THREE.ShaderChunk.fog_vertex.replace('vFogDepth = - mvPosition.z;', 'vFogDepth = length( mvPosition.xyz );');
 const rebuildGap = 0.12;     // seconds between terrain rebuilds at most
 const theme = {
   void: 0x020304, stone: [0.36, 0.33, 0.30], debris: 0x89775c, hull: 0x9fb0ab, drill: 0x8d918a,
@@ -297,10 +304,12 @@ export function createView3d(canvas) {
   const ctx = overlay.getContext('2d');
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(theme.void);
-  // Exponential fog in a very dark dust colour: distance fades, never a wall.
-  scene.fog = new THREE.FogExp2(0x07090a, baseFog);
-  const fogBase = new THREE.Color(0x07090a), fogTint = new THREE.Color();
+  // Dust fog in a dark, warm dust colour; the background is the same colour
+  // (one Color), so far rock fades into dust instead of black void.
+  const { near: fogNear, far: fogFar } = dustFog(baseReach);
+  scene.fog = new THREE.Fog(dustColor, fogNear, fogFar);
+  scene.background = scene.fog.color;
+  const fogBase = new THREE.Color(dustColor), fogTint = new THREE.Color();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60);
   // A planet's sky (docs/dig-exoplanets.md §5): its colour fills the background
   // above ground and 200 fixed stars ride with the camera.
@@ -1072,7 +1081,9 @@ export function createView3d(canvas) {
     }
     // The fog thins to match, so the edge fades the same at any zoom; the
     // brightness upgrade thins it further.
-    scene.fog.density = baseFog * baseReach / drawnReach * glowLight(s.glow).fog;
+    const fog = dustFog(drawnReach, glowLight(s.glow).fog);
+    scene.fog.near = fog.near;
+    scene.fog.far = fog.far;
     // Inside a pure vein the dust takes a little (15%) of the mineral's colour.
     let want = s.pure ? fogBase.clone().lerp(fogTint.setRGB(...mineralTint(s.pure).map(v => v * 0.25)), 0.15) : fogBase;
     // Above a planet's ground the sky shows; underground the dark returns.
