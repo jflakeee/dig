@@ -26,6 +26,11 @@ import { roll } from './roll.js';
 // Cells drawn around the camera (about 7.5 m); lamps widen it, up to maxReach.
 const baseReach = 15;
 export const maxReach = 30;
+// Terrain is drawn around the camera: as far as the lamps reach past the
+// machine, plus however far the camera stands back from it (in steps of 5
+// cells, so zooming rebuilds rarely), up to maxDrawn for phones.
+export const maxDrawn = 40;
+export const drawnRadius = (reach, back) => Math.min(maxDrawn, reach + Math.ceil(Math.max(0, back) / 5) * 5);
 const baseFog = 0.075;
 const rebuildGap = 0.12;     // seconds between terrain rebuilds at most
 const theme = {
@@ -260,7 +265,7 @@ function stoneGeometry(variant) {
 }
 
 export function createView3d(canvas) {
-  let reach = baseReach;
+  let reach = baseReach, drawnReach = baseReach;
   const renderer = new THREE.WebGLRenderer({canvas, antialias: false, powerPreference: 'high-performance'});
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -439,7 +444,7 @@ export function createView3d(canvas) {
   }
   function rebuild(world, around, minerals, options = [1], machine = around) {
     terrain.begin();
-    const cells = exposedCells(world, around, reach);
+    const cells = exposedCells(world, around, drawnReach);
     // Large blocks are drawn once, as one stone k times the size, in the
     // colour of their anchor cell; their other cells are skipped.
     // Each group is judged once per rebuild: whole (drawn big, once) or not.
@@ -489,7 +494,7 @@ export function createView3d(canvas) {
     }
     // Open cells on the edge of the drawn sphere are filled with dark rubble,
     // so gaps between stones show more stones, not the void or far portals.
-    const rubble = edgeRubble(around, reach);
+    const rubble = edgeRubble(around, drawnReach);
     for (let i = 0; i < rubble.length; i += 3) {
       const x = rubble[i], y = rubble[i + 1], z = rubble[i + 2];
       matrix.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
@@ -1000,7 +1005,8 @@ export function createView3d(canvas) {
       // front of the portal instead of seeing the machine through it.
       const portalStop = portalBehind(world.portals(), center, d, body.distance + 0.2, p => world.portalRadius ? world.portalRadius(p) : p.radius);
       const stop = Math.min(wall ? wall.t : Infinity, portalStop);
-      const target = Math.max(0, Math.min(body.distance, Number.isFinite(stop) ? stop - 0.2 : body.distance));
+      // Never so far that the drawn terrain ends before the machine.
+      const target = Math.max(0, Math.min(body.distance, maxDrawn - 8, Number.isFinite(stop) ? stop - 0.2 : body.distance));
       motion.back = target < motion.back ? damp(motion.back, target, 25, dt) : damp(motion.back, target, 4, dt);
       motion.outside = motion.outside ? motion.back > body.radius * 1.05 : motion.back > body.radius * 1.3;
     } else motion.outside = false;
@@ -1040,12 +1046,17 @@ export function createView3d(canvas) {
     const cell = pos.map(Math.floor).join();
     // Lamps widen what is drawn; the fog thins to match.
     const wantReach = Math.max(baseReach, Math.min(maxReach, s.viewReach ?? baseReach));
-    if (wantReach !== reach) {
-      reach = wantReach;
+    reach = wantReach;
+    // Zoomed out, the drawn sphere grows by the camera's distance, so the
+    // rubble at its edge stays past the machine instead of walling it off.
+    const wantDrawn = drawnRadius(reach, outside ? motion.back : 0);
+    if (wantDrawn !== drawnReach) {
+      drawnReach = wantDrawn;
       built.cell = '';
     }
-    // The brightness upgrade thins the dust further.
-    scene.fog.density = baseFog * baseReach / reach * glowLight(s.glow).fog;
+    // The fog thins to match, so the edge fades the same at any zoom; the
+    // brightness upgrade thins it further.
+    scene.fog.density = baseFog * baseReach / drawnReach * glowLight(s.glow).fog;
     // Inside a pure vein the dust takes a little (15%) of the mineral's colour.
     let want = s.pure ? fogBase.clone().lerp(fogTint.setRGB(...mineralTint(s.pure).map(v => v * 0.25)), 0.15) : fogBase;
     // Above a planet's ground the sky shows; underground the dark returns.
