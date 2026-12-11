@@ -775,17 +775,17 @@ button:disabled {
 }
 /* Alerts and context actions sit just above the action bar. */
 footer {
-  bottom: calc(var(--bottom) + var(--bar) + var(--gap));
+  bottom: calc(var(--bottom) + max(var(--bar), var(--rise, 0px)) + var(--gap));
   flex-direction: column;
   align-items: center;
   gap: 6px;
 }
 #train-strip {
   left: var(--gutter-l);
-  bottom: calc(var(--bottom) + var(--bar) + 14px);
+  bottom: calc(var(--bottom) + max(var(--bar), var(--rise, 0px)) + 14px);
 }
 #story-line {
-  bottom: calc(var(--bottom) + var(--bar) + 76px);
+  bottom: calc(var(--bottom) + max(var(--bar), var(--rise, 0px)) + 76px);
   color: var(--memory);
 }
 /* The menu: a bottom sheet in portrait, a side sheet in landscape. */
@@ -1546,6 +1546,8 @@ aside {
   line-height: 1.45;
 }
 .action-card button { min-height: 48px; }
+.action-card > small { display: block; color: var(--muted, #adb9b5); line-height: 1.45; }
+.action-card > small[hidden] { display: none; }
 .action-card > div { display: flex; gap: var(--gap); justify-content: flex-end; }
 .action-card > button { width: 100%; min-width: 0; }
 .action-card.warn { border-color: var(--warn); }

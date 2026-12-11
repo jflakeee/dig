@@ -1159,6 +1159,11 @@ function noteRecent() {
   lastCounts = counts;
 }
 let recentAt = null;
+// The recent pickups rise above the action bar; what sits above the bar
+// (alerts, the train strip, the story line) starts above them instead.
+if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
+  document.querySelector('main').style.setProperty('--rise', el('recent').offsetHeight + 'px');
+}).observe(el('recent'));
 function showRecent() {
   // Only when the save changed (or energy moved, for the decompose state).
   const stamp = save.revision + ':' + save.energy;
@@ -2547,6 +2552,13 @@ function showDrillDown(condition, ceramic) {
   if (box.hidden) return;
   const cost = repairCost(save), verb = save.drillMax <= 0 ? '드릴 재조립 ' : '드릴 수리 ';
   const fire = ceramic < cost && save.rocks >= ceramicRocks(save) && cost - ceramic === 1;
+  // Short of materials the card says why and points at the emergency laser,
+  // instead of a greyed button (docs/dig-4d-contextual-menu-ui-detail-20261125.md §2).
+  const short = ceramic < cost && !fire;
+  b.hidden = short;
+  el('drill-need').hidden = !short;
+  if (short) setText(el('drill-need'), '세라믹 ' + ceramic + '/' + cost + ' · 암석 ' + save.rocks + '/' + ceramicRocks(save) +
+    ' · 긴급 레이저로 암석을 모으면 수리할 수 있습니다');
   b.disabled = busy || (ceramic < cost && !(fire && powered('fire-ceramic')));
   setText(b.firstChild, ceramic >= cost ? verb : fire ? '세라믹 가열 후 수리 ' : '세라믹 부족 ');
   setText(b.lastElementChild, ceramic >= cost ? '세라믹 ' + cost + '개' : fire ?
