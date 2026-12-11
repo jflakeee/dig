@@ -457,7 +457,11 @@ function tradeLogText(entry) {
   return '낙찰 · ' + (tradeNames.get(parts.slice(1).join(':')) ?? '경매품') + ' · ' + credit(price) + ' (수수료 ' + credit(fee) + ')';
 }
 const tradeNames = new Map();
-// The balance; when value has fully collapsed it reads as endless now and then.
+// The balance; when value has fully collapsed it reads as endless now and then,
+// both at the top of the screen and in the trade section.
+function showTopCredits() {
+  setText(el('credits-top').firstElementChild, showsEndless(valueCollapse(save), age) ? '∞' : num(save.credits ?? 0));
+}
 function showCredits() {
   const reserved = reservedCredits(save);
   const text = showsEndless(valueCollapse(save), age) ? '∞ ' + currency
@@ -2030,7 +2034,7 @@ function hud(now = false) {
   // Before the drill, the rock count is the one thing on screen (docs/DIG_unified_design.md §2).
   el('rocks-top').hidden = !save || !!save.front;
   if (save && !save.front) setText(el('rocks-top').firstElementChild, num(save.rocks ?? 0));
-  if (save?.front) setText(el('credits-top').firstElementChild, num(save.credits ?? 0));
+  if (save?.front) showTopCredits();
   el('menu').hidden = !save?.front;
   el('menu').setAttribute('aria-expanded', String(panel));
   setText(el('menu'), panel ? '닫기 ✕' : '메뉴');
@@ -3554,7 +3558,7 @@ function frame(time) {
     showMicro();
     showMounting();
     showStory(drawDt);
-    if (panel && save?.front && valueCollapse(save) >= 2) showCredits();
+    if (save?.front && valueCollapse(save) >= 2) { showTopCredits(); if (panel) showCredits(); }
     // At most two notices at once: the story line steps back while a
     // discovery and a work message are both up.
     const discoveryShown = age < discoveryNoticeUntil, messageShown = age < messageUntil && !!el('message').textContent;
