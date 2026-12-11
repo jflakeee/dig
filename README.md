@@ -5,7 +5,7 @@
 [![Build and deploy](https://github.com/jflakeee/dig/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/jflakeee/dig/actions/workflows/build.yml)
 [![Dependency audit](https://github.com/jflakeee/dig/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/jflakeee/dig/actions/workflows/security.yml)
 
-[🎮 통합설계 시험판 플레이](https://jflakeee.github.io/dig/next/) · [클래식 플레이](https://jflakeee.github.io/dig/) · [📋 개발 기록](docs/map-systems-20261118.md) · [✅ 시각 검증 목록](https://jflakeee.github.io/dig/qa/visual-checklist/) · [🐛 문제 제보](https://github.com/jflakeee/dig/issues) · [⚙️ GitHub Actions](https://github.com/jflakeee/dig/actions)
+**데모:** [🎮 통합설계 시험판](https://jflakeee.github.io/dig/next/) · [🟫 2D 단면판](https://jflakeee.github.io/dig/2d/) · [클래식](https://jflakeee.github.io/dig/) · [📋 개발 기록](docs/map-systems-20261118.md) · [✅ 시각 검증 목록](https://jflakeee.github.io/dig/qa/visual-checklist/) · [🐛 문제 제보](https://github.com/jflakeee/dig/issues) · [⚙️ GitHub Actions](https://github.com/jflakeee/dig/actions)
 
 > 설치 없이 실행하는 1인칭 복셀 채굴 프로토타입입니다. 개발 중인 게임으로, 모바일 기기별 성능과 조작감은 달라질 수 있습니다.
 
