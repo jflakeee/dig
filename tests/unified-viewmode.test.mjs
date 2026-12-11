@@ -5,7 +5,8 @@ import { alpha0, alphaMax, zoomMax, viewAngle, wideness, lensRadius, lensAngle, 
 
 test('zoom 1 keeps the old lens, zoomMax reaches the whole sphere', () => {
   assert.equal(viewAngle(1), alpha0);
-  assert.equal(viewAngle(0.4), alpha0);
+  // Zooming in narrows the lens: 2.5× at 0.4.
+  assert.ok(Math.abs(Math.tan(viewAngle(0.4)) - Math.tan(alpha0) * 0.4) < 1e-12);
   assert.ok(Math.abs(viewAngle(zoomMax) - alphaMax) < 1e-9);
   assert.ok(viewAngle(2) > alpha0 && viewAngle(2) < viewAngle(4));
   assert.equal(wideness(1), 0);
