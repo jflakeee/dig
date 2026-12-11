@@ -74,6 +74,8 @@ const el = (id) => document.getElementById(id);
 // The three.js renderer by default; the Canvas 2D ray tracer with ?renderer=2d
 // or when WebGL is unavailable.
 function makeRenderer(canvas) {
+  // The 2D build (/2d/, docs/dig-2d-view.md) installs its own renderer first.
+  if (globalThis.digRenderer) return globalThis.digRenderer(canvas);
   if (new URLSearchParams(location.search).get('renderer') !== '2d') {
     try {
       return createView3d(canvas);

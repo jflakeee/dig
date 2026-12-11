@@ -1,0 +1,9 @@
+/* The 2D build only: the plane switch beside the view switch. */
+#plane-mode {
+  min-height: 36px;
+  padding: 4px 12px;
+  margin-left: 8px;
+  font-size: var(--text-s);
+}
+/* The 3D portal sensor marker is replaced by the renderer's own edge arrow. */
+#sensor { visibility: hidden; }
