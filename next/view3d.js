@@ -1177,7 +1177,8 @@ export function createView3d(canvas) {
     }
     // The fog thins to match, so the edge fades the same at any zoom; the
     // brightness upgrade thins it further.
-    const fog = dustFog(drawnReach, glowLight(s.glow).fog);
+    // With dust hidden in the settings, the fog is pushed past everything drawn.
+    const fog = s.dust === false ? {near: 1e9, far: 1e9 + 1} : dustFog(drawnReach, glowLight(s.glow).fog);
     scene.fog.near = fog.near;
     scene.fog.far = fog.far;
     // Inside a pure vein the dust takes a little (15%) of the mineral's colour.
@@ -1529,6 +1530,7 @@ export function createView3d(canvas) {
     motes.forEach((m, k) => attr.setXYZ(k, ...(m.life > 0 && m.p ? m.p : [0, -9999, 0])));
     attr.needsUpdate = true;
     dust.material.opacity = 0.45 * light[0];
+    dust.visible = s.dust !== false;
 
     const core = workLamp;
     if (core.position.distanceToSquared(lastLamp) > 1e-6 || core.target.position.distanceToSquared(lastAim) > 1e-6) {

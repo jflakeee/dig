@@ -250,7 +250,7 @@ export function createView(canvas) {
     const motes = updateDust(world, pos, Math.min(0.1, now - lastTime));
     lastTime = now;
     for (const mote of motes) {
-      if (mote.life <= 0) continue;
+      if (mote.life <= 0 || s.dust === false) continue;
       const screen = project(mote.p);
       if (
         !screen ||
