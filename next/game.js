@@ -128,6 +128,17 @@ el('reserve-setting').onclick = () => {
   showReserve();
 };
 showReserve();
+// Dust (the distance fog and the drifting motes): shown or hidden, kept on this device.
+const dustKey = 'dig-show-dust';
+let showDust = true;
+try { showDust = localStorage.getItem(dustKey) !== '0'; } catch { /* storage may be blocked */ }
+const showDustSetting = () => { el('dust-setting').textContent = '먼지 표시 · ' + (showDust ? '켬' : '끔'); };
+el('dust-setting').onclick = () => {
+  showDust = !showDust;
+  try { localStorage.setItem(dustKey, showDust ? '1' : '0'); } catch { /* storage may be blocked */ }
+  showDustSetting();
+};
+showDustSetting();
 // Number notation: Korean units (만·억·조) or every digit, kept on this device.
 const notationKey = 'dig-number-notation';
 try { setNotation(localStorage.getItem(notationKey) ?? 'units'); } catch { /* storage may be blocked */ }
@@ -3664,7 +3675,7 @@ function frame(time) {
         chains: chainReach(),
         drones: dronePoints(),
         contact, fracture, age,
-        trauma, sinceCut: age - lastCut, reduced: reducedMotion,
+        trauma, sinceCut: age - lastCut, reduced: reducedMotion, dust: showDust,
         mounted: !!save?.front && save.drillCondition !== 0,
         minerals: !!save?.front,
         working,
