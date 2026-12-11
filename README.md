@@ -15,6 +15,7 @@
 | --- | --- |
 | 클래식 | [현재 게임](https://jflakeee.github.io/dig/) |
 | 통합설계 시험판 · 자동 채굴과 중력 포탈 | [시험 플레이](https://jflakeee.github.io/dig/next/) |
+| 통합설계 시험판 · 2D 단면 그래픽 | [2D 플레이](https://jflakeee.github.io/dig/2d/) |
 | 2026-11-25 보존판 | [클래식](https://jflakeee.github.io/dig/versions/2026-11-25/) · [4D 시제품](https://jflakeee.github.io/dig/versions/2026-11-25/dig-4d.html) |
 
 ## 시험판 플레이 방법

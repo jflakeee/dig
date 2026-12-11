@@ -1,0 +1,672 @@
+// The 2D renderer (docs/dig-2d-view.md): the same 3D world drawn as a
+// cut-away slice through the machine, in pixel-art cells on Canvas 2D.
+// Called with the same state object as view.js / view3d.js; the game logic,
+// the save and the HUD are the trial build's own (next/), untouched.
+//
+// Two planes:
+//   side (default) — a vertical slice along the heading, snapped to the
+//                    nearest world axis so cells stay square; up is up.
+//   top            — a horizontal slice at the machine's height, north up.
+// Cells in the slice are drawn full; open cells show the first solid cell
+// up to three layers behind, darker, so tunnels read as tunnels.
+import { mineralTint } from '../next/minerals.js';
+import { identify } from '../next/chunk-terrain.js';
+import { forward, portalFrame } from '../next/world.js';
+import { createDust } from '../next/dust.js';
+import { alpha0 } from '../next/viewmode.js';
+
+const stone = [0.36, 0.33, 0.30];
+const itemColors = ['#a2bdca', '#b5a68c', '#9c8fbd'];
+// Minerals that glint: a few bright texels per face (view3d.js veinGlow).
+const glint = {ilmenite: 1, wolframite: 1, gold: 2, silver_ore: 2, platinum: 3, diamond: 3};
+const behindLayers = 3;
+// The 3D view's farthest drawn cell (view3d.js maxDrawn) and chunk size.
+const maxDrawn = 40;
+const chunkOf = n => Math.floor((n + 15) / 32);
+const planeKey = 'dig-2d-plane';
+export const planeLabels = {side: '측면', top: '평면'};
+
+function hash(x, y, z) {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// The slice's axes for a plane and a heading: `a` is screen right, `b`
+// screen up, `d` the way the viewer looks (into the screen). Each is
+// [axis index, sign].
+export function sliceAxes(plane, yaw) {
+  if (plane === 'top') return {a: [0, -1], b: [2, 1], d: [1, -1]};
+  // Side: the heading's larger horizontal component is screen right.
+  const sx = Math.sin(yaw), sz = Math.cos(yaw);
+  if (Math.abs(sx) >= Math.abs(sz)) {
+    const s = Math.sign(sx) || 1;
+    // right = s·x, up = y → the viewer looks along −(right × up) = −s·z.
+    return {a: [0, s], b: [1, 1], d: [2, -s]};
+  }
+  const s = Math.sign(sz) || 1;
+  // right = s·z, up = y → right × up = s·(z × y) = −s·x; looks along +s·x.
+  return {a: [2, s], b: [1, 1], d: [0, s]};
+}
+// Cells across the short side of the screen for a lens half-angle: the
+// default lens shows 16, zooming in narrows to about 7, out up to 72.
+export const spanOf = alpha => Math.min(72, Math.max(6, 16 * (alpha ?? alpha0) / alpha0));
+
+// A world point in slice coordinates (cells right and up of `origin`, and
+// how far behind the slice plane).
+export function toSlice(p, origin, axes) {
+  return [
+    axes.a[1] * (p[axes.a[0]] - origin[axes.a[0]]),
+    axes.b[1] * (p[axes.b[0]] - origin[axes.b[0]]),
+    axes.d[1] * (p[axes.d[0]] - origin[axes.d[0]]),
+  ];
+}
+
+export function createView2d(canvas) {
+  const ctx = canvas.getContext('2d', {alpha: false});
+  // The baked cells (unlit) and their glow, rebuilt only when the slice,
+  // the cells in view or the world change.
+  const tex = document.createElement('canvas'), texCtx = tex.getContext('2d');
+  const glow = document.createElement('canvas'), glowCtx = glow.getContext('2d');
+  const lightMap = document.createElement('canvas'), lightCtx = lightMap.getContext('2d');
+  let baked = '', bakedAt = null, hasGlow = false;
+  let plane = 'side';
+  try { plane = localStorage.getItem(planeKey) === 'top' ? 'top' : 'side'; } catch { /* storage may be blocked */ }
+  const updateDust = createDust();
+  let dpr = 1;
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+    canvas.height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    baked = '';
+  }
+  resize();
+  new ResizeObserver(resize).observe(canvas);
+  // The plane switch sits in the header beside the view switch.
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'plane-mode';
+  button.setAttribute('aria-label', '단면 전환');
+  const showPlane = () => { button.textContent = '단면 · ' + planeLabels[plane]; };
+  showPlane();
+  button.onclick = () => {
+    plane = plane === 'side' ? 'top' : 'side';
+    try { localStorage.setItem(planeKey, plane); } catch { /* storage may be blocked */ }
+    baked = '';
+    showPlane();
+  };
+  document.querySelector('header')?.append(button);
+
+  // One cell's colour, or null when open. `glows` gets [r, g, b] emissive.
+  function cellColor(world, x, y, z, minerals, out) {
+    if (!world.solid(x, y, z)) {
+      // Molten core is not solid to the hull but still lava.
+      if (world.lavaAt?.(x, y, z)) { out.glow = [1, 0.36, 0.1]; out.rgb = [0.85, 0.3, 0.08]; out.lava = true; out.mineral = null; return true; }
+      return false;
+    }
+    const g = 0.82 + 0.36 * hash(x, y, z);
+    out.glow = null;
+    out.mineral = null;
+    out.lava = false;
+    const heat = world.lavaHeat?.(x, y, z);
+    if (heat != null) {
+      if (heat === 'basalt') out.rgb = [0.42 * g, 0.4 * g, 0.4 * g];
+      else if (heat === 'water') out.rgb = [0.2 * g, 0.45 * g, 0.85 * g];
+      else {
+        out.rgb = [(0.7 + 1.2 * heat) * g * 0.5, (0.15 + 0.4 * heat) * g, 0.06 + 0.06 * heat];
+        out.glow = [Math.min(1, 0.4 + heat), 0.25 + 0.3 * heat, 0.05];
+        out.lava = true;
+      }
+      return true;
+    }
+    const found = minerals ? world.mineralAt(x, y, z) : null;
+    const tint = found ? mineralTint(found.base) : [1, 1, 1];
+    const k = found?.ore ? 0.55 + 0.25 * hash(x + 7, y, z) : 1;
+    out.rgb = [stone[0] * g * k * 1.12 * tint[0], stone[1] * g * k * 1.01 * tint[1], stone[2] * g * k * 0.86 * tint[2]];
+    if (found) {
+      out.mineral = found.companion ? mineralTint(found.companion) : null;
+      const level = Math.max(glint[found.base] ?? 0, glint[found.companion] ?? 0);
+      if (level) out.glow = tint.map(c => Math.min(1, c * 0.35 * level));
+    }
+    return true;
+  }
+
+  // Bakes the cells around `origin` into the texture: T texels per cell.
+  function bake(world, origin, axes, cols, rows, T, minerals) {
+    const W = cols * T, H = rows * T;
+    if (tex.width !== W || tex.height !== H) { tex.width = glow.width = W; tex.height = glow.height = H; }
+    const img = texCtx.createImageData(W, H), em = glowCtx.createImageData(W, H);
+    const px = img.data, ge = em.data;
+    hasGlow = false;
+    const [ai, as] = axes.a, [bi, bs] = axes.b, [di, ds] = axes.d;
+    const slice = Math.floor(origin[di]);
+    // Column c, row r (top row first) → world cell.
+    const a0 = Math.floor(as * origin[ai]) - (cols >> 1), b0 = Math.floor(bs * origin[bi]) + (rows >> 1);
+    const cell = (c, r, layer) => {
+      const p = [0, 0, 0];
+      p[ai] = as > 0 ? a0 + c : -(a0 + c) - 1;
+      p[bi] = bs > 0 ? b0 - r : -(b0 - r) - 1;
+      p[di] = slice + ds * layer;
+      return p;
+    };
+    // Front solidity, for the bevels.
+    const front = new Uint8Array(cols * rows);
+    const info = new Array(cols * rows);
+    const out = {};
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        let depth = -1, color = null, g = null, m = null, at = null, lava = false;
+        for (let layer = 0; layer <= behindLayers; layer++) {
+          const p = cell(c, r, layer);
+          // Past the 3D view's reach only chunks already made are read, so
+          // a wide view never makes new ones (their portals and timers).
+          if (Math.hypot(p[0] + 0.5 - origin[0], p[1] + 0.5 - origin[1], p[2] + 0.5 - origin[2]) > maxDrawn &&
+              !world.hasChunk(...p.map(chunkOf))) { depth = -2; break; }
+          if (cellColor(world, p[0], p[1], p[2], minerals, out)) {
+            depth = layer; color = out.rgb; g = out.glow; m = out.mineral; at = p; lava = out.lava;
+            break;
+          }
+        }
+        if (depth === 0) front[c + r * cols] = 1;
+        info[c + r * cols] = {depth, color, glow: g, mineral: m, at, lava};
+      }
+    const solidAt = (c, r) => c < 0 || r < 0 || c >= cols || r >= rows ? 1 : front[c + r * cols];
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const {depth, color, glow: g, mineral, at, lava} = info[c + r * cols];
+        // Open on every layer: dark dust.
+        const seed = at ? at[0] * 31 + at[1] * 17 + at[2] * 7 : c * 13 + r * 29;
+        const dim = depth <= 0 ? 1 : 0.42 - 0.08 * depth;
+        const openUp = depth === 0 && !solidAt(c, r - 1), openDown = depth === 0 && !solidAt(c, r + 1);
+        const openLeft = depth === 0 && !solidAt(c - 1, r), openRight = depth === 0 && !solidAt(c + 1, r);
+        for (let j = 0; j < T; j++)
+          for (let i = 0; i < T; i++) {
+            const k = 4 * ((r * T + j) * W + c * T + i);
+            if (depth < 0) {
+              const n = hash(c * T + i + a0 * T, r * T + j - b0 * T, slice);
+              const v = depth === -2 ? 5 : 10 + 6 * n;
+              px[k] = v * 1.15; px[k + 1] = v; px[k + 2] = v * 0.85; px[k + 3] = 255;
+              continue;
+            }
+            // Grain: two scales of noise and a faint stratum.
+            const n1 = hash(i >> 1, j >> 1, seed), n2 = hash(i, j, seed + 1);
+            const strata = Math.sin((at[1] * T + j) * 0.9 + n1 * 0.8) * 0.05;
+            let lum = (0.78 + 0.22 * n1 + 0.14 * n2 + strata) * dim;
+            // Bevel: lit top-left edges, shadowed bottom-right edges facing open cells.
+            const e = Math.max(1, T >> 3);
+            if (openUp && j < e) lum *= 1.35;
+            if (openLeft && i < e) lum *= 1.2;
+            if (openDown && j >= T - e) lum *= 0.55;
+            if (openRight && i >= T - e) lum *= 0.7;
+            // A cell edge in the back layers: a thin dark seam.
+            if (depth > 0 && (i === 0 || j === 0)) lum *= 0.8;
+            let [cr, cg, cb] = color;
+            // A companion mineral shows as grains.
+            if (mineral && n2 > 0.8) [cr, cg, cb] = [stone[0] * 1.2 * mineral[0], stone[1] * 1.1 * mineral[1], stone[2] * mineral[2]];
+            px[k] = Math.min(255, cr * lum * 330);
+            px[k + 1] = Math.min(255, cg * lum * 330);
+            px[k + 2] = Math.min(255, cb * lum * 330);
+            px[k + 3] = 255;
+            if (lava) {
+              // Lava glows whatever the lamps: a separate layer added after the light.
+              hasGlow = true;
+              const f = (0.5 + 0.5 * n1) * dim * 255;
+              ge[k] = g[0] * f; ge[k + 1] = g[1] * f; ge[k + 2] = g[2] * f; ge[k + 3] = 255;
+            } else if (g && depth === 0 && n2 > 0.86) {
+              // A vein glints in a few bright texels, still under the lamps.
+              px[k] = Math.min(255, 120 + g[0] * 400);
+              px[k + 1] = Math.min(255, 110 + g[1] * 400);
+              px[k + 2] = Math.min(255, 90 + g[2] * 400);
+            }
+          }
+      }
+    texCtx.putImageData(img, 0, 0);
+    glowCtx.putImageData(em, 0, 0);
+    return {a0, b0, slice};
+  }
+
+  function render(s, now) {
+    const {world, pos, yaw, pitch, light = [1, 1, 1], minerals, body} = s;
+    const w = canvas.width, h = canvas.height;
+    const axes = sliceAxes(plane, yaw);
+    const span = s.lens?.monitors ? 96 : spanOf(s.lens?.alpha);
+    const cellPx = Math.min(w, h) / span;
+    const T = span > 40 ? 4 : 8;
+    const cols = Math.ceil(w / cellPx) + 3, rows = Math.ceil(h / cellPx) + 3;
+    const [ai, as] = axes.a, [bi, bs] = axes.b, [di, ds] = axes.d;
+    const key = [plane, axes.a, axes.d, cols, rows, T, !!minerals, world.version, world.seed,
+      Math.floor(as * pos[ai]), Math.floor(bs * pos[bi]), Math.floor(pos[di])].join('|');
+    if (key !== baked || bakedAt?.world !== world) {
+      bakedAt = {world, ...bake(world, pos, axes, cols, rows, T, minerals)};
+      baked = key;
+    }
+    // Screen shake from hits.
+    const shake = s.reduced ? 0 : (s.trauma ?? 0) ** 2 * 7 * dpr;
+    const sx = shake * (Math.random() * 2 - 1), sy = shake * (Math.random() * 2 - 1);
+    // Machine centre on screen; slice → screen.
+    const cx = w / 2 + sx, cy = h / 2 + sy;
+    const screen = p => {
+      const [a, b, d] = toSlice(p, pos, axes);
+      return [cx + a * cellPx, cy - b * cellPx, d];
+    };
+    // The texture's top-left corner: column 0 starts at slice a = a0.
+    const left = cx + (bakedAt.a0 - as * pos[ai]) * cellPx;
+    const top = cy - (bakedAt.b0 + 1 - bs * pos[bi]) * cellPx;
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#0b0a09';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(tex, left, top, cols * cellPx, rows * cellPx);
+
+    // Light: the lamps around the hull and the beam ahead, multiplied over the cells.
+    const f3 = forward(yaw, pitch);
+    const fa = as * f3[ai], fb = bs * f3[bi];
+    const flen = Math.hypot(fa, fb);
+    const beamAngle = Math.atan2(-fb, fa);
+    const reach = s.viewReach ?? 15;
+    const R = (3 + reach * 0.35) * cellPx;
+    const lw = Math.ceil(w / 4), lh = Math.ceil(h / 4);
+    if (lightMap.width !== lw || lightMap.height !== lh) { lightMap.width = lw; lightMap.height = lh; }
+    const lx = cx / 4, ly = cy / 4, lr = R / 4;
+    // Zoomed out the view becomes a map: the far cells brighten with the span.
+    const ambient = Math.min(0.6, 0.1 + 0.06 * (s.glow ?? 0) + 0.4 * Math.max(0, span - 16) / 80);
+    const am = Math.round(ambient * 255);
+    lightCtx.globalCompositeOperation = 'source-over';
+    lightCtx.fillStyle = `rgb(${am},${am},${am})`;
+    lightCtx.fillRect(0, 0, lw, lh);
+    lightCtx.globalCompositeOperation = 'lighter';
+    const lamp = Math.max(light[0], light[1] * 0.8);
+    if (lamp > 0) {
+      const g = lightCtx.createRadialGradient(lx, ly, 0, lx, ly, lr);
+      g.addColorStop(0, `rgba(255,236,205,${0.95 * lamp})`);
+      g.addColorStop(0.55, `rgba(255,226,190,${0.5 * lamp})`);
+      g.addColorStop(1, 'rgba(255,220,180,0)');
+      lightCtx.fillStyle = g;
+      lightCtx.fillRect(0, 0, lw, lh);
+    }
+    if (light[2] > 0 && flen > 0.05) {
+      // The core beam: a wedge along the heading as it shows in this plane.
+      const len = lr * 2 * (0.6 + 0.4 * flen);
+      const half = 0.42;
+      const g = lightCtx.createRadialGradient(lx, ly, 0, lx, ly, len);
+      g.addColorStop(0, `rgba(255,240,215,${0.8 * light[2] * flen})`);
+      g.addColorStop(1, 'rgba(255,230,200,0)');
+      lightCtx.fillStyle = g;
+      lightCtx.beginPath();
+      lightCtx.moveTo(lx, ly);
+      lightCtx.arc(lx, ly, len, beamAngle - half, beamAngle + half);
+      lightCtx.closePath();
+      lightCtx.fill();
+    }
+    // The cut being made lights its face.
+    if (s.contact) {
+      const [x, y] = screen(s.contact.point);
+      const r = (0.6 + s.contact.heat * 1.2) * cellPx / 4;
+      const g = lightCtx.createRadialGradient(x / 4, y / 4, 0, x / 4, y / 4, r);
+      g.addColorStop(0, 'rgba(255,190,120,0.9)');
+      g.addColorStop(1, 'rgba(255,160,90,0)');
+      lightCtx.fillStyle = g;
+      lightCtx.fillRect(x / 4 - r, y / 4 - r, 2 * r, 2 * r);
+    }
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(lightMap, 0, 0, w, h);
+    ctx.imageSmoothingEnabled = false;
+    // Lava and glinting veins shine whatever the lamps.
+    if (hasGlow) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = s.reduced ? 0.8 : 0.7 + 0.2 * Math.sin(now * 3.1);
+      ctx.drawImage(glow, left, top, cols * cellPx, rows * cellPx);
+      ctx.globalAlpha = 1;
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    // How visible something off the slice is: full in it, fading behind.
+    const near = d => Math.max(0, 1 - Math.max(0, Math.abs(d) - 0.6) / 2.5);
+    // Brightness at a screen point, to dim far things like the cells are.
+    const lit = (x, y) => Math.min(1, ambient + Math.max(light[0], light[1]) * Math.exp(-(((x - cx) ** 2 + (y - cy) ** 2) / (R * R))) * 1.1);
+
+    drawWorldThings(s, now, screen, cellPx, near, lit);
+    drawMachine(s, now, cx, cy, cellPx, flen, beamAngle, ds * f3[di]);
+    drawEffects(s, now, screen, cellPx, cx, cy);
+    if (s.dust !== false && !s.reduced) {
+      const motes = updateDust(world, pos, s.dt ?? 0.016);
+      ctx.fillStyle = '#decfae';
+      for (const m of motes) {
+        if (!m.p || m.life <= 0) continue;
+        const [x, y, d] = screen(m.p);
+        const a = near(d) * Math.min(1, m.life) * 0.5 * lit(x, y);
+        if (a < 0.03) continue;
+        ctx.globalAlpha = a;
+        ctx.fillRect(x, y, 1.5 * dpr, 1.5 * dpr);
+      }
+      ctx.globalAlpha = 1;
+    }
+    drawPortalArrow(s, cx, cy, screen, w, h);
+  }
+
+  function drawWorldThings(s, now, screen, cellPx, near, lit) {
+    const {world} = s;
+    const dot = (p, size, color, alpha = 1) => {
+      const [x, y, d] = screen(p);
+      const a = near(d) * alpha * lit(x, y);
+      if (a < 0.04) return null;
+      ctx.globalAlpha = a;
+      ctx.fillStyle = color;
+      ctx.fillRect(x - size / 2, y - size / 2, size, size);
+      return [x, y];
+    };
+    // Portals: a turning ring at their mouth, coloured by era like view.js.
+    for (const portal of world.portals()) {
+      const [x, y, d] = screen(portal.point);
+      const a = near(d * 0.5);
+      if (a < 0.05) continue;
+      const r = portal.radius * cellPx;
+      const era = Math.floor(now / 3) % 3;
+      const hue = [170, 45, 280][era];
+      ctx.globalAlpha = a;
+      const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r * 1.1);
+      g.addColorStop(0, `hsla(${hue},60%,12%,0.95)`);
+      g.addColorStop(0.75, `hsla(${hue},70%,35%,0.8)`);
+      g.addColorStop(1, `hsla(${hue},80%,70%,0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `hsla(${hue},85%,72%,0.9)`;
+      ctx.lineWidth = Math.max(1, cellPx * 0.08);
+      ctx.setLineDash([cellPx * 0.4, cellPx * 0.25]);
+      ctx.lineDashOffset = s.reduced ? 0 : -now * cellPx * 0.6;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.globalAlpha = 1;
+    const hazard = world.hazard;
+    if (hazard?.kind && !hazard.spent) {
+      const [x, y, d] = screen(hazard.point);
+      ctx.globalAlpha = near(d);
+      ctx.fillStyle = hazard.kind === 'lava' ? '#da5927' : '#dfaa59';
+      ctx.beginPath();
+      ctx.ellipse(x, y, cellPx * 0.5, cellPx * (hazard.kind === 'lava' ? 0.22 : 0.42), 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const part of world.fragments()) dot(part.point, cellPx * (0.18 + part.mass * 0.08), '#89775c');
+    for (const {chunk, item} of world.warehouseItems()) {
+      const type = identify(item, chunk);
+      const color = item.stored ? (chunk.store?.type === 'capsules' ? '#7fe0ff' : '#d8d2c4') : itemColors[type];
+      const at = dot(item.point, cellPx * 0.36, color);
+      if (at && type === 0 && !item.stored) {
+        ctx.fillStyle = '#0b0a09';
+        ctx.fillRect(at[0] - cellPx * 0.08, at[1] - cellPx * 0.08, cellPx * 0.16, cellPx * 0.16);
+      }
+    }
+    for (const {item} of world.ejected()) {
+      const t = item.mineral ? mineralTint(item.mineral) : [1.2, 1.1, 1.4];
+      const color = 'rgb(' + t.map(c => Math.min(255, Math.round(150 * c))).join(',') + ')';
+      dot(item.point, cellPx * 0.24, color);
+    }
+    // Seeds of life: a sprout that grows.
+    for (const life of s.lives ?? []) {
+      if (life.harvested) continue;
+      const [x, y, d] = screen(life.pos);
+      ctx.globalAlpha = near(d) * 0.9;
+      ctx.strokeStyle = '#7fcf7a';
+      ctx.lineWidth = Math.max(1, cellPx * 0.06);
+      const hgt = cellPx * (0.15 + 0.6 * (life.growth ?? 0));
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y - hgt);
+      ctx.moveTo(x, y - hgt * 0.6);
+      ctx.lineTo(x + hgt * 0.3, y - hgt * 0.85);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // The blocks being cut: outlined, the outline filling as the cut nears its end.
+    const box = (corner, size, color, progress) => {
+      const p = corner.map(v => v + size / 2);
+      const [x, y, d] = screen(p);
+      const a = near(d);
+      if (a < 0.1) return;
+      const half = size * cellPx / 2;
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, cellPx * 0.07);
+      if (Math.abs(d) > 0.6) ctx.setLineDash([cellPx * 0.15, cellPx * 0.12]);
+      ctx.strokeRect(x - half, y - half, half * 2, half * 2);
+      ctx.setLineDash([]);
+      if (progress > 0) {
+        ctx.globalAlpha = a * 0.28 * progress;
+        ctx.fillStyle = color;
+        ctx.fillRect(x - half, y - half, half * 2, half * 2);
+      }
+    };
+    for (const t of s.mining?.targets ?? []) box(t.corner, t.size, '#ffc46b', s.mining.progress);
+    for (const aim of s.aims ?? []) box(aim.corner, aim.size, '#ff5a4a', aim.progress);
+    if (s.resonance) {
+      const [x, y, d] = screen(s.resonance.map(v => v + 0.5));
+      ctx.globalAlpha = near(d) * (0.5 + 0.5 * Math.sin(now * 4));
+      ctx.strokeStyle = '#9ff0c8';
+      ctx.lineWidth = Math.max(1, cellPx * 0.06);
+      ctx.beginPath();
+      ctx.arc(x, y, cellPx * (0.6 + 0.15 * Math.sin(now * 4)), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // The machine: a round hull with its glass, the drill pointing the way it
+  // faces as that shows in the slice, and its lamps.
+  function drawMachine(s, now, cx, cy, cellPx, flen, angle, depth) {
+    const radius = (s.body?.radius ?? 0.92) * cellPx;
+    // The drill (or drills) first, under the hull.
+    if (s.mounted && flen > 0.08) {
+      const count = Math.min(5, Math.max(1, s.body?.drills ?? 1));
+      const size = s.body?.size ?? 1;
+      const spin = s.reduced ? 0 : now * (s.working ? 14 : 2);
+      for (let i = 0; i < count; i++) {
+        const off = count === 1 ? 0 : (i - (count - 1) / 2) * 0.32;
+        const k = i === (count - 1) >> 1 ? 1 : 0.7;
+        const len = (radius * 0.55 + cellPx * 0.5 * size) * k * (0.35 + 0.65 * flen);
+        const base = radius * 0.7 * k;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle + off);
+        const g = ctx.createLinearGradient(0, -base, 0, base);
+        g.addColorStop(0, '#5f625c');
+        g.addColorStop(0.5, '#b7bbb2');
+        g.addColorStop(1, '#4d4f4a');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(radius * 0.75, -base);
+        ctx.lineTo(radius * 0.75 + len, 0);
+        ctx.lineTo(radius * 0.75, base);
+        ctx.closePath();
+        ctx.fill();
+        // Thread lines sliding toward the tip while it turns.
+        ctx.strokeStyle = 'rgba(30,30,28,0.55)';
+        ctx.lineWidth = Math.max(1, cellPx * 0.04);
+        const step = len / 4;
+        for (let n = 0; n < 5; n++) {
+          const t = ((n + (spin % 1)) * step) % len;
+          const half = base * (1 - t / len);
+          ctx.beginPath();
+          ctx.moveTo(radius * 0.75 + t, -half);
+          ctx.lineTo(radius * 0.75 + t + step * 0.4, half);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+    // Hull.
+    const hull = ctx.createRadialGradient(cx - radius * 0.35, cy - radius * 0.4, radius * 0.1, cx, cy, radius);
+    hull.addColorStop(0, '#d3ddd8');
+    hull.addColorStop(0.55, '#8d9c97');
+    hull.addColorStop(1, '#3f4845');
+    ctx.fillStyle = hull;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(20,24,22,0.8)';
+    ctx.lineWidth = Math.max(1, cellPx * 0.05);
+    ctx.stroke();
+    // The cockpit glass, turned toward the heading.
+    const gx = cx + Math.cos(angle) * radius * 0.28 * Math.min(1, flen + 0.2);
+    const gy = cy + Math.sin(angle) * radius * 0.28 * Math.min(1, flen + 0.2);
+    const glass = ctx.createRadialGradient(gx - radius * 0.12, gy - radius * 0.15, 0, gx, gy, radius * 0.45);
+    glass.addColorStop(0, 'rgba(210,240,250,0.95)');
+    glass.addColorStop(0.6, 'rgba(70,120,140,0.9)');
+    glass.addColorStop(1, 'rgba(20,40,50,0.9)');
+    ctx.fillStyle = glass;
+    ctx.beginPath();
+    ctx.arc(gx, gy, radius * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    // Lamps: small warm points round the rim, more as they are fitted.
+    const lamps = 2 + Math.min(6, s.sideLamps ?? 0);
+    const on = Math.max(s.light?.[0] ?? 1, s.light?.[1] ?? 1);
+    if (on > 0.05) {
+      ctx.fillStyle = `rgba(255,230,196,${on})`;
+      for (let i = 0; i < lamps; i++) {
+        const a = angle + Math.PI / 2 + (i + 0.5) / lamps * Math.PI;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * radius * 0.86, cy + Math.sin(a) * radius * 0.86, Math.max(1, cellPx * 0.06), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Out of the plane: a dot (toward the viewer) or a cross (away) on the glass.
+    if (flen < 0.35) {
+      ctx.strokeStyle = ctx.fillStyle = '#ffe08a';
+      ctx.lineWidth = Math.max(1, cellPx * 0.05);
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 0.2, 0, Math.PI * 2);
+      ctx.stroke();
+      // Facing the viewer: a dot in the ring; facing away: the ring alone.
+      if (depth < 0) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius * 0.06, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawEffects(s, now, screen, cellPx, cx, cy) {
+    const line = (a, b, color, width, dash) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      if (dash) ctx.setLineDash(dash);
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
+    if (s.contact) {
+      const [x, y] = screen(s.contact.point);
+      const r = cellPx * (0.1 + 0.3 * s.contact.heat);
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(255,240,200,0.95)');
+      g.addColorStop(0.5, 'rgba(255,150,60,0.6)');
+      g.addColorStop(1, 'rgba(255,100,40,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+      // Sparks.
+      if (!s.reduced && s.working) {
+        ctx.fillStyle = '#ffd38a';
+        for (let i = 0; i < 6; i++) {
+          const a = hash(i, Math.floor(now * 20), 3) * Math.PI * 2, d = hash(i, Math.floor(now * 20), 5) * cellPx * 0.6;
+          ctx.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, 2 * dpr, 2 * dpr);
+        }
+      }
+    }
+    for (const c of s.chains ?? []) {
+      const a = screen(c.from), b = screen(c.to);
+      const end = [a[0] + (b[0] - a[0]) * c.reach, a[1] + (b[1] - a[1]) * c.reach];
+      line(a, end, c.reach >= 1 ? '#c9c6b0' : '#7d7d72', Math.max(1, cellPx * 0.05), [cellPx * 0.12, cellPx * 0.06]);
+    }
+    for (const d of s.drones ?? []) {
+      const [x, y] = screen(d.point), r = cellPx * 0.18;
+      ctx.fillStyle = '#9aa7ab';
+      ctx.beginPath();
+      ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y);
+      ctx.fill();
+      ctx.fillStyle = d.blink ? '#9ff0c8' : '#3d6b58';
+      ctx.fillRect(x - r * 0.25, y - r * 0.25, r * 0.5, r * 0.5);
+    }
+    for (const st of s.strikes ?? []) {
+      const a = screen(st.from), b = screen(st.to);
+      if (st.kind === 'mining_laser') line(a, b, '#ffe08a', Math.max(2, cellPx * 0.1));
+      else {
+        ctx.fillStyle = 'rgba(255,170,90,0.55)';
+        ctx.beginPath();
+        ctx.arc(b[0], b[1], cellPx * (st.kind === 'time_bomb' ? 1.6 : 1), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    for (const f of s.flights ?? []) {
+      const t = Math.max(0, Math.min(1, f.t));
+      const p = s.pos.map((v, i) => v + (f.to[i] - v) * t);
+      const [x, y] = screen(p);
+      ctx.fillStyle = '#ffa860';
+      ctx.fillRect(x - cellPx * 0.08, y - cellPx * 0.08, cellPx * 0.16, cellPx * 0.16);
+    }
+    for (const b of s.bombs ?? []) {
+      const [x, y] = screen(b.point);
+      ctx.fillStyle = Math.floor(now * (b.left < 1 ? 10 : 3)) % 2 ? '#ff7050' : '#5a2a22';
+      ctx.beginPath();
+      ctx.arc(x, y, cellPx * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const f of s.flares ?? []) {
+      const t = Math.min(1, f.age / 0.6);
+      const p = f.from.map((v, i) => v + (f.to[i] - v) * t);
+      const [x, y] = screen(p);
+      const r = cellPx * (0.3 + 1.2 * Math.max(0, 1 - Math.abs(f.age - 1) / 3));
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(255,240,200,0.9)');
+      g.addColorStop(1, 'rgba(255,200,120,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    // A strong portal pull vignettes the edges.
+    if (s.portalPull > 0.05) {
+      const w = canvas.width, h = canvas.height;
+      const g = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.3, cx, cy, Math.max(w, h) * 0.7);
+      g.addColorStop(0, 'rgba(60,20,90,0)');
+      g.addColorStop(1, `rgba(60,20,90,${Math.min(0.6, s.portalPull * 0.5)})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
+  }
+
+  // The portal sensor (game.js #sensor) aims through a 3D camera; here it is
+  // replaced by an arrow at the screen edge toward the nearest portal, shown
+  // whenever the game shows its sensor.
+  function drawPortalArrow(s, cx, cy, screen, w, h) {
+    const sensor = document.getElementById('sensor');
+    if (!sensor || sensor.hidden) return;
+    let best = null;
+    for (const p of s.world.portals()) {
+      const d = Math.hypot(...p.point.map((v, i) => v - s.pos[i]));
+      if (!best || d < best.d) best = {p, d};
+    }
+    if (!best) return;
+    const [x, y] = screen(best.p.point);
+    const m = 40 * dpr;
+    if (x > m && x < w - m && y > m && y < h - m) return;
+    const a = Math.atan2(y - cy, x - cx);
+    const k = Math.min((w / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (h / 2 - m) / Math.abs(Math.sin(a) || 1e-6));
+    const ex = cx + Math.cos(a) * k, ey = cy + Math.sin(a) * k;
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.rotate(a);
+    ctx.fillStyle = 'rgba(159,240,200,0.9)';
+    ctx.beginPath();
+    ctx.moveTo(12 * dpr, 0); ctx.lineTo(-8 * dpr, -9 * dpr); ctx.lineTo(-8 * dpr, 9 * dpr);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  render.plane = () => plane;
+  return render;
+}
