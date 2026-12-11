@@ -14,14 +14,13 @@ function noise(x, y, z) {
 }
 // Project into the view when visible. Otherwise pin an arrow to the edge;
 // a target directly behind the hull defaults to a rightward turn.
-export function portalMarker(mouth, pos, yaw, pitch, width, height) {
+export function portalMarker(mouth, pos, yaw, pitch, width, height, focal = Math.min(width, height) * 0.82) {
   const [x, y, z] = mouth.map((v, i) => v - pos[i]);
   const horizontal = x * Math.sin(yaw) + z * Math.cos(yaw);
   // Screen right is forward × up, which is the opposite of [cos yaw, 0, -sin yaw].
   let right = z * Math.sin(yaw) - x * Math.cos(yaw);
   const down = horizontal * Math.sin(pitch) - y * Math.cos(pitch);
   const depth = horizontal * Math.cos(pitch) + y * Math.sin(pitch);
-  const focal = Math.min(width, height) * 0.82;
   const edgeX = Math.max(1, width / 2 - 28),
     edgeY = Math.max(1, height / 2 - 58);
   if (

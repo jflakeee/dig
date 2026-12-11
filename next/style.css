@@ -1565,3 +1565,103 @@ body.sheet-open .action-card {
     left: calc((100vw - min(400px, 46vw) - var(--gutter-r)) / 2);
   }
 }
+
+/* Nine monitors (docs/dig-360-view.md). The camera panes are drawn by WebGL
+   in the same thirds; this grid only labels them and fills the three corners:
+   the system log, the machine's gauges, and storage with the menu button. */
+#view-mode {
+  margin-left: auto;
+  min-height: 36px;
+  padding: 4px 12px;
+  font-size: var(--text-s);
+}
+#monitors {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  pointer-events: none;
+}
+#monitors[hidden] { display: none; }
+#monitors .pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+#monitors .cam {
+  justify-self: start;
+  align-self: end;
+  margin: 6px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: #000a;
+  color: #9fb0ab;
+  font-size: var(--text-s);
+  letter-spacing: 0.08em;
+}
+#monitors .cam[data-pane="front"] { color: var(--accent); }
+#monitors .info {
+  margin: 2px;
+  padding: 8px 10px;
+  background: #0b0e10;
+  color: var(--ink-dim);
+  font-size: var(--text-s);
+  pointer-events: auto;
+  overflow-y: auto;
+}
+#monitors .pane-title {
+  margin: 0 0 6px;
+  color: #9fb0ab;
+  letter-spacing: 0.08em;
+  font-size: var(--text-s);
+}
+#system-log, #storage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.35;
+}
+#system-log li time { color: #6f7c78; margin-right: 6px; font-variant-numeric: tabular-nums; }
+#system-log li:last-child { color: var(--ink); }
+#storage-list li { display: flex; justify-content: space-between; gap: 8px; }
+#storage-list b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+/* The HUD moves into the corners: gauges on the machine monitor; recent
+   pickups give way to the storage list, which also shows credits; the menu
+   button sits at the foot of storage; notices at the top of the front pane.
+   The view switch stays top right, where it is in every mode. The log keeps
+   what the passing lines said. */
+body.monitors .edge,
+body.monitors #credits-top,
+body.monitors #recent,
+body.monitors #gauge-goal,
+body.monitors #message,
+body.monitors #discovery-notice,
+body.monitors #memory-line,
+body.monitors #story-line { display: none; }
+body.monitors #quick {
+  top: calc(200% / 3 + 34px);
+  left: 12px;
+  width: calc(100% / 3 - 24px);
+  max-width: none;
+  gap: 4px;
+}
+body.monitors #quick .gauge {
+  grid-template-columns: auto 1fr;
+  row-gap: 2px;
+  column-gap: 6px;
+}
+body.monitors #quick .gauge .label { width: auto; white-space: nowrap; }
+body.monitors #quick .gauge .bar { grid-column: 1 / -1; grid-row: 2; }
+body.monitors #quick .gauge b { justify-self: end; grid-row: 1; grid-column: 2; }
+body.monitors #pane-storage { padding-bottom: 60px; }
+body.monitors #actionbar {
+  left: calc(200% / 3 + 10px);
+  right: 10px;
+  bottom: 8px;
+  height: 48px;
+}
+body.monitors #actionbar #menu { margin-left: 0; width: 100%; }
+body.monitors aside {
+  top: calc(100% / 3 + 34px);
+  left: calc(100% / 3 + 8px);
+  right: calc(100% / 3 + 8px);
+}

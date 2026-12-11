@@ -13,10 +13,25 @@
   <body>
     <main aria-label="채굴 기계 시야">
       <canvas id="scene" aria-label="화면을 드래그해 채굴 방향 변경"></canvas>
+      <!-- Nine monitors (docs/dig-360-view.md): six camera panes drawn in WebGL
+           under their labels; the three corners hold the log, the gauges and storage. -->
+      <div id="monitors" aria-label="9분할 모니터" hidden>
+        <div class="pane info" id="pane-chat" role="region" aria-label="시스템 채팅"><p class="pane-title">시스템</p><ol id="system-log" aria-live="off"></ol></div>
+        <span class="pane cam" data-pane="up">상</span>
+        <span class="pane cam" data-pane="back">후</span>
+        <span class="pane cam" data-pane="left">좌</span>
+        <span class="pane cam" data-pane="front">전</span>
+        <span class="pane cam" data-pane="right">우</span>
+        <div class="pane info" id="pane-monitor" role="region" aria-label="기체 모니터"><p class="pane-title">기체 모니터</p></div>
+        <span class="pane cam" data-pane="down">하</span>
+        <div class="pane info" id="pane-storage" role="region" aria-label="보관함"><p class="pane-title">보관함</p><ul id="storage-list"></ul></div>
+      </div>
       <header>
         <output id="credits-top" aria-live="off" hidden>크레딧 <b>0</b></output>
         <!-- The intro shows the plain rocks gathered toward the first drill, and nothing else. -->
         <output id="rocks-top" aria-live="off" hidden>일반 암석 <b>0</b> <span class="gain" aria-hidden="true">+1</span></output>
+        <!-- The view switch: default → 360° lens → nine monitors. -->
+        <button id="view-mode" type="button" hidden aria-label="화면 전환">시야 · 기본</button>
       </header>
       <!-- Status at a glance: cargo, hull, drill and energy as gauges. -->
       <div id="quick" hidden>
@@ -266,6 +281,7 @@
         <details id="settings" data-tab="settings">
           <summary>설정</summary>
           <button id="quality-setting" hidden>화질</button>
+          <button id="view-setting">화면 · 기본</button>
           <button id="pace-setting">메뉴를 열면 · 계속 진행</button>
           <button id="motion-setting">움직임 줄이기</button>
           <button id="reserve-setting">자동 소비 에너지 비축 · 20</button>

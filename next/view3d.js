@@ -22,6 +22,7 @@ import { forward, portalFrame } from './world.js';
 import { blockSize, groupOf } from './blocks.js';
 import { createDust } from './dust.js';
 import { roll } from './roll.js';
+import { alpha0, perspectiveLimit, lensK, lensRadius, cornerAngle, facesNeeded, faceSize, lensPixelsPer90, panes } from './viewmode.js';
 
 // Cells drawn around the camera (about 7.5 m); lamps widen it, up to maxReach.
 const baseReach = 15;
@@ -311,6 +312,85 @@ export function createView3d(canvas) {
   scene.background = scene.fog.color;
   const fogBase = new THREE.Color(dustColor), fogTint = new THREE.Color();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60);
+  // The 360° view (docs/dig-360-view.md): six 90° cameras on one rig render
+  // the cube of directions around a point; one full-screen pass then draws it
+  // through the wide lens, or as the nine monitors. Faces are half-float so
+  // the lamps' highlights keep their range; the pass tone-maps like the screen.
+  const cubeRig = new THREE.CubeCamera(0.05, 60, null);
+  cubeRig.coordinateSystem = renderer.coordinateSystem;
+  cubeRig.updateCoordinateSystem();
+  const cubeCams = cubeRig.children;
+  let cubeTarget = null;
+  function cubeOf(size) {
+    if (cubeTarget?.width === size) return cubeTarget;
+    cubeTarget?.dispose();
+    cubeTarget = new THREE.WebGLCubeRenderTarget(size, {type: THREE.HalfFloatType, generateMipmaps: false,
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter});
+    return cubeTarget;
+  }
+  const paneDirs = panes.map(p => new THREE.Vector3(...(p.dir ?? [0, 0, -1])));
+  const paneUps = panes.map(p => new THREE.Vector3(...(p.up ?? [0, 1, 0])));
+  const paneRights = panes.map((p, i) => new THREE.Vector3().crossVectors(paneDirs[i], paneUps[i]));
+  const lensPass = new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false,
+    uniforms: {
+      cube: {value: null}, size: {value: new THREE.Vector2(1, 1)}, alpha: {value: 1}, k: {value: 1},
+      monitors: {value: 0}, bezel: {value: 2}, dust: {value: new THREE.Color(dustColor)},
+      dirs: {value: paneDirs}, ups: {value: paneUps}, rights: {value: paneRights},
+      live: {value: panes.map(p => p.dir ? 1 : 0)},
+    },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `
+      uniform samplerCube cube; uniform vec2 size; uniform float alpha, k, monitors, bezel; uniform vec3 dust;
+      uniform vec3 dirs[9]; uniform vec3 ups[9]; uniform vec3 rights[9]; uniform float live[9];
+      void main() {
+        vec3 colour;
+        if (monitors > 0.5) {
+          // Nine panes, row 0 at the top; a thin dark bezel between them.
+          vec2 cell = size / 3.0;
+          vec2 at = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
+          int col = int(clamp(floor(at.x / cell.x), 0.0, 2.0)), row = int(clamp(floor(at.y / cell.y), 0.0, 2.0));
+          int i = row * 3 + col;
+          vec2 local = at - vec2(float(col), float(row)) * cell;
+          float edge = min(min(local.x, cell.x - local.x), min(local.y, cell.y - local.y));
+          vec3 d = vec3(0.0), u = vec3(0.0), r = vec3(0.0); float on = 0.0;
+          for (int j = 0; j < 9; j++) if (j == i) { d = dirs[j]; u = ups[j]; r = rights[j]; on = live[j]; }
+          if (edge < bezel) colour = vec3(0.004, 0.005, 0.006);
+          else if (on < 0.5) colour = vec3(0.012, 0.014, 0.016);
+          else {
+            // The short side of each pane spans 90°.
+            float aspect = cell.x / cell.y;
+            vec2 s = (local / cell) * 2.0 - 1.0;
+            s.y = -s.y;
+            s *= aspect >= 1.0 ? vec2(aspect, 1.0) : vec2(1.0, 1.0 / aspect);
+            colour = textureCube(cube, normalize(d + r * s.x + u * s.y)).rgb;
+          }
+        } else {
+          // The lens: r = tan(θ / k) / tan(α / k), r in half the short side.
+          vec2 p = (gl_FragCoord.xy - size * 0.5) / (min(size.x, size.y) * 0.5);
+          float r = length(p);
+          float theta = k * atan(r * tan(alpha / k));
+          if (theta > 3.14159265) {
+            // Past the whole sphere: dust, with a faint rim at the edge.
+            float rim = exp(-(theta - 3.14159265) * 40.0);
+            colour = dust * 0.5 + vec3(0.10, 0.13, 0.13) * rim;
+          } else {
+            vec2 n = r > 1e-6 ? p / r : vec2(0.0);
+            colour = textureCube(cube, vec3(sin(theta) * n, -cos(theta))).rgb;
+          }
+        }
+        gl_FragColor = vec4(colour, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const lensScene = new THREE.Scene();
+  const lensQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lensPass);
+  lensQuad.frustumCulled = false;
+  lensScene.add(lensQuad);
+  const lensCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  // What the screen shows now: 'perspective', 'lens' or 'monitors', with the lens angle.
+  const view = {mode: 'perspective', alpha: alpha0, k: 1};
   // A planet's sky (docs/dig-exoplanets.md §5): its colour fills the background
   // above ground and 200 fixed stars ride with the camera.
   const skyColors = {iron_world: 0x4a2c18, carbon_world: 0x16123a, ice_moon: 0x56677a, strange_world: 0x2a1840};
@@ -1008,7 +1088,13 @@ export function createView3d(canvas) {
   render.eye = () => camera.position.toArray();
   // A world point in normalised screen coordinates, z past 1 when behind.
   const projected = new THREE.Vector3();
-  render.project = p => projected.set(...p).project(camera).toArray();
+  render.project = p => {
+    if (view.mode === 'perspective') return projected.set(...p).project(camera).toArray();
+    const at = project(p);
+    return at ? [at[0] / w * 2 - 1, 1 - at[1] / h * 2, 0.5] : [0, 0, 2];
+  };
+  // The view in use and its focal length in CSS pixels, for screen guides.
+  render.view = () => ({mode: view.mode, focal: Math.min(canvas.clientWidth, canvas.clientHeight) / 2 / Math.tan(Math.min(view.alpha, perspectiveLimit))});
   render.quality = () => ({choice: quality.choice, tier: quality.tier});
   return render;
   function render(s, now) {
@@ -1024,6 +1110,9 @@ export function createView3d(canvas) {
     // out. Cockpit and outside views switch at two thresholds so they don't flicker.
     let pos = center;
     if (motion.world !== world) Object.assign(motion, {world, back: 0, outside: false});
+    const lens = s.lens ?? {alpha: alpha0, monitors: false};
+    // The nine monitors look out of the hull's centre: the camera comes in.
+    const monitors = !!lens.monitors;
     if (body && body.distance > 0) {
       const wall = world.trace(center, ...d.map(n => -n), body.distance + 0.2);
       // A portal behind the machine stops the camera like a wall: it comes in
@@ -1031,17 +1120,24 @@ export function createView3d(canvas) {
       const portalStop = portalBehind(world.portals(), center, d, body.distance + 0.2, p => world.portalRadius ? world.portalRadius(p) : p.radius);
       const stop = Math.min(wall ? wall.t : Infinity, portalStop);
       // Never so far that the drawn terrain ends before the machine.
-      const target = Math.max(0, Math.min(body.distance, maxDrawn - 8, Number.isFinite(stop) ? stop - 0.2 : body.distance));
+      const target = monitors ? 0 : Math.max(0, Math.min(body.distance, maxDrawn - 8, Number.isFinite(stop) ? stop - 0.2 : body.distance));
       motion.back = target < motion.back ? damp(motion.back, target, 25, dt) : damp(motion.back, target, 4, dt);
       motion.outside = motion.outside ? motion.back > body.radius * 1.05 : motion.back > body.radius * 1.3;
     } else motion.outside = false;
+    if (monitors) motion.outside = false;
     const outside = motion.outside;
     if (outside) pos = center.map((n, i) => n - d[i] * motion.back);
-    const f = Math.min(w, h) * 0.82;
     // A portal's pull widens the view (up to 8°), eased so it swells and
     // settles rather than jumps. Reduced motion keeps the lens fixed.
     motion.pull = damp(motion.pull ?? 0, s.reduced ? 0 : Math.max(0, Math.min(1, s.portalPull ?? 0)), 3, dt);
-    camera.fov = 2 * Math.atan(h / 2 / f) * 180 / Math.PI + pullFov * motion.pull;
+    // Zooming out widens the lens (docs/dig-360-view.md): the plain camera up
+    // to 60° off the centre of the short side, then the cube through the lens.
+    const alpha = Math.min(Math.PI, lens.alpha + pullFov / 2 * Math.PI / 180 * motion.pull);
+    view.mode = monitors ? 'monitors' : alpha > perspectiveLimit ? 'lens' : 'perspective';
+    view.alpha = alpha;
+    view.k = lensK(alpha);
+    const f = Math.min(w, h) / 2 / Math.tan(Math.min(alpha, perspectiveLimit));
+    camera.fov = 2 * Math.atan(h / 2 / f) * 180 / Math.PI;
     camera.updateProjectionMatrix();
     camera.position.set(...pos);
     camera.up.set(...up);
@@ -1443,7 +1539,8 @@ export function createView3d(canvas) {
     renderer.shadowMap.needsUpdate = shadowDirty || ++shadowFrame % 3 === 0;
     shadowDirty = false;
     const t0 = performance.now();
-    if (tiers[quality.tier].bloom) composer.render(dt);
+    if (view.mode !== 'perspective') renderAround();
+    else if (tiers[quality.tier].bloom) composer.render(dt);
     else renderer.render(scene, camera);
     drawOverlay(s, now, pos, outside, d, chains, up);
     if (perf) {
@@ -1549,11 +1646,56 @@ export function createView3d(canvas) {
     });
   }
 
-  // The 2D layer: laser and sparks, fracture grit, chains and the cockpit drill.
+  // The 360° views: the faces that can be seen, about one texel a pixel, then
+  // the lens or monitor pass. No bloom here: six faces cost enough on phones.
+  function renderAround() {
+    camera.updateMatrixWorld();
+    cubeRig.position.copy(camera.position);
+    cubeRig.quaternion.copy(camera.quaternion);
+    cubeRig.updateMatrixWorld(true);
+    const short = Math.min(w, h), tier = quality.tier;
+    const monitors = view.mode === 'monitors';
+    const target = cubeOf(monitors ? faceSize(short / 3, tier) : faceSize(lensPixelsPer90(view.alpha, short), tier));
+    const need = monitors ? [true, true, true, true, true, true] : facesNeeded(cornerAngle(view.alpha, w, h));
+    for (let i = 0; i < 6; i++) {
+      if (!need[i]) continue;
+      renderer.setRenderTarget(target, i);
+      renderer.render(scene, cubeCams[i]);
+    }
+    renderer.setRenderTarget(null);
+    const u = lensPass.uniforms;
+    u.cube.value = target.texture;
+    u.size.value.set(w, h);
+    u.alpha.value = view.alpha;
+    u.k.value = view.k;
+    u.monitors.value = monitors ? 1 : 0;
+    u.bezel.value = Math.max(1, Math.round(renderer.getPixelRatio() * 1.5));
+    u.dust.value.copy(scene.fog.color);
+    renderer.render(lensScene, lensCamera);
+  }
+  // A world point on screen in buffer pixels, or null when it is not shown:
+  // through the camera, the wide lens, or the front monitor.
   function project(point) {
-    v3.set(...point).project(camera);
-    if (v3.z > 1 || v3.z < -1) return null;
-    return [(v3.x + 1) / 2 * w, (1 - v3.y) / 2 * h];
+    if (view.mode === 'perspective') {
+      v3.set(...point).project(camera);
+      if (v3.z > 1 || v3.z < -1) return null;
+      return [(v3.x + 1) / 2 * w, (1 - v3.y) / 2 * h];
+    }
+    v3.set(...point).applyMatrix4(camera.matrixWorldInverse);
+    if (view.mode === 'lens') {
+      const len = v3.length();
+      if (len < 1e-6) return null;
+      const theta = Math.acos(Math.max(-1, Math.min(1, -v3.z / len))), r = lensRadius(theta, view.alpha);
+      if (!Number.isFinite(r)) return null;
+      const side = Math.hypot(v3.x, v3.y) || 1, half = Math.min(w, h) / 2;
+      return [w / 2 + v3.x / side * r * half, h / 2 - v3.y / side * r * half];
+    }
+    // The front monitor: the middle pane, its short side 90°.
+    if (v3.z > -1e-3) return null;
+    const cw = w / 3, ch = h / 3, aspect = cw / ch;
+    const sx = v3.x / -v3.z / (aspect >= 1 ? aspect : 1), sy = v3.y / -v3.z / (aspect >= 1 ? 1 : 1 / aspect);
+    if (Math.abs(sx) > 1 || Math.abs(sy) > 1) return null;
+    return [cw + (sx + 1) / 2 * cw, ch + (1 - sy) / 2 * ch];
   }
   function line(x, y, a, b, colour, width = 1) {
     ctx.beginPath();
@@ -1563,9 +1705,19 @@ export function createView3d(canvas) {
     ctx.lineWidth = width;
     ctx.stroke();
   }
-  function drawOverlay(s, now, pos, outside, d, chains, up) {
-    const {contact, light, working, anchors} = s;
+  // On the monitors the 2D layer belongs to the front pane: clipped to it.
+  function drawOverlay(...args) {
     ctx.clearRect(0, 0, w, h);
+    if (view.mode !== 'monitors') return drawLayer(...args);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(w / 3, h / 3, w / 3, h / 3);
+    ctx.clip();
+    drawLayer(...args);
+    ctx.restore();
+  }
+  function drawLayer(s, now, pos, outside, d, chains, up) {
+    const {contact, light, working, anchors} = s;
     // The pull also tints the edges of the view in the portal's colour.
     const pull = s.reduced ? Math.max(0, Math.min(1, s.portalPull ?? 0)) : motion.pull;
     if (pull > 0.02) {

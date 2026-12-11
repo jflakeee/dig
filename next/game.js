@@ -60,6 +60,7 @@ import { devices, pickTarget, laserCells, blastCells } from './devices.js';
 import { layoutDirs, layoutShapes, layoutProbes, orderCells } from './layout.js';
 import { looseLumps } from './crumble.js';
 import { sizeOptions, bigBlock, expandCut } from './blocks.js';
+import { zoomMax, viewAngle, zoomTo, nextMode, modeOf, viewLabels } from './viewmode.js';
 // iOS Safari zooms the page on pinch even with user-scalable=no; its own
 // gesture events are cancelled so only the camera zooms (pointer events).
 for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, e => e.preventDefault(), {passive: false});
@@ -2045,6 +2046,7 @@ function hud(now = false) {
   if (!panel || now || wait <= 0) showMenu();
   else if (!menuTimer) menuTimer = setTimeout(showMenu, wait);
   showQuick();
+  showViewMode();
   showTrainStrip();
   if (save?.front) updateBadges();
   if (!panel) {
@@ -2135,14 +2137,24 @@ function hud(now = false) {
   const mouth = nearest?.portal.point;
   marker.hidden =
     !sensor || !mouth || Math.hypot(...mouth.map((v, i) => v - pos[i])) > sensorRange(save);
+  // Through the wide lens or on the front monitor the marker follows the
+  // renderer's own projection; hidden when the portal is not on screen there.
+  const lensView = render.view?.();
+  let mark = null;
+  if (!marker.hidden && lensView && lensView.mode !== 'perspective') {
+    const [x, y, z] = render.project(mouth);
+    if (z > 1) marker.hidden = true;
+    else mark = {x: (x + 1) / 2 * canvas.clientWidth, y: (1 - y) / 2 * canvas.clientHeight, angle: 0, offscreen: false};
+  }
   if (!marker.hidden) {
-    const mark = portalMarker(
+    mark ??= portalMarker(
       mouth,
       render.eye?.() ?? pos,
       yaw,
       pitch,
       canvas.clientWidth,
       canvas.clientHeight,
+      lensView?.focal,
     );
     marker.classList.toggle('offscreen', mark.offscreen);
     marker.style.left = mark.x + 'px';
@@ -2201,6 +2213,91 @@ function offerRepair() {
   };
   el('ask-no').onclick = () => found ? copy() : (el('ask').hidden = true);
   el('ask').hidden = false;
+}
+// Camera zoom (docs/dig-360-view.md). Mouse wheel on PC, two-finger pinch on
+// touch. Kept on this device. Below 1 the camera comes closer, as before; it
+// never stands further back than the default view, which shows the machine
+// and every drill. Zooming out widens the lens instead, up to the whole
+// sphere at zoomMax; zooming out further there opens the nine monitors.
+// Zooming in stops at a fixed distance, not a share of the default: a bigger
+// body or longer drills widen the default view, yet the camera can still come
+// as close as at the start, so small blocks stay easy to see.
+// Metres: the nearest the camera comes, the start's 0.4 × (0.92 × 2.4 + 1.2).
+const cameraNearest = 1.4;
+const zoomKey = 'dig-camera-zoom', monitorKey = 'dig-camera-monitors';
+const fitDistance = () => save?.front ? bodyRadius(save) * 2.4 + drillSize(save) * 1.2 : 1;
+const zoomFloor = () => Math.min(0.4, cameraNearest / fitDistance());
+let lens = {zoom: 1, monitors: false, push: 1};
+try {
+  lens.zoom = Math.min(zoomMax, Math.max(0.01, Number(localStorage.getItem(zoomKey)) || 1));
+  lens.monitors = localStorage.getItem(monitorKey) === '1';
+} catch { /* storage may be blocked */ }
+// The camera's distance as a share of the default: never past 1.
+const cameraZoom = () => Math.min(1, Math.max(zoomFloor(), lens.zoom));
+function keepLens(next) {
+  const before = modeOf(lens);
+  lens = next;
+  try {
+    localStorage.setItem(zoomKey, String(lens.zoom));
+    localStorage.setItem(monitorKey, lens.monitors ? '1' : '0');
+  } catch { /* storage may be blocked */ }
+  showViewMode();
+  if (modeOf(lens) !== before && modeOf(lens) !== 'default') message('시야 · ' + viewLabels[modeOf(lens)]);
+}
+// A wheel step or pinch: the zoom it asks for, relative to now.
+const setZoom = value => keepLens(zoomTo(lens, value, zoomFloor()));
+// The view switch (header button and settings): default → 360° → nine monitors.
+function showViewMode() {
+  // The 2D fallback renderer has no cube views: no monitors there.
+  const mode = modeOf(lens), on = lens.monitors && !!save?.front && !!render.view;
+  // Between the default and 360° the label gives the short side's angle.
+  const label = mode === 'default' && lens.zoom > 1 ? Math.round(viewAngle(lens.zoom) * 360 / Math.PI) + '°' : viewLabels[mode];
+  setText(el('view-mode'), '시야 · ' + label);
+  setText(el('view-setting'), '화면 · ' + label + ' (휠·두 손가락으로도 전환)');
+  el('view-mode').hidden = !save?.front;
+  el('monitors').hidden = !on;
+  document.body.classList.toggle('monitors', on);
+  if (on) showStorage();
+}
+el('view-mode').onclick = el('view-setting').onclick = () => keepLens(nextMode(lens));
+// The system log on the monitors: every notice that passes on screen, newest
+// last, 40 kept. Read from the notice lines themselves, so nothing that
+// writes them has to know about the log.
+const systemLog = [];
+function logLine(text) {
+  text = (text ?? '').trim();
+  if (!text || systemLog.at(-1)?.text === text) return;
+  const at = new Date();
+  systemLog.push({text, at: String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0')});
+  if (systemLog.length > 40) systemLog.shift();
+  const list = el('system-log');
+  const li = document.createElement('li');
+  li.append(Object.assign(document.createElement('time'), {textContent: systemLog.at(-1).at}), text);
+  list.append(li);
+  while (list.children.length > systemLog.length) list.firstElementChild.remove();
+  if (!el('monitors').hidden) li.scrollIntoView({block: 'nearest'});
+}
+for (const id of ['message', 'discovery-notice', 'memory-line', 'story-line', 'fabrication', 'hazard-alert', 'capture-alert']) {
+  const node = el(id);
+  if (node) new MutationObserver(() => logLine(node.textContent)).observe(node, {childList: true, characterData: true, subtree: true});
+}
+// Storage on the monitors: rocks, ceramic, minerals by count, pieces found.
+let storageKey = '';
+function showStorage() {
+  if (!save?.front || el('monitors').hidden) return;
+  const rows = [['일반 암석', save.rocks ?? 0], ['세라믹', save.ceramic ?? 0],
+    ...Object.entries(save.minerals ?? {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([id, n]) => [mineralName(id), n]),
+    ['발견물', (save.finds?.length ?? 0) + (save.specimens?.length ?? 0)]].filter(([, n], i) => i < 2 || n > 0);
+  rows.unshift(['크레딧', showsEndless(valueCollapse(save), age) ? '∞' : save.credits ?? 0]);
+  rows.push(['적재', num(load(save)) + ' / ' + num(capacity(save))]);
+  const key = rows.map(r => r.join(':')).join('|');
+  if (key === storageKey) return;
+  storageKey = key;
+  el('storage-list').replaceChildren(...rows.map(([name, n]) => {
+    const li = document.createElement('li');
+    li.append(Object.assign(document.createElement('span'), {textContent: name}), Object.assign(document.createElement('b'), {textContent: typeof n === 'number' ? num(n) : n}));
+    return li;
+  }));
 }
 loadWorld();
 // loadWorld clears notices; a drill mounted just before a reload keeps its own.
@@ -2803,28 +2900,11 @@ el('confirm-reset').onclick = () => {
     message('');
   });
 };
-// Camera distance: a factor of the default that shows the machine and every
-// drill. Mouse wheel on PC, two-finger pinch on touch. Kept on this device.
-// Zooming in stops at a fixed distance, not a share of the default: a bigger
-// body or longer drills widen the default view, yet the camera can still come
-// as close as at the start, so small blocks stay easy to see.
-// Metres: the nearest the camera comes, the start's 0.4 × (0.92 × 2.4 + 1.2).
-const cameraNearest = 1.4;
-const zoomKey = 'dig-camera-zoom';
-let zoom = 1;
-try { zoom = Math.min(3, Math.max(0.01, Number(localStorage.getItem(zoomKey)) || 1)); } catch { /* storage may be blocked */ }
-const fitDistance = () => save?.front ? bodyRadius(save) * 2.4 + drillSize(save) * 1.2 : 1;
-const zoomFloor = () => Math.min(0.4, cameraNearest / fitDistance());
-const cameraZoom = () => Math.min(3, Math.max(zoomFloor(), zoom));
-function setZoom(value) {
-  zoom = Math.min(3, Math.max(zoomFloor(), value));
-  try { localStorage.setItem(zoomKey, String(zoom)); } catch { /* storage may be blocked */ }
-}
 const touches = new Map();
 let pinch = 0;
 // A double click or double tap brings the camera back to the default view.
 function defaultView() {
-  setZoom(1);
+  keepLens({zoom: 1, monitors: false, push: 1});
   [yaw, pitch] = upright(yaw, pitch);
   message('기본 시야');
 }
@@ -2840,7 +2920,7 @@ canvas.addEventListener('pointerup', e => {
 });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  setZoom(zoom * Math.exp(e.deltaY * 0.0015));
+  setZoom(lens.zoom * Math.exp(e.deltaY * 0.0015));
 }, {passive: false});
 canvas.onpointerdown = (e) => {
   touches.set(e.pointerId, [e.clientX, e.clientY]);
@@ -2856,7 +2936,7 @@ canvas.onpointermove = (e) => {
   if (touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
   if (touches.size === 2 && pinch) {
     const spread = Math.hypot(...[...touches.values()].reduce((a, b) => [a[0] - b[0], a[1] - b[1]]));
-    if (spread > 0) setZoom(zoom * pinch / spread);
+    if (spread > 0) setZoom(lens.zoom * pinch / spread);
     pinch = spread;
     return;
   }
@@ -3615,6 +3695,8 @@ function frame(time) {
         // Once a drill is mounted the camera stands back far enough for all drills.
         body: save?.front ? {radius: bodyRadius(save), scale: bodyScale(save), mounts: mountCount(bodyScale(save), mountBonus(save)), drills: drillCount(save), size: drillSize(save),
           distance: fitDistance() * cameraZoom()} : null,
+        // The lens: half the angle the short side spans, or the nine monitors.
+        lens: {alpha: viewAngle(lens.zoom), monitors: lens.monitors && !!save?.front},
       },
       time / 1000,
     );
