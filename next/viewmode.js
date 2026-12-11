@@ -8,7 +8,7 @@ const deg = Math.PI / 180;
 export const alpha0 = Math.atan(0.5 / 0.82);
 // Widest lens: the inscribed circle of the short side holds the whole sphere.
 export const alphaMax = Math.PI;
-// Zoom: below 1 the camera comes closer (as before); 1 → zoomMax widens the
+// Zoom: below 1 the lens narrows (telephoto); 1 → zoomMax widens the
 // lens on a log scale; zooming out further at zoomMax opens the monitors.
 export const zoomMax = 6;
 // Up to this half-angle the plain perspective camera is used; past it the
@@ -20,13 +20,14 @@ export const monitorPush = 1.3;
 export const clampZoom = (z, floor) => Math.min(zoomMax, Math.max(floor, z));
 
 // Half the angle the short side of the screen spans, for a zoom.
+// Below 1 the lens narrows: magnified 1 / zoom at the centre.
 export function viewAngle(zoom) {
-  if (!(zoom > 1)) return alpha0;
+  if (!(zoom >= 1)) return Math.atan(Math.tan(alpha0) * Math.max(0.01, zoom));
   const t = Math.min(1, Math.log(zoom) / Math.log(zoomMax));
   return alpha0 + (alphaMax - alpha0) * t;
 }
 // How wide the lens is, 0 at the default and 1 at the full sphere.
-export const wideness = zoom => (viewAngle(zoom) - alpha0) / (alphaMax - alpha0);
+export const wideness = zoom => Math.max(0, viewAngle(zoom) - alpha0) / (alphaMax - alpha0);
 
 // The lens: r = tan(θ / k) / tan(α / k), r in units of half the short side.
 // k = 1 is the ordinary perspective; it grows past 75° so that α / k stays

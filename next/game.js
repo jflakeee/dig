@@ -2226,25 +2226,17 @@ function offerRepair() {
   el('ask').hidden = false;
 }
 // Camera zoom (docs/dig-360-view.md). Mouse wheel on PC, two-finger pinch on
-// touch. Kept on this device. Below 1 the camera comes closer, as before; it
-// never stands further back than the default view, which shows the machine
-// and every drill. Zooming out widens the lens instead, up to the whole
-// sphere at zoomMax; zooming out further there opens the nine monitors.
-// Zooming in stops at a fixed distance, not a share of the default: a bigger
-// body or longer drills widen the default view, yet the camera can still come
-// as close as at the start, so small blocks stay easy to see.
-// Metres: the nearest the camera comes, the start's 0.4 × (0.92 × 2.4 + 1.2).
-const cameraNearest = 1.4;
+// touch. Kept on this device. The camera sits at the centre of the hull's
+// sphere (first person, 2026-12-11) and never moves for a zoom: zooming in
+// narrows the lens (up to 2.5× at zoomFloor), zooming out widens it up to
+// the whole sphere at zoomMax; zooming out further opens the nine monitors.
 const zoomKey = 'dig-camera-zoom', monitorKey = 'dig-camera-monitors';
-const fitDistance = () => save?.front ? bodyRadius(save) * 2.4 + drillSize(save) * 1.2 : 1;
-const zoomFloor = () => Math.min(0.4, cameraNearest / fitDistance());
+const zoomFloor = () => 0.4;
 let lens = {zoom: 1, monitors: false, push: 1};
 try {
   lens.zoom = Math.min(zoomMax, Math.max(0.01, Number(localStorage.getItem(zoomKey)) || 1));
   lens.monitors = localStorage.getItem(monitorKey) === '1';
 } catch { /* storage may be blocked */ }
-// The camera's distance as a share of the default: never past 1.
-const cameraZoom = () => Math.min(1, Math.max(zoomFloor(), lens.zoom));
 function keepLens(next) {
   const before = modeOf(lens);
   lens = next;
@@ -2262,7 +2254,7 @@ function showViewMode() {
   // The 2D fallback renderer has no cube views: no monitors there.
   const mode = modeOf(lens), on = lens.monitors && !!save?.front && !!render.view;
   // Between the default and 360° the label gives the short side's angle.
-  const label = mode === 'default' && lens.zoom > 1 ? Math.round(viewAngle(lens.zoom) * 360 / Math.PI) + '°' : viewLabels[mode];
+  const label = mode === 'default' && Math.abs(lens.zoom - 1) > 1e-6 ? Math.round(viewAngle(lens.zoom) * 360 / Math.PI) + '°' : viewLabels[mode];
   setText(el('view-mode'), '시야 · ' + label);
   setText(el('view-setting'), '화면 · ' + label + ' (휠·두 손가락으로도 전환)');
   el('view-mode').hidden = !save?.front;
@@ -3703,9 +3695,9 @@ function frame(time) {
         pieces: save?.front ? fitted(save).filter(({piece}) => !devices[piece.kind]).map(({at, piece}) => ({slot: at, kind: piece.kind})) : [],
         micro: microField,
         portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered, bodyRadius(save) / baseRadius) : 0,
-        // Once a drill is mounted the camera stands back far enough for all drills.
+        // The camera stays at the hull's centre: no distance behind it.
         body: save?.front ? {radius: bodyRadius(save), scale: bodyScale(save), mounts: mountCount(bodyScale(save), mountBonus(save)), drills: drillCount(save), size: drillSize(save),
-          distance: fitDistance() * cameraZoom()} : null,
+          distance: 0} : null,
         // The lens: half the angle the short side spans, or the nine monitors.
         lens: {alpha: viewAngle(lens.zoom), monitors: lens.monitors && !!save?.front},
       },
