@@ -37,22 +37,6 @@ test('the scan asks the world about each cell at most once', () => {
   assert.ok(calls < 20000, String(calls));
 });
 
-test('rubble fills only open cells in the outer shell', async () => {
-  const { edgeRubble } = await import('../next/view3d.js');
-  // A world that is open everywhere: the whole outer shell becomes rubble.
-  const open = {solid: () => false};
-  exposedCells(open, [0.5, 0.5, 0.5], 6);
-  const rubble = edgeRubble([0.5, 0.5, 0.5], 6);
-  for (let i = 0; i < rubble.length; i += 3) {
-    const d = rubble[i] ** 2 + rubble[i + 1] ** 2 + rubble[i + 2] ** 2;
-    assert.ok(d > 25 && d <= 36);
-  }
-  assert.ok(rubble.length / 3 > 100);
-  // A solid world has no open cells, so no rubble.
-  exposedCells({solid: () => true}, [0.5, 0.5, 0.5], 6);
-  assert.equal(edgeRubble([0.5, 0.5, 0.5], 6).length, 0);
-});
-
 test('zooming out draws further, in steps of 5, up to the phone cap', () => {
   assert.equal(drawnRadius(15, 0), 15);
   assert.equal(drawnRadius(15, 0.3), 20);

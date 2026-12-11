@@ -32,7 +32,7 @@ export const maxReach = 30;
 // cells, so zooming rebuilds rarely), up to maxDrawn for phones.
 export const maxDrawn = 40;
 // Dust fog, linear in distance from the camera: clear up close, then thicker
-// until it hides everything at the drawn edge (the rubble included). The
+// until it hides everything at the drawn edge. The
 // brightness upgrade (`thin` < 1) pushes where it starts further out.
 export const dustFog = (drawn, thin = 1) => ({near: drawn * (1 - 0.85 * thin), far: drawn});
 export const drawnRadius = (reach, back) => Math.min(maxDrawn, reach + Math.ceil(Math.max(0, back) / 5) * 5);
@@ -182,22 +182,6 @@ function diagonalOffsets(n) {
     for (let y = -1; y <= 1; y++)
       for (let z = -1; z <= 1; z++)
         if (Math.abs(x) + Math.abs(y) + Math.abs(z) > 1) out.push((x * n + y) * n + z);
-  return out;
-}
-
-// Open cells in the outer shell of the drawn sphere (one cell thick), read
-// from the occupancy grid the last exposedCells call filled for `around`.
-// They are drawn as rubble: picture only, never terrain.
-export function edgeRubble(around, reach) {
-  const [cx, cy, cz] = around.map(Math.floor), r = reach + 1, n = 2 * r + 1;
-  const out = [], outer = reach * reach, inner = (reach - 1) * (reach - 1);
-  for (let x = -reach; x <= reach; x++)
-    for (let y = -reach; y <= reach; y++)
-      for (let z = -reach; z <= reach; z++) {
-        const d = x * x + y * y + z * z;
-        if (d > outer || d <= inner) continue;
-        if (!occupancy[((x + r) * n + (y + r)) * n + (z + r)]) out.push(cx + x, cy + y, cz + z);
-      }
   return out;
 }
 
@@ -490,10 +474,6 @@ export function createView3d(canvas) {
     scene.add(lamp, lamp.target);
     return lamp;
   });
-  // A faint additive cone shows the beam in the dust; it stops short of the walls.
-  const beam = new THREE.Mesh(new THREE.ConeGeometry(1.1, 3.2, 24, 1, true).translate(0, -1.6, 0).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({color: theme.lamp, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false}));
-  scene.add(beam);
   const lavaLight = new THREE.PointLight(theme.lava, 0, 4, 2);
   scene.add(lavaLight);
   const heatLight = new THREE.PointLight(theme.heat, 0, 4, 1.6);
@@ -596,16 +576,6 @@ export function createView3d(canvas) {
       if (seam) color.multiplyScalar(0.92);
       if (found) color.r = veinColor(color.r, found.pure ? Math.floor(glow / 2) : glow);
       terrain.add(seam ? 0 : stoneVariant(x, y, z), matrix, color);
-    }
-    // Open cells on the edge of the drawn sphere are filled with dark rubble,
-    // so gaps between stones show more stones, not the void or far portals.
-    const rubble = edgeRubble(around, drawnReach);
-    for (let i = 0; i < rubble.length; i += 3) {
-      const x = rubble[i], y = rubble[i + 1], z = rubble[i + 2];
-      matrix.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
-      const g = 0.32 + 0.18 * shade(x, y, z);
-      color.setRGB(theme.stone[0] * g, theme.stone[1] * g, theme.stone[2] * g);
-      terrain.add(stoneVariant(x, y, z), matrix, color);
     }
     terrain.end();
     shadowDirty = true;
@@ -751,8 +721,7 @@ export function createView3d(canvas) {
       portalMeshes.set(portal, mesh);
     }
     const near = list.map(p => [p, Math.hypot(...p.point.map((v, i) => v - center[i]))]).sort((a, b) => a[1] - b[1]);
-    // Portals past the drawn terrain are hidden: the rubble at the view's
-    // edge stands in front of them, and the sensor marker shows where they are.
+    // Portals past the drawn terrain are hidden; the sensor marker shows where they are.
     for (const [p, distance] of near) {
       const mesh = portalMeshes.get(p);
       mesh.visible = distance <= reach - 1;
@@ -1168,8 +1137,8 @@ export function createView3d(canvas) {
     // Lamps widen what is drawn; the fog thins to match.
     const wantReach = Math.max(baseReach, Math.min(maxReach, s.viewReach ?? baseReach));
     reach = wantReach;
-    // Zoomed out, the drawn sphere grows by the camera's distance, so the
-    // rubble at its edge stays past the machine instead of walling it off.
+    // Zoomed out, the drawn sphere grows by the camera's distance, so its
+    // edge stays past the machine.
     const wantDrawn = drawnRadius(reach, outside ? motion.back : 0);
     if (wantDrawn !== drawnReach) {
       drawnReach = wantDrawn;
@@ -1252,10 +1221,6 @@ export function createView3d(canvas) {
       lamp.distance = reach + 6 + glow.distance;
       lamp.angle = lampSlots.length ? sweepAngle(lit) : lampAngle;
     });
-    beam.position.copy(workLamp.position);
-    beam.lookAt(workLamp.target.position);
-    beam.scale.setScalar(focus ? 0.7 : 1);
-    beam.material.opacity = 0.05 * light[2];
 
     const m = s.mining;
     outline.visible = false;
