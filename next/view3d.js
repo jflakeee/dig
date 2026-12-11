@@ -799,8 +799,11 @@ export function createView3d(canvas) {
   const plumes = [];
   const headLook = {mount_lamp: {geometry: lampHeadGeometry, material: lampHeadMaterial},
     thruster: {geometry: nozzleGeometry, material: nozzleMaterial}, anchor_chain: {geometry: chainGeometry, material: chainMaterial}};
-  const drillGeometry = new THREE.ConeGeometry(0.24, 0.55, 7).rotateX(Math.PI / 2).translate(0, 0, 0.275);
-  const drillMaterial = new THREE.MeshStandardMaterial({color: theme.drill, metalness: 0.7, roughness: 0.34, emissive: 0x2a2d2a, depthTest: false});
+  // Open at the back and drawn on both sides: from the cockpit the drill is
+  // seen from behind, along its axis, and its flat-shaded facets show it turn
+  // instead of a flat disc hiding the rock ahead.
+  const drillGeometry = new THREE.ConeGeometry(0.24, 0.55, 7, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.275);
+  const drillMaterial = new THREE.MeshStandardMaterial({color: theme.drill, metalness: 0.7, roughness: 0.34, emissive: 0x2a2d2a, depthTest: false, side: THREE.DoubleSide, flatShading: true});
   // A faint studio reflection on the machine's metal only; the scene and the rock
   // get none. Made the first time the machine is seen from outside, not at load.
   let machineEnv = null;
@@ -812,7 +815,7 @@ export function createView3d(canvas) {
       m.needsUpdate = true;
     }
   }
-  const brokenMaterial = new THREE.MeshStandardMaterial({color: 0x4a3b33, metalness: 0.5, roughness: 0.7, depthTest: false});
+  const brokenMaterial = new THREE.MeshStandardMaterial({color: 0x4a3b33, metalness: 0.5, roughness: 0.7, depthTest: false, side: THREE.DoubleSide, flatShading: true});
   const drills = [];
   // Microgravity: a see-through arrow floating at the centre of the view,
   // pointing the field's real direction; drawn over everything, faintly.
@@ -1304,7 +1307,8 @@ export function createView3d(canvas) {
     }
     // Orbit and spin speeds ease toward their targets and the angles accumulate.
     motion.orbitSpeed = damp(motion.orbitSpeed, working ? 1.2 : 0.25, 4, dt);
-    motion.spinSpeed = damp(motion.spinSpeed, working ? 19 : 0, 6, dt);
+    // The drill turns slowly even at rest, fast while cutting.
+    motion.spinSpeed = damp(motion.spinSpeed, working ? 19 : s.reduced ? 0 : 3, 6, dt);
     motion.orbit = (motion.orbit + motion.orbitSpeed * dt) % (Math.PI * 2);
     motion.spin = (motion.spin + motion.spinSpeed * dt) % (Math.PI * 2);
     // Drills gather ahead while cutting and spread again after; thrusters
@@ -1353,17 +1357,17 @@ export function createView3d(canvas) {
         return;
       }
       const angle = (k / drawn) * Math.PI * 2 + 0.6 + motion.orbit;
-      // From the cockpit the ring draws in and sits a little low, inside the
-      // narrower view ahead; from outside it spreads around the nose.
-      const ring = body.radius * (outside ? 0.62 : 0.16);
+      // From the cockpit the drills turn at the centre of the screen, on the
+      // line of sight: one drill sits on it, more ring tightly round it.
+      const ring = drawn > 1 ? body.radius * (outside ? 0.62 : 0.16) : 0;
       const kick = s.reduced ? 0 : 0.07 * body.size * cutPulse;
-      const drop = outside ? 0 : body.radius * 0.42;
+      const drop = 0;
       // The base sits inside the hull so the tip just reaches its surface.
       const base = center.map((n, i) => n + d[i] * (body.radius * 0.45 + kick) - up[i] * drop + (right[i] * Math.cos(angle) + up[i] * Math.sin(angle)) * ring);
       m.position.set(...base);
       m.lookAt(base[0] + d[0], base[1] + d[1], base[2] + d[2]);
       m.rotateZ(motion.spin);
-      m.scale.setScalar(body.size * (outside ? 1 : 0.45));
+      m.scale.setScalar(body.size * (outside ? 1 : 0.28));
       m.material = s.mounted ? drillMaterial : brokenMaterial;
       // The drills press into the rock they cut, which would hide them: they
       // are drawn over it, inside the see-through hull, in every view.
