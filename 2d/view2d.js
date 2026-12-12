@@ -74,6 +74,8 @@ export function createView2d(canvas) {
   try { plane = localStorage.getItem(planeKey) === 'top' ? 'top' : 'side'; } catch { /* storage may be blocked */ }
   const updateDust = createDust();
   let dpr = 1;
+  // The last frame's slice, for project().
+  let last = null;
   function resize() {
     dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.max(1, Math.round(canvas.clientWidth * dpr));
@@ -231,6 +233,7 @@ export function createView2d(canvas) {
     const axes = sliceAxes(plane, yaw);
     const span = s.lens?.monitors ? 96 : spanOf(s.lens?.alpha);
     const cellPx = Math.min(w, h) / span;
+    last = {pos: pos.slice(), axes, cellPx, w, h};
     const T = span > 40 ? 4 : 8;
     const cols = Math.ceil(w / cellPx) + 3, rows = Math.ceil(h / cellPx) + 3;
     const [ai, as] = axes.a, [bi, bs] = axes.b, [di, ds] = axes.d;
@@ -668,5 +671,12 @@ export function createView2d(canvas) {
   }
 
   render.plane = () => plane;
+  // A world point as the HUD wants it (game.js showResonance): x and y in
+  // −1…1 across the canvas, z ≤ 1 (a slice has nothing behind the camera).
+  render.project = p => {
+    if (!last) return [0, 0, 0];
+    const [a, b] = toSlice(p, last.pos, last.axes);
+    return [2 * a * last.cellPx / last.w, 2 * b * last.cellPx / last.h, 0];
+  };
   return render;
 }
