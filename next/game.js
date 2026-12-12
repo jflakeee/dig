@@ -3282,7 +3282,8 @@ function showResonance() {
   out.hidden = !on;
   if (!on) return;
   const left = Math.max(0, Math.ceil(save.resonance.until - save.marketTime));
-  const [x, y, z] = render.project(save.resonance.cell.map(v => v + 0.5));
+  // The fallback 2D view (view.js) has no projection: no arrow there.
+  const [x, y, z] = render.project?.(save.resonance.cell.map(v => v + 0.5)) ?? [0, 0, 0];
   const behind = z > 1, off = behind || Math.abs(x) > 0.85 || Math.abs(y) > 0.85;
   const angle = Math.atan2(behind ? -y : y, behind ? -x : x);
   const arrow = off ? ' ' + arrows[((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8] : '';
