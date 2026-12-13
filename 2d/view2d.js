@@ -14,7 +14,6 @@ import { identify } from '../next/chunk-terrain.js';
 import { forward, portalFrame } from '../next/world.js';
 import { createDust } from '../next/dust.js';
 import { alpha0 } from '../next/viewmode.js';
-import { turn as turnFree } from '../next/look.js';
 import { mountDirections, toWorld } from '../next/mounts.js';
 
 const stone = [0.36, 0.33, 0.30];
@@ -59,6 +58,20 @@ const yawAlong = ([i, s]) => (i === 0 ? s * Math.PI / 2 : s > 0 ? 0 : Math.PI);
 const quarter = Math.PI / 2;
 // Opposite sideways input this long (radians of turn) flips the machine.
 export const flipAfter = 0.12;
+// Steering in the top slice: the heading turns toward the screen direction
+// of the input, by as much as the input; it stays level, in the plane.
+export function steerTop(yaw, dx, dy) {
+  // On screen (right −x, up +z) the heading points at yaw + 90°.
+  let angle = yaw + quarter;
+  const step = Math.hypot(dx, dy);
+  if (step > 0) {
+    const want = Math.atan2(dy, dx);
+    const diff = Math.atan2(Math.sin(want - angle), Math.cos(want - angle));
+    angle += Math.max(-step, Math.min(step, diff));
+  }
+  const next = angle - quarter;
+  return [Math.atan2(Math.sin(next), Math.cos(next)), 0];
+}
 // Steering in a side slice (docs/dig-2d-view.md §5): the heading stays in
 // the slice. Input is a screen direction, as look.js turn() takes it
 // (dx < 0 left, dy > 0 up). Sideways input against the facing turns the
@@ -111,7 +124,7 @@ export function createView2d(canvas) {
   let plane0 = null;
   const pickSide = (yaw, pos) => {
     side = sideAxisOf(yaw);
-    const di = sliceAxes('side', yaw, side).d[0];
+    const di = sliceAxes(plane, yaw, side).d[0];
     plane0 = pos ? Math.floor(pos[di]) + 0.5 : null;
   };
   try { plane = localStorage.getItem(planeKey) === 'top' ? 'top' : 'side'; } catch { /* storage may be blocked */ }
@@ -333,7 +346,7 @@ export function createView2d(canvas) {
     const {world, pos, yaw, pitch, light = [1, 1, 1], minerals, body} = s;
     const w = canvas.width, h = canvas.height;
     if (!side || sideWorld !== world) { pickSide(yaw, pos); sideWorld = world; }
-    if (plane0 === null) plane0 = Math.floor(pos[sliceAxes('side', yaw, side).d[0]]) + 0.5;
+    if (plane0 === null) plane0 = Math.floor(pos[sliceAxes(plane, yaw, side).d[0]]) + 0.5;
     const axes = sliceAxes(plane, yaw, side);
     const span = s.lens?.monitors ? 96 : spanOf(s.lens?.alpha);
     const cellPx = Math.min(w, h) / span;
@@ -919,14 +932,18 @@ export function createView2d(canvas) {
   // it out of the plane. Side: see steerSide.
   // Side view: the velocity across the plane only brings the hull back to it.
   render.constrain = (pos, velocity) => {
-    if (plane !== 'side' || !side || plane0 === null) return velocity;
-    const di = side[0] === 0 ? 2 : 0;
+    if (!side || plane0 === null) return velocity;
+    const di = sliceAxes(plane, 0, side).d[0];
     const out = velocity.slice();
     out[di] = Math.max(-2, Math.min(2, (plane0 - pos[di]) * 4));
     return out;
   };
-  render.steer = (yaw, pitch, dx, dy) => {
-    if (plane === 'top') return dx || dy ? turnFree(yaw, pitch, -dx, dy) : [yaw, pitch];
+  // A drag reaches here reversed, as the 3D view takes it (game.js: dragging
+  // right turns the view left); in 2D the machine heads the way the finger
+  // goes, so the sideways part is turned back.
+  render.steer = (yaw, pitch, dx, dy, source) => {
+    if (source === 'drag') dx = -dx;
+    if (plane === 'top') return steerTop(yaw, dx, dy);
     if (!side) pickSide(yaw, null);
     let next;
     [next, pitch, facing, held] = steerSide(side, yaw, pitch, dx, dy, facing, held);
