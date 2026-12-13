@@ -2948,7 +2948,7 @@ canvas.onpointermove = (e) => {
   if (!pointer || pointer.id !== e.pointerId) return;
   // Sideways drags turn the view the other way (reversed, 2026-11-29).
   const k = 0.008 * (save?.front ? turnBoost(save) : 1);
-  [yaw, pitch] = turn(yaw, pitch, -(e.clientX - pointer.x) * k, -(e.clientY - pointer.y) * k);
+  [yaw, pitch] = steer(yaw, pitch, -(e.clientX - pointer.x) * k, -(e.clientY - pointer.y) * k);
   pointer.travel += Math.abs(e.clientX - pointer.x) + Math.abs(e.clientY - pointer.y);
   pointer.x = e.clientX;
   pointer.y = e.clientY;
@@ -2962,6 +2962,8 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => heldKeys.delete(e.key));
 window.addEventListener('blur', () => heldKeys.clear());
+// Turning goes through the renderer when it has its own rule (2d/view2d.js).
+const steer = (y, p, dx, dy) => (render.steer ? render.steer(y, p, dx, dy) : turn(y, p, dx, dy));
 function keepTurning(dt) {
   let rx = 0, ry = 0;
   // Only a real drag turns at the edge, so a tap near the edge never spins the view.
@@ -2974,7 +2976,9 @@ function keepTurning(dt) {
   }
   for (const k of heldKeys) { rx += turnKeys[k][0]; ry += turnKeys[k][1]; }
   const boost = save?.front ? turnBoost(save) : 1;
-  if (rx || ry) [yaw, pitch] = turn(yaw, pitch, rx * edge.speed * boost * dt, ry * edge.speed * boost * dt);
+  // A renderer that steers by itself (the 2D side slice) also keeps the
+  // heading in its slice when nothing is held.
+  if (rx || ry || render.steer) [yaw, pitch] = steer(yaw, pitch, rx * edge.speed * boost * dt, ry * edge.speed * boost * dt);
 }
 function releaseLook() {
   pointer = null;

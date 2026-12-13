@@ -14,6 +14,7 @@ import { identify } from '../next/chunk-terrain.js';
 import { forward, portalFrame } from '../next/world.js';
 import { createDust } from '../next/dust.js';
 import { alpha0 } from '../next/viewmode.js';
+import { turn as turnFree } from '../next/look.js';
 
 const stone = [0.36, 0.33, 0.30];
 const itemColors = ['#a2bdca', '#b5a68c', '#9c8fbd'];
@@ -34,19 +35,47 @@ function hash(x, y, z) {
 
 // The slice's axes for a plane and a heading: `a` is screen right, `b`
 // screen up, `d` the way the viewer looks (into the screen). Each is
-// [axis index, sign].
-export function sliceAxes(plane, yaw) {
+// [axis index, sign]. The side slice takes its screen-right axis from
+// `side` when given (fixed while the machine faces left or right), else
+// from the heading's larger horizontal component.
+export function sliceAxes(plane, yaw, side = sideAxisOf(yaw)) {
   if (plane === 'top') return {a: [0, -1], b: [2, 1], d: [1, -1]};
-  // Side: the heading's larger horizontal component is screen right.
-  const sx = Math.sin(yaw), sz = Math.cos(yaw);
-  if (Math.abs(sx) >= Math.abs(sz)) {
-    const s = Math.sign(sx) || 1;
-    // right = s·x, up = y → the viewer looks along −(right × up) = −s·z.
-    return {a: [0, s], b: [1, 1], d: [2, -s]};
-  }
-  const s = Math.sign(sz) || 1;
+  const [i, s] = side;
+  // right = s·x, up = y → the viewer looks along −(right × up) = −s·z.
+  if (i === 0) return {a: [0, s], b: [1, 1], d: [2, -s]};
   // right = s·z, up = y → right × up = s·(z × y) = −s·x; looks along +s·x.
   return {a: [2, s], b: [1, 1], d: [0, s]};
+}
+// The horizontal world axis nearest a heading, as [axis index, sign].
+export function sideAxisOf(yaw) {
+  const sx = Math.sin(yaw), sz = Math.cos(yaw);
+  return Math.abs(sx) >= Math.abs(sz) ? [0, Math.sign(sx) || 1] : [2, Math.sign(sz) || 1];
+}
+// The yaw that heads along a side axis.
+const yawAlong = ([i, s]) => (i === 0 ? s * Math.PI / 2 : s > 0 ? 0 : Math.PI);
+const quarter = Math.PI / 2;
+// Opposite sideways input this long (radians of turn) flips the machine.
+export const flipAfter = 0.12;
+// Steering in a side slice (docs/dig-2d-view.md §5): the heading stays in
+// the slice. Input is a screen direction, as look.js turn() takes it
+// (dx < 0 left, dy > 0 up). Sideways input against the facing turns the
+// machine round at once; with it, levels the heading out; up and down tilt
+// it, as far as straight up or down. Returns [yaw, pitch, facing, held].
+export function steerSide(side, yaw, pitch, dx, dy, facing = 1, held = 0) {
+  const f = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+  const along = side[1] * f[side[0]];
+  if (Math.abs(along) > 1e-3) facing = Math.sign(along);
+  let tilt = Math.atan2(f[1], Math.abs(along));
+  if (dx * facing < 0) {
+    held += Math.abs(dx);
+    if (held >= flipAfter) { facing = -facing; held = 0; }
+  } else if (dx) {
+    held = 0;
+    tilt -= Math.sign(tilt) * Math.min(Math.abs(tilt), Math.abs(dx));
+  }
+  tilt = Math.max(-quarter, Math.min(quarter, tilt + dy));
+  const base = yawAlong(side) + (facing > 0 ? 0 : Math.PI);
+  return [Math.atan2(Math.sin(base), Math.cos(base)), tilt, facing, held];
 }
 // Cells across the short side of the screen for a lens half-angle: the
 // default lens shows 16, zooming in narrows to about 7, out up to 72.
@@ -71,6 +100,9 @@ export function createView2d(canvas) {
   const lightMap = document.createElement('canvas'), lightCtx = lightMap.getContext('2d');
   let baked = '', bakedAt = null, hasGlow = false;
   let plane = 'side';
+  // The side slice's screen-right axis, fixed while the machine turns round;
+  // chosen again from the heading when the plane or the world changes.
+  let side = null, facing = 1, held = 0, sideWorld = null;
   try { plane = localStorage.getItem(planeKey) === 'top' ? 'top' : 'side'; } catch { /* storage may be blocked */ }
   const updateDust = createDust();
   let dpr = 1;
@@ -95,6 +127,7 @@ export function createView2d(canvas) {
     plane = plane === 'side' ? 'top' : 'side';
     try { localStorage.setItem(planeKey, plane); } catch { /* storage may be blocked */ }
     baked = '';
+    side = null;
     showPlane();
   };
   document.querySelector('header')?.append(button);
@@ -230,7 +263,8 @@ export function createView2d(canvas) {
   function render(s, now) {
     const {world, pos, yaw, pitch, light = [1, 1, 1], minerals, body} = s;
     const w = canvas.width, h = canvas.height;
-    const axes = sliceAxes(plane, yaw);
+    if (!side || sideWorld !== world) { side = sideAxisOf(yaw); sideWorld = world; }
+    const axes = sliceAxes(plane, yaw, side);
     const span = s.lens?.monitors ? 96 : spanOf(s.lens?.alpha);
     const cellPx = Math.min(w, h) / span;
     last = {pos: pos.slice(), axes, cellPx, w, h};
@@ -671,6 +705,16 @@ export function createView2d(canvas) {
   }
 
   render.plane = () => plane;
+  // Turning (game.js keepTurning and drags) goes by screen direction here.
+  // Top: left and right turn the heading round on the map, up and down tilt
+  // it out of the plane. Side: see steerSide.
+  render.steer = (yaw, pitch, dx, dy) => {
+    if (plane === 'top') return dx || dy ? turnFree(yaw, pitch, -dx, dy) : [yaw, pitch];
+    if (!side) side = sideAxisOf(yaw);
+    let next;
+    [next, pitch, facing, held] = steerSide(side, yaw, pitch, dx, dy, facing, held);
+    return [next, pitch];
+  };
   // A world point as the HUD wants it (game.js showResonance): x and y in
   // −1…1 across the canvas, z ≤ 1 (a slice has nothing behind the camera).
   render.project = p => {
