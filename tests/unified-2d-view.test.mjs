@@ -85,3 +85,15 @@ test('every renderer method the game uses is in the renderer contract, and both 
   for (const file of ['../2d/view2d.js', '../next/view3d.js'])
     assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /render\.project = /, file);
 });
+
+import { steerTop } from '../2d/view2d.js';
+test('top steering: the heading turns toward the input on screen and stays level', () => {
+  const screenAngle = yaw => Math.atan2(Math.cos(yaw), -Math.sin(yaw));
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, -0.7]]) {
+    let yaw = 0.4, pitch;
+    for (let i = 0; i < 40; i++) [yaw, pitch] = steerTop(yaw, dx * 0.1, dy * 0.1);
+    const want = Math.atan2(dy, dx), got = screenAngle(yaw);
+    assert.ok(Math.abs(Math.atan2(Math.sin(want - got), Math.cos(want - got))) < 1e-6, dx + ',' + dy);
+    assert.equal(pitch, 0);
+  }
+});
