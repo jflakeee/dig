@@ -75,3 +75,13 @@ test('side steering: up tilts toward straight up and stops there, either facing'
     assert.ok(Math.abs(up) < 1e-9 && Math.sign(right) === facing);
   }
 });
+
+import { readFileSync } from 'node:fs';
+test('every renderer method the game uses is in the renderer contract, and both full renderers can project', () => {
+  const game = readFileSync(new URL('../next/game.js', import.meta.url), 'utf8');
+  const doc = readFileSync(new URL('../docs/dig-2d-view.md', import.meta.url), 'utf8');
+  const used = new Set([...game.matchAll(/render\.([a-zA-Z]+)/g)].map(m => m[1]));
+  for (const name of used) assert.ok(doc.includes('`' + name + '('), 'docs/dig-2d-view.md §6 lists ' + name);
+  for (const file of ['../2d/view2d.js', '../next/view3d.js'])
+    assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /render\.project = /, file);
+});
