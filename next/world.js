@@ -273,6 +273,28 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     const active = portals();
     return simulate(state,dt,pos,speed,anchored,solid,(x,y,z) => dig(x,y,z,false),p => gravity(p,active),onContact);
   }
+  // A flat world (the 2D build, docs/dig-2d-view.md §8): one axis is
+  // ignored outside the world, so the game sees every portal's mouth and
+  // every loose item on the plane `at` along it. Inside (lava, gravity on
+  // debris) the true points stay in use. Null in the 3D build.
+  let flat = null;
+  const flatViews = new WeakMap();
+  function flatView(p) {
+    let view = flatViews.get(p);
+    if (!view) {
+      view = new Proxy(p, {get(t, k) {
+        if (k !== 'point' || !flat) return t[k];
+        const q = t.point.slice();
+        q[flat.axis] = flat.at;
+        return q;
+      }});
+      flatViews.set(p, view);
+    }
+    return view;
+  }
+  const gap = (p, q) => Math.hypot(...p.map((v, i) => (flat && i === flat.axis ? 0 : v - q[i])));
+  function setFlat(axis, at) { flat = axis === null ? null : {axis, at}; }
+  function shownPortals() { return flat ? portals().map(flatView) : portals(); }
   function portals() {
     const result = hasMouth ? [initial] : [];
     for (const chunk of chunks.values())
@@ -588,7 +610,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function takeNearby(pos, velocity = [0,0,0], reach = 1.3) {
     for (const {chunk,item} of warehouseItems()) {
       // A store's goods are light and drawn in: no impact cooldown, any speed.
-      if (Math.hypot(...item.point.map((v,i) => v-pos[i])) > reach || (item.cooldown > 0 && !item.stored)) continue;
+      if (gap(item.point, pos) > reach || (item.cooldown > 0 && !item.stored)) continue;
       if (!item.stored && Math.hypot(...velocity.map((v,i) => v-(item.speed?.[i] ?? 0))) > 2.5) continue;
       chunk.items.splice(chunk.items.indexOf(item),1);
       // A store's item is saved as its own piece, not as legacy cargo.
@@ -620,7 +642,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   // without one, only a piece passed slowly at close range is taken.
   function takeEjected(pos, velocity = [0, 0, 0], range = null) {
     for (const {chunk, item} of ejected()) {
-      if (Math.hypot(...item.point.map((v, i) => v - pos[i])) > (range ?? 1.3) || item.cooldown > 0) continue;
+      if (gap(item.point, pos) > (range ?? 1.3) || item.cooldown > 0) continue;
       if (range === null && Math.hypot(...velocity.map((v, i) => v - item.speed[i])) > 3) continue;
       chunk.ejected.splice(chunk.ejected.indexOf(item), 1);
       return item;
@@ -853,7 +875,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       flowTime += dt;
       while (flowTime >= flowStep) { flowTime -= flowStep; flowLava(); }
     },
-    hullContacts, debrisStep, fragments, snapshot, portals, gravity, warehouseItems, takeNearby,
+    hullContacts, debrisStep, fragments, snapshot, portals: shownPortals, setFlat, gravity, warehouseItems, takeNearby,
     ejected, syncEjected, takeEjected, setBody, portalRadius, microgravity, forming,
     hasChunk(x, y, z) { return chunks.has([x, y, z].join(',')); },
     get version() { return version; },

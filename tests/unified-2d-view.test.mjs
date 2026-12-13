@@ -6,28 +6,20 @@ import { alpha0 } from '../next/viewmode.js';
 const unit = ([i, s]) => [0, 1, 2].map(k => (k === i ? s : 0));
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-test('every slice is a right-handed view: right × up points back at the viewer', () => {
-  for (const plane of ['side', 'top'])
-    for (let yaw = -Math.PI; yaw <= Math.PI; yaw += 0.3) {
-      const {a, b, d} = sliceAxes(plane, yaw);
-      assert.deepEqual(cross(unit(a), unit(b)).map(v => v + 0), unit(d).map(v => -v + 0));
-    }
+test('the map is a right-handed view: right × up points back at the viewer', () => {
+  for (let yaw = -Math.PI; yaw <= Math.PI; yaw += 0.3) {
+    const {a, b, d} = sliceAxes(yaw);
+    assert.deepEqual(cross(unit(a), unit(b)).map(v => v + 0), unit(d).map(v => -v + 0));
+  }
 });
 
-test('side view: the heading points right, up is up', () => {
+test('the map: the heading points right, up is up', () => {
   for (const yaw of [0, 0.4, Math.PI / 2, 2, Math.PI, -2, -Math.PI / 2]) {
-    const {a, b} = sliceAxes('side', yaw);
+    const {a, b} = sliceAxes(yaw);
     const ahead = toSlice([Math.sin(yaw), 0, Math.cos(yaw)], [0, 0, 0], {a, b, d: [0, 1]});
     assert.ok(ahead[0] > 0.7, 'yaw ' + yaw);
     assert.deepEqual(b, [1, 1]);
   }
-});
-
-test('top view: yaw 0 points up the screen', () => {
-  const axes = sliceAxes('top', 0);
-  const [right, up] = toSlice([0, 0, 1], [0, 0, 0], axes);
-  assert.equal(right + 0, 0);
-  assert.equal(up, 1);
 });
 
 test('the default lens shows 16 cells, zoom narrows and widens within limits', () => {
@@ -86,14 +78,17 @@ test('every renderer method the game uses is in the renderer contract, and both 
     assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /render\.project = /, file);
 });
 
-import { steerTop } from '../2d/view2d.js';
-test('top steering: the heading turns toward the input on screen and stays level', () => {
-  const screenAngle = yaw => Math.atan2(Math.cos(yaw), -Math.sin(yaw));
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, -0.7]]) {
-    let yaw = 0.4, pitch;
-    for (let i = 0; i < 40; i++) [yaw, pitch] = steerTop(yaw, dx * 0.1, dy * 0.1);
-    const want = Math.atan2(dy, dx), got = screenAngle(yaw);
-    assert.ok(Math.abs(Math.atan2(Math.sin(want - got), Math.cos(want - got))) < 1e-6, dx + ',' + dy);
-    assert.equal(pitch, 0);
-  }
+
+import { createWorld } from '../next/world.js';
+test('a flat world shows portals and takes items as on its plane, keeping their true points inside', () => {
+  const world = createWorld(true, null, undefined, undefined, null, null, 7);
+  const [mouth] = world.portals();
+  const raw = mouth.point.slice();
+  world.setFlat(0, 9.5);
+  const [flat] = world.portals();
+  assert.deepEqual(flat.point, [9.5, raw[1], raw[2]]);
+  assert.equal(flat.radius, mouth.radius);
+  assert.equal(world.portals()[0], flat, 'the same view each time');
+  world.setFlat(null);
+  assert.deepEqual(world.portals()[0].point, raw);
 });
