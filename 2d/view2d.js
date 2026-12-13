@@ -14,12 +14,16 @@ import { identify } from '../next/chunk-terrain.js';
 import { forward, portalFrame } from '../next/world.js';
 import { createDust } from '../next/dust.js';
 import { alpha0 } from '../next/viewmode.js';
+import { turn as turnFree } from '../next/look.js';
+import { mountDirections, toWorld } from '../next/mounts.js';
 
 const stone = [0.36, 0.33, 0.30];
 const itemColors = ['#a2bdca', '#b5a68c', '#9c8fbd'];
 // Minerals that glint: a few bright texels per face (view3d.js veinGlow).
 const glint = {ilmenite: 1, wolframite: 1, gold: 2, silver_ore: 2, platinum: 3, diamond: 3};
 const behindLayers = 3;
+// A planet's sky in open cells above its surface (view3d.js skyColors), 0–255.
+const skyColors = {iron_world: [74, 44, 24], carbon_world: [22, 18, 58], ice_moon: [86, 103, 122], strange_world: [42, 24, 64], other: [32, 36, 48]};
 // The 3D view's farthest drawn cell (view3d.js maxDrawn) and chunk size.
 const maxDrawn = 40;
 const chunkOf = n => Math.floor((n + 15) / 32);
@@ -34,19 +38,47 @@ function hash(x, y, z) {
 
 // The slice's axes for a plane and a heading: `a` is screen right, `b`
 // screen up, `d` the way the viewer looks (into the screen). Each is
-// [axis index, sign].
-export function sliceAxes(plane, yaw) {
+// [axis index, sign]. The side slice takes its screen-right axis from
+// `side` when given (fixed while the machine faces left or right), else
+// from the heading's larger horizontal component.
+export function sliceAxes(plane, yaw, side = sideAxisOf(yaw)) {
   if (plane === 'top') return {a: [0, -1], b: [2, 1], d: [1, -1]};
-  // Side: the heading's larger horizontal component is screen right.
-  const sx = Math.sin(yaw), sz = Math.cos(yaw);
-  if (Math.abs(sx) >= Math.abs(sz)) {
-    const s = Math.sign(sx) || 1;
-    // right = s·x, up = y → the viewer looks along −(right × up) = −s·z.
-    return {a: [0, s], b: [1, 1], d: [2, -s]};
-  }
-  const s = Math.sign(sz) || 1;
+  const [i, s] = side;
+  // right = s·x, up = y → the viewer looks along −(right × up) = −s·z.
+  if (i === 0) return {a: [0, s], b: [1, 1], d: [2, -s]};
   // right = s·z, up = y → right × up = s·(z × y) = −s·x; looks along +s·x.
   return {a: [2, s], b: [1, 1], d: [0, s]};
+}
+// The horizontal world axis nearest a heading, as [axis index, sign].
+export function sideAxisOf(yaw) {
+  const sx = Math.sin(yaw), sz = Math.cos(yaw);
+  return Math.abs(sx) >= Math.abs(sz) ? [0, Math.sign(sx) || 1] : [2, Math.sign(sz) || 1];
+}
+// The yaw that heads along a side axis.
+const yawAlong = ([i, s]) => (i === 0 ? s * Math.PI / 2 : s > 0 ? 0 : Math.PI);
+const quarter = Math.PI / 2;
+// Opposite sideways input this long (radians of turn) flips the machine.
+export const flipAfter = 0.12;
+// Steering in a side slice (docs/dig-2d-view.md §5): the heading stays in
+// the slice. Input is a screen direction, as look.js turn() takes it
+// (dx < 0 left, dy > 0 up). Sideways input against the facing turns the
+// machine round at once; with it, levels the heading out; up and down tilt
+// it, as far as straight up or down. Returns [yaw, pitch, facing, held].
+export function steerSide(side, yaw, pitch, dx, dy, facing = 1, held = 0) {
+  const f = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+  const along = side[1] * f[side[0]];
+  if (Math.abs(along) > 1e-3) facing = Math.sign(along);
+  let tilt = Math.atan2(f[1], Math.abs(along));
+  if (dx * facing < 0) {
+    held += Math.abs(dx);
+    if (held >= flipAfter) { facing = -facing; held = 0; }
+  } else if (dx) {
+    held = 0;
+    tilt -= Math.sign(tilt) * Math.min(Math.abs(tilt), Math.abs(dx));
+  }
+  tilt = Math.max(-quarter, Math.min(quarter, tilt + dy));
+  const base = yawAlong(side) + (facing > 0 ? 0 : Math.PI);
+  return [Math.atan2(Math.sin(base), Math.cos(base)), tilt, facing, held];
 }
 // Cells across the short side of the screen for a lens half-angle: the
 // default lens shows 16, zooming in narrows to about 7, out up to 72.
@@ -71,6 +103,17 @@ export function createView2d(canvas) {
   const lightMap = document.createElement('canvas'), lightCtx = lightMap.getContext('2d');
   let baked = '', bakedAt = null, hasGlow = false;
   let plane = 'side';
+  // The side slice's screen-right axis, fixed while the machine turns round;
+  // chosen again from the heading when the plane or the world changes.
+  let side = null, facing = 1, held = 0, sideWorld = null;
+  // The side plane's world coordinate across the slice (a cell centre): the
+  // hull is held there, so the map stays one fixed 2D plane.
+  let plane0 = null;
+  const pickSide = (yaw, pos) => {
+    side = sideAxisOf(yaw);
+    const di = sliceAxes('side', yaw, side).d[0];
+    plane0 = pos ? Math.floor(pos[di]) + 0.5 : null;
+  };
   try { plane = localStorage.getItem(planeKey) === 'top' ? 'top' : 'side'; } catch { /* storage may be blocked */ }
   const updateDust = createDust();
   let dpr = 1;
@@ -95,6 +138,8 @@ export function createView2d(canvas) {
     plane = plane === 'side' ? 'top' : 'side';
     try { localStorage.setItem(planeKey, plane); } catch { /* storage may be blocked */ }
     baked = '';
+    side = null;
+    plane0 = null;
     showPlane();
   };
   document.querySelector('header')?.append(button);
@@ -134,18 +179,30 @@ export function createView2d(canvas) {
   }
 
   // Bakes the cells around `origin` into the texture: T texels per cell.
-  function bake(world, origin, axes, cols, rows, T, minerals) {
+  // The last bake's pixels and a signature per cell: when only cells changed
+  // (a block cut, lava cooling) just those and their neighbours are redrawn.
+  let img = null, em = null, sigs = null, shape = '';
+  // Bakes the cells around `origin` into the texture: T texels per cell.
+  // `geometry` names the slice and size; the same one as last time redraws
+  // only the cells whose look changed. `sky` is a planet's sky colour, for
+  // open cells above its surface (y ≥ 0).
+  function bake(world, origin, axes, cols, rows, T, minerals, sky, geometry) {
     const W = cols * T, H = rows * T;
-    if (tex.width !== W || tex.height !== H) { tex.width = glow.width = W; tex.height = glow.height = H; }
-    const img = texCtx.createImageData(W, H), em = glowCtx.createImageData(W, H);
+    const whole = geometry !== shape || !img;
+    if (whole) {
+      if (tex.width !== W || tex.height !== H) { tex.width = glow.width = W; tex.height = glow.height = H; }
+      img = texCtx.createImageData(W, H);
+      em = glowCtx.createImageData(W, H);
+      sigs = new Float64Array(cols * rows).fill(NaN);
+      shape = geometry;
+    }
     const px = img.data, ge = em.data;
-    hasGlow = false;
     const [ai, as] = axes.a, [bi, bs] = axes.b, [di, ds] = axes.d;
     const slice = Math.floor(origin[di]);
     // Column c, row r (top row first) → world cell.
     const a0 = Math.floor(as * origin[ai]) - (cols >> 1), b0 = Math.floor(bs * origin[bi]) + (rows >> 1);
+    const p = [0, 0, 0];
     const cell = (c, r, layer) => {
-      const p = [0, 0, 0];
       p[ai] = as > 0 ? a0 + c : -(a0 + c) - 1;
       p[bi] = bs > 0 ? b0 - r : -(b0 - r) - 1;
       p[di] = slice + ds * layer;
@@ -154,38 +211,75 @@ export function createView2d(canvas) {
     // Front solidity, for the bevels.
     const front = new Uint8Array(cols * rows);
     const info = new Array(cols * rows);
+    const dirty = new Uint8Array(cols * rows);
     const out = {};
+    hasGlow = false;
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < cols; c++) {
         let depth = -1, color = null, g = null, m = null, at = null, lava = false;
         for (let layer = 0; layer <= behindLayers; layer++) {
-          const p = cell(c, r, layer);
+          cell(c, r, layer);
           // Past the 3D view's reach only chunks already made are read, so
           // a wide view never makes new ones (their portals and timers).
           if (Math.hypot(p[0] + 0.5 - origin[0], p[1] + 0.5 - origin[1], p[2] + 0.5 - origin[2]) > maxDrawn &&
-              !world.hasChunk(...p.map(chunkOf))) { depth = -2; break; }
+              !world.hasChunk(chunkOf(p[0]), chunkOf(p[1]), chunkOf(p[2]))) { depth = -2; break; }
           if (cellColor(world, p[0], p[1], p[2], minerals, out)) {
-            depth = layer; color = out.rgb; g = out.glow; m = out.mineral; at = p; lava = out.lava;
+            depth = layer; color = out.rgb; g = out.glow; m = out.mineral; at = p.slice(); lava = out.lava;
             break;
           }
         }
-        if (depth === 0) front[c + r * cols] = 1;
-        info[c + r * cols] = {depth, color, glow: g, mineral: m, at, lava};
+        // Open all the way back: the sky above a planet's surface.
+        const open = depth < 0 && sky && cell(c, r, 0)[1] >= 0;
+        const i = c + r * cols;
+        if (depth === 0) front[i] = 1;
+        if (lava) hasGlow = true;
+        info[i] = {depth, color, glow: g, mineral: m, at, lava, open};
+        const sig = open ? -9 : depth < 0 ? depth : depth + 8 * Math.round((color[0] * 7 + color[1] * 13 + color[2] * 17) * 4096) +
+          (m ? 0.25 : 0) + (g ? 0.5 : 0) + (lava ? 0.125 : 0);
+        if (!(sig === sigs[i])) {
+          sigs[i] = sig;
+          dirty[i] = 1;
+        }
       }
+    // A changed cell also changes its neighbours' bevels.
+    const redraw = whole ? null : new Uint8Array(cols * rows);
+    let minC = cols, minR = rows, maxC = -1, maxR = -1;
+    if (redraw)
+      for (let r = 0; r < rows; r++)
+        for (let c = 0; c < cols; c++) {
+          if (!dirty[c + r * cols]) continue;
+          for (const [dc, dr] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const cc = c + dc, rr = r + dr;
+            if (cc < 0 || rr < 0 || cc >= cols || rr >= rows) continue;
+            redraw[cc + rr * cols] = 1;
+            minC = Math.min(minC, cc); maxC = Math.max(maxC, cc); minR = Math.min(minR, rr); maxR = Math.max(maxR, rr);
+          }
+        }
+    if (redraw && maxC < 0) return {a0, b0, slice};
     const solidAt = (c, r) => c < 0 || r < 0 || c >= cols || r >= rows ? 1 : front[c + r * cols];
+    const e = Math.max(1, T >> 3);
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < cols; c++) {
-        const {depth, color, glow: g, mineral, at, lava} = info[c + r * cols];
-        // Open on every layer: dark dust.
+        if (redraw && !redraw[c + r * cols]) continue;
+        const {depth, color, glow: g, mineral, at, lava, open} = info[c + r * cols];
         const seed = at ? at[0] * 31 + at[1] * 17 + at[2] * 7 : c * 13 + r * 29;
-        const dim = depth <= 0 ? 1 : 0.42 - 0.08 * depth;
+        // Back layers are dim and greyed, so a tunnel reads as open even
+        // where the rock behind it is a bright mineral.
+        const dim = depth <= 0 ? 1 : 0.34 - 0.06 * depth;
+        const grey = depth > 0 ? 0.6 : 0;
         const openUp = depth === 0 && !solidAt(c, r - 1), openDown = depth === 0 && !solidAt(c, r + 1);
         const openLeft = depth === 0 && !solidAt(c - 1, r), openRight = depth === 0 && !solidAt(c + 1, r);
         for (let j = 0; j < T; j++)
           for (let i = 0; i < T; i++) {
             const k = 4 * ((r * T + j) * W + c * T + i);
+            ge[k] = ge[k + 1] = ge[k + 2] = 0; ge[k + 3] = 0;
             if (depth < 0) {
               const n = hash(c * T + i + a0 * T, r * T + j - b0 * T, slice);
+              if (open) {
+                const v = 0.85 + 0.15 * n;
+                px[k] = sky[0] * v; px[k + 1] = sky[1] * v; px[k + 2] = sky[2] * v; px[k + 3] = 255;
+                continue;
+              }
               const v = depth === -2 ? 5 : 10 + 6 * n;
               px[k] = v * 1.15; px[k + 1] = v; px[k + 2] = v * 0.85; px[k + 3] = 255;
               continue;
@@ -195,7 +289,6 @@ export function createView2d(canvas) {
             const strata = Math.sin((at[1] * T + j) * 0.9 + n1 * 0.8) * 0.05;
             let lum = (0.78 + 0.22 * n1 + 0.14 * n2 + strata) * dim;
             // Bevel: lit top-left edges, shadowed bottom-right edges facing open cells.
-            const e = Math.max(1, T >> 3);
             if (openUp && j < e) lum *= 1.35;
             if (openLeft && i < e) lum *= 1.2;
             if (openDown && j >= T - e) lum *= 0.55;
@@ -205,14 +298,17 @@ export function createView2d(canvas) {
             let [cr, cg, cb] = color;
             // A companion mineral shows as grains.
             if (mineral && n2 > 0.8) [cr, cg, cb] = [stone[0] * 1.2 * mineral[0], stone[1] * 1.1 * mineral[1], stone[2] * mineral[2]];
+            if (grey) {
+              const y = (cr + cg + cb) / 3;
+              cr += (y - cr) * grey; cg += (y - cg) * grey; cb += (y - cb) * grey;
+            }
             px[k] = Math.min(255, cr * lum * 330);
             px[k + 1] = Math.min(255, cg * lum * 330);
             px[k + 2] = Math.min(255, cb * lum * 330);
             px[k + 3] = 255;
             if (lava) {
               // Lava glows whatever the lamps: a separate layer added after the light.
-              hasGlow = true;
-              const f = (0.5 + 0.5 * n1) * dim * 255;
+              const f = (0.5 + 0.5 * n1) * (depth <= 0 ? 1 : 0.42 - 0.08 * depth) * 255;
               ge[k] = g[0] * f; ge[k + 1] = g[1] * f; ge[k + 2] = g[2] * f; ge[k + 3] = 255;
             } else if (g && depth === 0 && n2 > 0.86) {
               // A vein glints in a few bright texels, still under the lamps.
@@ -222,25 +318,36 @@ export function createView2d(canvas) {
             }
           }
       }
-    texCtx.putImageData(img, 0, 0);
-    glowCtx.putImageData(em, 0, 0);
+    if (redraw) {
+      const x = minC * T, y = minR * T, dw = (maxC - minC + 1) * T, dh = (maxR - minR + 1) * T;
+      texCtx.putImageData(img, 0, 0, x, y, dw, dh);
+      glowCtx.putImageData(em, 0, 0, x, y, dw, dh);
+    } else {
+      texCtx.putImageData(img, 0, 0);
+      glowCtx.putImageData(em, 0, 0);
+    }
     return {a0, b0, slice};
   }
 
   function render(s, now) {
     const {world, pos, yaw, pitch, light = [1, 1, 1], minerals, body} = s;
     const w = canvas.width, h = canvas.height;
-    const axes = sliceAxes(plane, yaw);
+    if (!side || sideWorld !== world) { pickSide(yaw, pos); sideWorld = world; }
+    if (plane0 === null) plane0 = Math.floor(pos[sliceAxes('side', yaw, side).d[0]]) + 0.5;
+    const axes = sliceAxes(plane, yaw, side);
     const span = s.lens?.monitors ? 96 : spanOf(s.lens?.alpha);
     const cellPx = Math.min(w, h) / span;
     last = {pos: pos.slice(), axes, cellPx, w, h};
     const T = span > 40 ? 4 : 8;
     const cols = Math.ceil(w / cellPx) + 3, rows = Math.ceil(h / cellPx) + 3;
     const [ai, as] = axes.a, [bi, bs] = axes.b, [di, ds] = axes.d;
-    const key = [plane, axes.a, axes.d, cols, rows, T, !!minerals, world.version, world.seed,
+    // A planet's sky shows in the open cells above its surface.
+    const sky = s.sky ? skyColors[s.sky] ?? skyColors.other : null;
+    const geometry = [plane, axes.a, axes.d, cols, rows, T, !!minerals, world.seed, sky,
       Math.floor(as * pos[ai]), Math.floor(bs * pos[bi]), Math.floor(pos[di])].join('|');
+    const key = geometry + '|' + world.version;
     if (key !== baked || bakedAt?.world !== world) {
-      bakedAt = {world, ...bake(world, pos, axes, cols, rows, T, minerals)};
+      bakedAt = {world, ...bake(world, pos, axes, cols, rows, T, minerals, sky, bakedAt?.world === world ? geometry : null)};
       baked = key;
     }
     // Screen shake from hits.
@@ -276,7 +383,9 @@ export function createView2d(canvas) {
     const ambient = Math.min(0.6, 0.1 + 0.06 * (s.glow ?? 0) + 0.4 * Math.max(0, span - 16) / 80);
     const am = Math.round(ambient * 255);
     lightCtx.globalCompositeOperation = 'source-over';
-    lightCtx.fillStyle = `rgb(${am},${am},${am})`;
+    // In a pure vein the dark takes on the mineral's colour (view3d.js fog tint).
+    const pt = s.pure ? mineralTint(s.pure) : null;
+    lightCtx.fillStyle = pt ? `rgb(${pt.map(v => Math.round(am * (0.75 + 0.25 * Math.min(1.6, v)))).join(',')})` : `rgb(${am},${am},${am})`;
     lightCtx.fillRect(0, 0, lw, lh);
     lightCtx.globalCompositeOperation = 'lighter';
     const lamp = Math.max(light[0], light[1] * 0.8);
@@ -330,8 +439,12 @@ export function createView2d(canvas) {
     const lit = (x, y) => Math.min(1, ambient + Math.max(light[0], light[1]) * Math.exp(-(((x - cx) ** 2 + (y - cy) ** 2) / (R * R))) * 1.1);
 
     drawWorldThings(s, now, screen, cellPx, near, lit);
+    drawHole(s, cx, cy, axes);
+    drawExhaust(s, now, cx, cy, cellPx, flen, beamAngle);
     drawMachine(s, now, cx, cy, cellPx, flen, beamAngle, ds * f3[di]);
+    drawMounts(s, cx, cy, cellPx, axes, f3);
     drawEffects(s, now, screen, cellPx, cx, cy);
+    drawFieldAndCracks(s, now, screen, cellPx, cx, cy, axes);
     if (s.dust !== false && !s.reduced) {
       const motes = updateDust(world, pos, s.dt ?? 0.016);
       ctx.fillStyle = '#decfae';
@@ -365,8 +478,8 @@ export function createView2d(canvas) {
       const a = near(d * 0.5);
       if (a < 0.05) continue;
       const r = portal.radius * cellPx;
-      const era = Math.floor(now / 3) % 3;
-      const hue = [170, 45, 280][era];
+      // One colour for every portal: a changing hue read as different kinds.
+      const hue = 170;
       ctx.globalAlpha = a;
       const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r * 1.1);
       g.addColorStop(0, `hsla(${hue},60%,12%,0.95)`);
@@ -427,7 +540,7 @@ export function createView2d(canvas) {
     }
     ctx.globalAlpha = 1;
     // The blocks being cut: outlined, the outline filling as the cut nears its end.
-    const box = (corner, size, color, progress) => {
+    const box = (corner, size, color, progress, cross = false) => {
       const p = corner.map(v => v + size / 2);
       const [x, y, d] = screen(p);
       const a = near(d);
@@ -439,6 +552,13 @@ export function createView2d(canvas) {
       if (Math.abs(d) > 0.6) ctx.setLineDash([cellPx * 0.15, cellPx * 0.12]);
       ctx.strokeRect(x - half, y - half, half * 2, half * 2);
       ctx.setLineDash([]);
+      // An aimed shot also shows a cross, so it differs by shape and not only colour.
+      if (cross) {
+        ctx.beginPath();
+        ctx.moveTo(x - half, y - half); ctx.lineTo(x + half, y + half);
+        ctx.moveTo(x + half, y - half); ctx.lineTo(x - half, y + half);
+        ctx.stroke();
+      }
       if (progress > 0) {
         ctx.globalAlpha = a * 0.28 * progress;
         ctx.fillStyle = color;
@@ -446,7 +566,7 @@ export function createView2d(canvas) {
       }
     };
     for (const t of s.mining?.targets ?? []) box(t.corner, t.size, '#ffc46b', s.mining.progress);
-    for (const aim of s.aims ?? []) box(aim.corner, aim.size, '#ff5a4a', aim.progress);
+    for (const aim of s.aims ?? []) box(aim.corner, aim.size, '#ff5a4a', aim.progress, true);
     if (s.resonance) {
       const [x, y, d] = screen(s.resonance.map(v => v + 0.5));
       ctx.globalAlpha = near(d) * (0.5 + 0.5 * Math.sin(now * 4));
@@ -550,6 +670,127 @@ export function createView2d(canvas) {
         ctx.arc(cx, cy, radius * 0.06, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+  }
+
+  // The black hole hangs inward (docs/dig-black-hole.md §8): a dark disc
+  // past the screen edge on its side, larger and darker with depth; seen
+  // straight across the slice it darkens the whole edge instead.
+  function drawHole(s, cx, cy, axes) {
+    if (!s.hole) return;
+    const w = canvas.width, h = canvas.height, depth = s.hole.depth ?? 0;
+    const dir = [0, 0, 0];
+    dir[s.hole.axis] = s.hole.sign;
+    const [a, b] = toSlice(dir, [0, 0, 0], axes);
+    const reach = Math.hypot(w, h) * 0.5;
+    const size = Math.min(w, h) * (0.25 + 0.06 * Math.min(8, depth));
+    const g = Math.hypot(a, b) > 0.5
+      ? ctx.createRadialGradient(cx + a * reach, cy - b * reach, 0, cx + a * reach, cy - b * reach, size * 2)
+      : ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.35, cx, cy, reach);
+    const k = Math.min(0.85, 0.45 + 0.05 * depth);
+    if (Math.hypot(a, b) > 0.5) {
+      g.addColorStop(0, `rgba(0,0,0,${k})`);
+      g.addColorStop(0.45, `rgba(0,0,0,${k})`);
+      g.addColorStop(0.5, `rgba(190,120,255,${0.5 * k})`);
+      g.addColorStop(1, 'rgba(40,10,60,0)');
+    } else {
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, `rgba(10,0,20,${k})`);
+    }
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // Thrust: a short flame behind the hull, longer with speed.
+  function drawExhaust(s, now, cx, cy, cellPx, flen, angle) {
+    const speed = Math.min(1, s.speed ?? 0);
+    if (speed < 0.05 || flen < 0.3) return;
+    const radius = (s.body?.radius ?? 0.92) * cellPx;
+    const flicker = s.reduced ? 1 : 0.85 + 0.15 * Math.sin(now * 37);
+    const len = radius * (0.3 + 0.7 * speed) * flicker;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle + Math.PI);
+    const g = ctx.createLinearGradient(radius * 0.8, 0, radius * 0.8 + len, 0);
+    g.addColorStop(0, 'rgba(160,210,255,0.85)');
+    g.addColorStop(1, 'rgba(90,140,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(radius * 0.8, -radius * 0.22);
+    ctx.lineTo(radius * 0.8 + len, 0);
+    ctx.lineTo(radius * 0.8, radius * 0.22);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Fitted devices and pieces on their mounts (next/mounts.js), as small
+  // marks on the rim where each mount shows in the slice. Drills and lamps
+  // are drawn by drawMachine.
+  const mountColors = {mining_laser: '#ffe08a', time_bomb: '#ff7050', flare: '#ffd38a'};
+  function drawMounts(s, cx, cy, cellPx, axes, f) {
+    const pieces = [...(s.weapons ?? []).map(w => ({...w, device: true})),
+      ...(s.pieces ?? []).filter(p => p.kind !== 'mount_drill' && p.kind !== 'mount_lamp')];
+    if (!pieces.length || !s.body) return;
+    const radius = (s.body.radius ?? 0.92) * cellPx;
+    const yaw = Math.atan2(f[0], f[2]), pitch = Math.asin(Math.max(-1, Math.min(1, f[1])));
+    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const up = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
+    const dirs = mountDirections(s.body.mounts ?? 6);
+    for (const p of pieces) {
+      const local = dirs[Math.min(p.slot, dirs.length - 1)];
+      if (!local) continue;
+      const [a, b, d] = toSlice(toWorld(local, right, up, f), [0, 0, 0], axes);
+      // The far side of the hull is hidden behind it.
+      if (d > 0.35) continue;
+      const x = cx + a * radius * 0.92, y = cy - b * radius * 0.92, size = Math.max(3 * dpr, cellPx * 0.16);
+      ctx.globalAlpha = d > 0 ? 0.55 : 1;
+      ctx.fillStyle = p.broken ? '#6b6b66' : p.device ? mountColors[p.kind] ?? '#9ff0c8' : '#c9c6b0';
+      ctx.fillRect(x - size / 2, y - size / 2, size, size);
+      ctx.strokeStyle = 'rgba(20,24,22,0.9)';
+      ctx.lineWidth = Math.max(1, dpr);
+      ctx.strokeRect(x - size / 2, y - size / 2, size, size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // The microgravity field's pull as an arrow ahead of the hull, and a
+  // block breaking as a burst of cracks for half a second.
+  function drawFieldAndCracks(s, now, screen, cellPx, cx, cy, axes) {
+    const mf = s.micro;
+    if (mf?.dir) {
+      const [a, b] = toSlice(mf.dir, [0, 0, 0], axes);
+      const n = Math.hypot(a, b);
+      if (n > 0.2) {
+        const ang = Math.atan2(-b, a), len = cellPx * (0.8 + 0.6 * Math.min(1, mf.strength ?? 0));
+        const slide = s.reduced ? 0 : Math.sin(now * 3) * cellPx * 0.08;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(ang);
+        ctx.globalAlpha = mf.forming ? 0.5 : 0.38;
+        ctx.fillStyle = '#9fd4ff';
+        const x0 = cellPx * 1.4 + slide;
+        ctx.beginPath();
+        ctx.moveTo(x0, -cellPx * 0.08); ctx.lineTo(x0 + len * 0.7, -cellPx * 0.08); ctx.lineTo(x0 + len * 0.7, -cellPx * 0.22);
+        ctx.lineTo(x0 + len, 0);
+        ctx.lineTo(x0 + len * 0.7, cellPx * 0.22); ctx.lineTo(x0 + len * 0.7, cellPx * 0.08); ctx.lineTo(x0, cellPx * 0.08);
+        ctx.fill();
+        ctx.restore();
+        ctx.globalAlpha = 1;
+      }
+    }
+    const fr = s.fracture;
+    if (fr?.point && s.age - fr.at < 0.5) {
+      const life = (s.age - fr.at) * 2;
+      const [x, y] = screen(fr.point);
+      ctx.strokeStyle = `rgba(235,220,190,${1 - life})`;
+      ctx.lineWidth = Math.max(1, cellPx * 0.05);
+      ctx.beginPath();
+      for (let i = 0; i < 7; i++) {
+        const a = i * 2.4 + hash(i, 1, 9), r = cellPx * (0.2 + 0.6 * life);
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      }
+      ctx.stroke();
     }
   }
 
@@ -671,6 +912,26 @@ export function createView2d(canvas) {
   }
 
   render.plane = () => plane;
+  // The view switch's label: cells across the short side, not a lens angle.
+  render.lensLabel = alpha => Math.round(spanOf(alpha)) + '칸';
+  // Turning (game.js keepTurning and drags) goes by screen direction here.
+  // Top: left and right turn the heading round on the map, up and down tilt
+  // it out of the plane. Side: see steerSide.
+  // Side view: the velocity across the plane only brings the hull back to it.
+  render.constrain = (pos, velocity) => {
+    if (plane !== 'side' || !side || plane0 === null) return velocity;
+    const di = side[0] === 0 ? 2 : 0;
+    const out = velocity.slice();
+    out[di] = Math.max(-2, Math.min(2, (plane0 - pos[di]) * 4));
+    return out;
+  };
+  render.steer = (yaw, pitch, dx, dy) => {
+    if (plane === 'top') return dx || dy ? turnFree(yaw, pitch, -dx, dy) : [yaw, pitch];
+    if (!side) pickSide(yaw, null);
+    let next;
+    [next, pitch, facing, held] = steerSide(side, yaw, pitch, dx, dy, facing, held);
+    return [next, pitch];
+  };
   // A world point as the HUD wants it (game.js showResonance): x and y in
   // −1…1 across the canvas, z ≤ 1 (a slice has nothing behind the camera).
   render.project = p => {
