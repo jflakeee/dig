@@ -141,3 +141,24 @@ test('a flat world is one plane of cells, the same at every depth across it, and
   world.setFlat(null);
   assert.equal(world.solid(plane, y, z), false, 'the cut is the plane cell');
 });
+
+import { look, cellKey, sightRadius } from '../2d/view2d.js';
+// Sight (2026-12-14): a solid cell's kind stays unknown until the lamps reach
+// it in a clear line from the hull.
+test('sight: the lamps see the face of a wall but not the rock behind it, and nothing past their reach', () => {
+  const axes = {a: [2, 1], b: [1, 1], d: [0, 1]};
+  // Open everywhere except a wall at z = 3..5 for y in -2..2.
+  const solid = (x, y, z) => z >= 3 && z <= 5 && y >= -2 && y <= 2;
+  const known = new Set();
+  const added = look(solid, [0.5, 0.5, 0.5], axes, 6, known);
+  assert.ok(added > 0);
+  assert.ok(known.has(cellKey(0, 0, 3)), 'wall face seen');
+  assert.ok(!known.has(cellKey(0, 0, 4)) && !known.has(cellKey(0, 0, 5)), 'rock behind the face unseen');
+  assert.ok(known.has(cellKey(0, 0, -5)), 'open side seen');
+  assert.ok(!known.has(cellKey(0, 0, -7)), 'past the reach unseen');
+  // Digging the face open lets the lamps see the next cell in.
+  const dug = (x, y, z) => solid(x, y, z) && !(y === 0 && z === 3);
+  look(dug, [0.5, 0.5, 0.5], axes, 6, known);
+  assert.ok(known.has(cellKey(0, 0, 4)));
+  assert.ok(Math.abs(sightRadius(15) - 8.25) < 1e-9);
+});

@@ -93,6 +93,48 @@ export const stick = {radius: 56, dead: 10, rate: 3.6};
 // Cells across the short side of the screen for a lens half-angle: the
 // default lens shows 16, zooming in narrows to about 7, out up to 72.
 export const spanOf = alpha => Math.min(72, Math.max(6, 16 * (alpha ?? alpha0) / alpha0));
+// Sight (2026-12-14): what a solid cell is stays unknown, whatever chunk it
+// is in, until the lamps reach it in a clear line from the hull; only then is
+// its kind read (world.mineralAt, which makes it). `from` is the hull's point,
+// `radius` the lamps' reach in cells, `slice` the map's plane cell; `known`
+// collects cell keys. Returns how many cells were newly seen.
+export const sightRadius = viewReach => 3 + (viewReach ?? 15) * 0.35;
+export const cellKey = (x, y, z) => ((x + 1e5) * 2e5 + (y + 1e5)) * 2e5 + (z + 1e5);
+export function look(solid, from, axes, radius, known) {
+  const [ai, as] = axes.a, [bi, bs] = axes.b, [di] = axes.d;
+  const slice = Math.floor(from[di]);
+  const ha = as * from[ai], hb = bs * from[bi];
+  const A = Math.floor(ha), B = Math.floor(hb), R = Math.ceil(radius);
+  const p = [0, 0, 0];
+  // Screen cell (a, b) → world cell, in p.
+  const at = (a, b) => {
+    p[ai] = as > 0 ? a : -a - 1;
+    p[bi] = bs > 0 ? b : -b - 1;
+    p[di] = slice;
+    return p;
+  };
+  let added = 0;
+  for (let b = B - R; b <= B + R; b++)
+    for (let a = A - R; a <= A + R; a++) {
+      const ca = a + 0.5 - ha, cb = b + 0.5 - hb;
+      const dist = Math.hypot(ca, cb);
+      if (dist > radius) continue;
+      at(a, b);
+      const key = cellKey(p[0], p[1], p[2]);
+      if (known.has(key)) continue;
+      // Every cell the line passes through before this one must be open.
+      let clear = true;
+      const steps = Math.ceil(dist / 0.3);
+      for (let k = 1; k < steps && clear; k++) {
+        const qa = Math.floor(ha + ca * k / steps), qb = Math.floor(hb + cb * k / steps);
+        if ((qa === a && qb === b) || (qa === A && qb === B)) continue;
+        at(qa, qb);
+        if (solid(p[0], p[1], p[2])) clear = false;
+      }
+      if (clear) { known.add(key); added++; }
+    }
+  return added;
+}
 
 // A world point in slice coordinates (cells right and up of `origin`, and
 // how far behind the slice plane).
@@ -115,6 +157,8 @@ export function createView2d(canvas) {
   // The side slice's screen-right axis, fixed while the machine turns round;
   // chosen again from the heading when the plane or the world changes.
   let side = null, facing = 1, sideWorld = null;
+  // Cells seen on this world's map so far (look() above), and how many.
+  let known = new Set(), knownWorld = null, knownCount = 0, lookedAt = '';
   // The side plane's world coordinate across the slice (a cell centre): the
   // hull is held there, so the map stays one fixed 2D plane.
   let plane0 = null;
@@ -147,7 +191,7 @@ export function createView2d(canvas) {
     out.mineral = null;
     out.lava = false;
     const heat = world.lavaHeat?.(x, y, z);
-    if (heat != null) {
+    if (heat != null && (typeof heat === 'number' || known.has(cellKey(x, y, z)))) {
       if (heat === 'basalt') out.rgb = [0.42 * g, 0.4 * g, 0.4 * g];
       else if (heat === 'water') out.rgb = [0.2 * g, 0.45 * g, 0.85 * g];
       else {
@@ -155,6 +199,11 @@ export function createView2d(canvas) {
         out.glow = [Math.min(1, 0.4 + heat), 0.25 + 0.3 * heat, 0.05];
         out.lava = true;
       }
+      return true;
+    }
+    // Not seen yet: plain dark rock, its kind not read.
+    if (!known.has(cellKey(x, y, z))) {
+      out.rgb = [stone[0] * g * 0.5, stone[1] * g * 0.5, stone[2] * g * 0.55];
       return true;
     }
     const found = minerals ? world.mineralAt(x, y, z) : null;
@@ -324,7 +373,15 @@ export function createView2d(canvas) {
     const sky = s.sky ? skyColors[s.sky] ?? skyColors.other : null;
     const geometry = [axes.a, axes.d, cols, rows, T, !!minerals, world.seed, sky,
       Math.floor(as * pos[ai]), Math.floor(bs * pos[bi]), Math.floor(pos[di])].join('|');
-    const key = geometry + '|' + world.version;
+    // What the lamps reach now joins what has been seen.
+    if (knownWorld !== world) { known = new Set(); knownWorld = world; knownCount = 0; }
+    const sight = sightRadius(s.viewReach);
+    const lookKey = [world.version, axes.a, axes.d, sight, Math.floor(as * pos[ai] * 2), Math.floor(bs * pos[bi] * 2)].join('|');
+    if (lookKey !== lookedAt) {
+      lookedAt = lookKey;
+      knownCount += look((x, y, z) => world.solid(x, y, z), pos, axes, sight, known);
+    }
+    const key = geometry + '|' + world.version + '|' + knownCount;
     if (key !== baked || bakedAt?.world !== world) {
       bakedAt = {world, ...bake(world, pos, axes, cols, rows, T, minerals, sky, bakedAt?.world === world ? geometry : null)};
       baked = key;
