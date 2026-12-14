@@ -657,7 +657,7 @@ export function createView2d(canvas) {
   }
 
   // The cargo train: each wagon a round sealed car on the machine's path,
-  // coupled to the one ahead, as wide as its hold (the cargo-hold upgrade)
+  // coupled to the one ahead, at 90% of the hull
   // and filled from below with ore as it fills.
   function drawWagons(s, screen, cellPx, cx, cy) {
     const cars = s.wagons ?? [];
