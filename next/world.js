@@ -288,6 +288,22 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     else z = flat.cell;
     return [x, y, z];
   }
+  // Digs a list of cells and returns those that were solid, as the cells the
+  // world holds: on a flat world each is moved onto the plane first, and two
+  // that land on the same plane cell are cut once. The save is told these
+  // cells, so its record matches the world's (2026-12-14: an off-plane cell
+  // dug on the plane failed every save).
+  function cut(cells) {
+    const out = [], seen = new Set();
+    for (const c of cells) {
+      const cell = flat ? onPlane(...c) : [...c];
+      const key = cell.join();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (dig(...cell)) out.push(cell);
+    }
+    return out;
+  }
   const flatViews = new WeakMap();
   function flatView(p) {
     let view = flatViews.get(p);
@@ -898,7 +914,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     get version() { return version; },
     tutorial,
     solid,
-    dig, lavaAt, lavaHeat, lavaTouch, lavaDistance, planetPull,
+    dig, cut, lavaAt, lavaHeat, lavaTouch, lavaDistance, planetPull,
     stream,
     blockers,
     trace,
