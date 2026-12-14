@@ -510,6 +510,7 @@ export function createView2d(canvas) {
 
     drawWorldThings(s, now, screen, cellPx, lit, axes.d[0]);
     drawHole(s, cx, cy, axes);
+    drawWagons(s, screen, cellPx, cx, cy);
     drawExhaust(s, now, cx, cy, cellPx, flen, beamAngle);
     drawMachine(s, now, cx, cy, cellPx, flen, beamAngle);
     drawMounts(s, cx, cy, cellPx, axes, f3);
@@ -653,6 +654,52 @@ export function createView2d(canvas) {
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+  }
+
+  // The cargo train: each wagon a round sealed car on the machine's path,
+  // coupled to the one ahead, as wide as its hold (the cargo-hold upgrade)
+  // and filled from below with ore as it fills.
+  function drawWagons(s, screen, cellPx, cx, cy) {
+    const cars = s.wagons ?? [];
+    if (!cars.length) return;
+    const at = cars.map(c => screen(c.point));
+    ctx.strokeStyle = 'rgba(150,150,140,0.85)';
+    ctx.lineWidth = Math.max(1.5, cellPx * 0.12);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    for (const [x, y] of at) ctx.lineTo(x, y);
+    ctx.stroke();
+    for (let i = cars.length - 1; i >= 0; i--) {
+      const [x, y] = at[i], r = cars[i].radius * cellPx;
+      const shell = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+      shell.addColorStop(0, '#b9c0b6');
+      shell.addColorStop(0.6, '#6f7a74');
+      shell.addColorStop(1, '#2f3532');
+      ctx.fillStyle = shell;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      // The hold window: dark, with the ore level rising from the bottom.
+      const inner = r * 0.68, fill = Math.max(0, Math.min(1, cars[i].fill ?? 0));
+      ctx.fillStyle = '#141615';
+      ctx.beginPath();
+      ctx.arc(x, y, inner, 0, Math.PI * 2);
+      ctx.fill();
+      if (fill > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x, y, inner, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.fillStyle = '#b08a52';
+        ctx.fillRect(x - inner, y + inner - 2 * inner * fill, inner * 2, 2 * inner * fill);
+        ctx.restore();
+      }
+      ctx.strokeStyle = cars[i].heat > 0 ? `rgba(255,${Math.round(150 - 110 * cars[i].heat)},60,0.95)` : 'rgba(20,24,22,0.85)';
+      ctx.lineWidth = Math.max(1, cellPx * (cars[i].heat > 0 ? 0.14 : 0.05));
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
   // The machine: a round hull with its glass, the drill pointing the way it
