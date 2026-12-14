@@ -3134,9 +3134,11 @@ function laserHit(direction = forward(yaw, pitch)) {
 function heatStone(hit, direction, elapsed, operation) {
   const point = offset(pos, direction, hit.t);
   contact = {point, x:hit.x, y:hit.y, z:hit.z, heat:Math.min(1, elapsed / 1.35)};
-  if (elapsed < 1.35 || !world.dig(hit.x, hit.y, hit.z)) return false;
+  if (elapsed < 1.35) return false;
+  const [cell] = world.cut([[hit.x, hit.y, hit.z]]);
+  if (!cell) return false;
   contact = null;
-  write({type: operation, cell: [hit.x, hit.y, hit.z]}, () => {
+  write({type: operation, cell}, () => {
     fracture = {point, at:age};
     if (operation === 'laser' && lastRockGain === age) message('긴급 채굴 완료 · 일반 암석 1개');
   });
@@ -3322,7 +3324,7 @@ function crumbleAround(cut) {
 }
 function flushCrumble() {
   if (!crumbling.length || busy) return;
-  const cells = crumbling.splice(0, 64).filter(cell => world.dig(...cell));
+  const cells = world.cut(crumbling.splice(0, 64));
   if (!cells.length) return;
   if (!reducedMotion) trauma = Math.min(1, trauma + 0.15);
   write({type: 'crumble', cells}, () => message('덩어리 붕괴 · ' + cells.length + '칸'));
@@ -3342,7 +3344,7 @@ function weaponPoses() {
 }
 function strike(kind, cells, from, to, mount) {
   // One strike saves at most 64 cells; a larger block waits for the drills.
-  const cut = expandCut(world.solid, world.seed, cells, blockOptions(), 64).filter(cell => world.dig(...cell));
+  const cut = world.cut(expandCut(world.solid, world.seed, cells, blockOptions(), 64));
   if (!cut.length) return;
   crumbleAround(cut);
   strikes.push({kind, from, to, start: age, until: age + (kind === 'mining_laser' ? 0.25 : 0.45)});
@@ -3571,7 +3573,7 @@ function tick(dt) {
       timer = 0;
       // Every drill, and every bore level, cuts one more of the nearest blocks;
       // a cell of a large block takes the whole block.
-      const cut = expandCut(world.solid, world.seed, blocks.slice(0, cellsPerStroke(save)), blockOptions()).filter(cell => world.dig(...cell));
+      const cut = world.cut(expandCut(world.solid, world.seed, blocks.slice(0, cellsPerStroke(save)), blockOptions()));
       if (!cut.length) return;
       crumbleAround(cut);
       lastCut = age;
@@ -3595,7 +3597,7 @@ function tick(dt) {
   }
   if (farther.length && save.drillCondition !== 0 && !busy && reachTimer >= drillInterval(save)) {
     reachTimer = 0;
-    const cut = expandCut(world.solid, world.seed, farther.sort(byProbe).slice(0, cellsPerStroke(save)), blockOptions()).filter(cell => world.dig(...cell));
+    const cut = world.cut(expandCut(world.solid, world.seed, farther.sort(byProbe).slice(0, cellsPerStroke(save)), blockOptions()));
     if (cut.length) {
       crumbleAround(cut);
       lastCut = age;
