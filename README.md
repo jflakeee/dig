@@ -1,21 +1,21 @@
 # DIG ⛏️
 
-**모바일 우선 3D 채굴·탐험 게임** · 브라우저에서 바로 플레이
+**모바일 우선 3D 채굴·탐험 게임** · 2D 단면판 동시 제공 · 브라우저에서 바로 플레이
 
 [![Build and deploy](https://github.com/jflakeee/dig/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/jflakeee/dig/actions/workflows/build.yml)
 [![Dependency audit](https://github.com/jflakeee/dig/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/jflakeee/dig/actions/workflows/security.yml)
 
 **데모:** [🎮 DIG 플레이](https://jflakeee.github.io/dig/) · [🟫 2D 단면판](https://jflakeee.github.io/dig/2d/) · [클래식](https://jflakeee.github.io/dig/classic/) · [📋 개발 기록](docs/map-systems-20261118.md) · [✅ 시각 검증 목록](https://jflakeee.github.io/dig/qa/visual-checklist/) · [🐛 문제 제보](https://github.com/jflakeee/dig/issues) · [⚙️ GitHub Actions](https://github.com/jflakeee/dig/actions)
 
-> 설치 없이 실행하는 1인칭 복셀 채굴 프로토타입입니다. 개발 중인 게임으로, 모바일 기기별 성능과 조작감은 달라질 수 있습니다.
+> 설치 없이 실행하는 1인칭 복셀 채굴 프로토타입입니다. 같은 게임을 옆에서 자른 단면으로 그린 2D판도 있습니다. 개발 중인 게임으로, 모바일 기기별 성능과 조작감은 달라질 수 있습니다.
 
 ## 실행 버전
 
 | 버전 | 실행 주소 |
 | --- | --- |
 | 통합설계판 · 자동 채굴과 중력 포탈 (정식, 2026-12-14 전환) | [플레이](https://jflakeee.github.io/dig/) (예전 `/dig/next/` 주소는 여기로 이동) |
-| 통합설계판 · 2D 단면 그래픽 | [2D 플레이](https://jflakeee.github.io/dig/2d/) |
-| 클래식 | [클래식](https://jflakeee.github.io/dig/classic/) |
+| 통합설계판 · 2D 단면 그래픽 | [2D 플레이](https://jflakeee.github.io/dig/2d/) (3D판과 저장 공유) |
+| 클래식 | [클래식](https://jflakeee.github.io/dig/classic/) (2026-12-14부터 이 주소) |
 | 2026-11-25 보존판 | [클래식](https://jflakeee.github.io/dig/versions/2026-11-25/) · [4D 시제품](https://jflakeee.github.io/dig/versions/2026-11-25/dig-4d.html) |
 
 ## 플레이 방법
@@ -33,6 +33,16 @@
 - **발견 도감**은 메뉴에서 열 수 있습니다. 창고 화물이나 밀봉한 결정을 처음 회수하면 종류와 누적 회수량을 기록하며, 화물을 잃어도 발견 기록은 남습니다.
 - **360° 시야**: 휠이나 두 손가락으로 줌 아웃하면 시야각이 넓어져 기체 주변 전 방향이 한 화면에 보입니다. 더 줌 아웃하면 전후좌우상하 카메라 6대와 시스템 기록·기체 모니터·보관함으로 된 9분할 화면이 됩니다. 오른쪽 위 `시야` 버튼으로도 바꿀 수 있습니다.
 - **저장**은 암석 수량, 드릴, 포탈 통과 기록을 보존합니다. 드릴 장착 후에는 굴착할 때마다, 이동 중에는 게임 시간 약 1초마다 위치·방향과 주변 청크를 함께 저장합니다. 새로고침하면 마지막 저장 지점에서 이어지고 포탈의 남은 대기 시간도 유지됩니다.
+
+## 2D 단면판
+
+[2D 단면판](https://jflakeee.github.io/dig/2d/)은 통합설계판과 같은 게임 로직·HUD·저장을 쓰고 그래픽만 2D로 그립니다. 저장 키가 같아 3D판과 진행이 이어집니다. 상세 설계는 [2D 그래픽 버전 설계](docs/dig-2d-view.md)에 있습니다.
+
+- **고정된 2D 맵**: 기체를 지나는 수직면 하나가 맵이며, 세계마다 한 번 정해지고 방향을 바꿔도 그대로입니다. 평면·측면 전환 같은 3D 요소는 없고 맵 데이터도 2D 전용입니다.
+- **드래그 스틱 조향**: 맵을 누른 곳이 스틱 중심이 되고, 미는 방향으로 기체가 돕니다. 멀리 밀수록 빠르게 돌고, 정위·정아래를 지날 때도 끊김 없이 이어서 회전합니다. PC에서는 마우스 드래그와 방향키를 씁니다.
+- **시야(전장의 안개)**: 램프가 닿는 거리 안에서 가로막히지 않은 칸만 보입니다. 본 적 없는 곳은 빈 공간과 구별되는 빗금 타일로 가려지며, 그곳의 포털·아이템·창고 물건·위험물도 보이지 않습니다. 포털 방향 센서 화살표는 그대로 표시됩니다.
+- **블록 종류는 처음 보는 순간 결정**: 시야에 들어온 블록은 그 층의 산출표에서 무작위로 종류가 정해지고 저장됩니다. 청크가 초기화되면 다시 미확인으로 돌아가 새로 뽑습니다.
+- **줌·전체 지도**: 휠·핀치로 6~72칸 사이를 보고, `광역`·`전체 지도`로 넓게 볼 수 있습니다. 넓게 봐도 기체가 직접 본 곳만 드러납니다.
 
 ## 클래식 게임 소개
 
@@ -56,12 +66,12 @@
 
 화면의 **Sell all**, **Craft**, 광산 이동 메뉴를 사용해 성장할 수 있습니다. 일부 작업은 지상에서만 가능합니다.
 
-**[▶ DIG 플레이하기](https://jflakeee.github.io/dig/)**
+**[▶ 클래식 플레이하기](https://jflakeee.github.io/dig/classic/)**
 
 ## 실행 환경
 
 - 최신 Chromium 기반 브라우저 권장
-- 클래식은 WebGL 사용 가능 환경 필요
+- 통합설계판·클래식은 WebGL 사용 가능 환경 필요 (2D 단면판은 Canvas 2D만 사용)
 - 모바일 터치 조작 지원
 - 진행 상황은 **현재 브라우저·기기**의 로컬 저장소에 보관됩니다. 브라우저 데이터를 삭제하거나 다른 기기에서 접속하면 저장 기록이 이어지지 않을 수 있습니다.
 
@@ -77,7 +87,7 @@
 
 ## 개발 환경
 
-- **렌더링:** 클래식은 Three.js, 통합설계 시험판은 Canvas 2D 광선 추적
+- **렌더링:** 통합설계판과 클래식은 Three.js(WebGL), 2D 단면판은 Canvas 2D 픽셀아트
 - **언어:** TypeScript, JavaScript
 - **빌드:** Vite
 - **오디오:** plinkfx
@@ -111,13 +121,15 @@ node --experimental-strip-types --test tests/*.test.mjs
 
 브라우저 스모크 테스트는 Playwright와 빌드된 게임을 제공하는 로컬 미리보기 서버가 필요합니다. [통합판·4D 검증](.github/workflows/dig-4d-restore.yml)과 [클래식 브라우저 검증](.github/workflows/browser.yml)에서 실행 절차를 확인할 수 있습니다.
 
-## 시험판 후속 구현
+## 통합설계판 구현 범위
 
-분해·강화·제작·거래 경제, 연구, 엔딩, 재주조, 포탈 목적지(지구 층·외계행성·과거와 미래·블랙홀), 신세계까지 시험판에 구현되어 있습니다. 현재 상태와 남은 항목은 프로젝트 메모리를 기준으로 합니다.
+분해·강화·제작·거래 경제, 연구, 엔딩, 재주조, 포탈 목적지(지구 층·외계행성·과거와 미래·블랙홀), 신세계까지 통합설계판에 구현되어 있습니다. 현재 상태와 남은 항목은 프로젝트 메모리를 기준으로 합니다.
 
 - [통합판 구현 상세설계](docs/dig-next-implementation-detail-20261126.md)
 - [청크 여섯 면과 포탈 생성 규칙](docs/dig-chunk-faces-and-portals.md)
 - [포탈 중력·연쇄 붕괴·재기동 설계](docs/dig-portal-collapse-and-reboot.md)
+- [2D 그래픽 버전 설계](docs/dig-2d-view.md)
+- [360° 시야 설계](docs/dig-360-view.md)
 - [프로젝트 메모리·결정사항](docs/PROJECT_MEMORY.md)
 - [온라인 모드 설계](docs/online-multiplayer-modes-20261123.md)
 
@@ -131,6 +143,9 @@ node --experimental-strip-types --test tests/*.test.mjs
 | P13 | 모바일 가로 화면 회귀 테스트 및 배포 완료 |
 | P14 | 모바일 세로 화면 회귀 테스트 및 배포 완료 |
 | P15 | 화면 회전 입력 안정화 작업 브랜치 검증 중 |
+| 통합설계판 | 자동 채굴·중력 포탈·경제·연구·엔딩, three.js 1인칭 렌더러와 360° 시야, 시각 검증 목록 |
+| 2026-12-14 | 통합설계판을 기본 주소(`/dig/`)로 전환, 클래식은 `/dig/classic/`로 이동 |
+| 2D 단면판 | 고정 2D 맵, 드래그 스틱 조향, 시야·미확인 블록 (`/dig/2d/`) |
 
 `main`에 변경사항이 반영되면 [Build and deploy](.github/workflows/build.yml)가 GitHub Pages 배포를 실행합니다. **코드 커밋, 자동 테스트, 배포 성공, 실제 기기 검증은 서로 다른 단계**이며, Actions의 최신 실행 결과를 확인하세요.
 
