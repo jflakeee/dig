@@ -45,51 +45,51 @@ export function sideAxisOf(yaw) {
 }
 // The yaw that heads along a side axis.
 const yawAlong = ([i, s]) => (i === 0 ? s * Math.PI / 2 : s > 0 ? 0 : Math.PI);
-const quarter = Math.PI / 2;
-// Opposite sideways input this long (radians of turn) flips the machine.
-export const flipAfter = 0.12;
-// Steering (docs/dig-2d-view.md §5): the heading stays in the map. Input is a screen direction, as look.js turn() takes it
-// (dx < 0 left, dy > 0 up). Sideways input against the facing turns the
-// machine round at once; with it, levels the heading out; up and down tilt
-// it, as far as straight up or down. Returns [yaw, pitch, facing, held].
-export function steerSide(side, yaw, pitch, dx, dy, facing = 1, held = 0) {
+// The heading as one angle on screen (0 right, π/2 up), and back. On a side
+// map the heading turns like a hand on a dial: straight up and straight down
+// are points it passes through, not walls it flips at (2026-12-14).
+function screenAngle(side, yaw, pitch, facing) {
   const f = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
   const along = side[1] * f[side[0]];
-  if (Math.abs(along) > 1e-3) facing = Math.sign(along);
-  let tilt = Math.atan2(f[1], Math.abs(along));
-  if (dx * facing < 0) {
-    held += Math.abs(dx);
-    if (held >= flipAfter) { facing = -facing; held = 0; }
-  } else if (dx) {
-    held = 0;
-    tilt -= Math.sign(tilt) * Math.min(Math.abs(tilt), Math.abs(dx));
-  }
-  tilt = Math.max(-quarter, Math.min(quarter, tilt + dy));
-  const base = yawAlong(side) + (facing > 0 ? 0 : Math.PI);
-  return [Math.atan2(Math.sin(base), Math.cos(base)), tilt, facing, held];
+  if (Math.abs(along) < 1e-9 && Math.abs(f[1]) < 1e-9) return facing > 0 ? 0 : Math.PI;
+  return Math.atan2(f[1], along);
 }
-// Steering toward a stick direction (the drag stick, §5): `vx`, `vy` on
-// screen, up positive. The machine faces the stick's side once it leans
-// clearly that way, and tilts toward the stick's angle by at most `step`.
-// Returns [yaw, pitch, facing].
-export function steerToward(side, yaw, pitch, vx, vy, step, facing = 1) {
-  const f = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
-  const along = side[1] * f[side[0]];
-  if (Math.abs(along) > 1e-3) facing = Math.sign(along);
-  let tilt = Math.atan2(f[1], Math.abs(along));
-  const n = Math.hypot(vx, vy);
-  if (n > 0) {
-    if (Math.abs(vx) > 0.25 * n && Math.sign(vx) !== facing) facing = Math.sign(vx);
-    const want = Math.atan2(vy, Math.abs(vx));
-    tilt += Math.max(-step, Math.min(step, want - tilt));
-  }
-  tilt = Math.max(-quarter, Math.min(quarter, tilt));
+function fromAngle(side, theta, facing) {
+  const c = Math.cos(theta), sn = Math.sin(theta);
+  if (Math.abs(c) > 1e-9) facing = Math.sign(c);
+  const tilt = Math.atan2(sn, Math.abs(c));
   const base = yawAlong(side) + (facing > 0 ? 0 : Math.PI);
   return [Math.atan2(Math.sin(base), Math.cos(base)), tilt, facing];
 }
+// Turns `theta` toward `want` by at most `step`, the short way round; a
+// target straight behind is reached over the top (under, if already
+// heading down).
+function turnToward(theta, want, step) {
+  let d = Math.atan2(Math.sin(want - theta), Math.cos(want - theta));
+  if (Math.abs(d) > Math.PI - 1e-6) d = (Math.cos(theta) >= 0) === (Math.sin(theta) >= -1e-9) ? Math.PI : -Math.PI;
+  return theta + Math.max(-step, Math.min(step, d));
+}
+// Steering (docs/dig-2d-view.md §5): the heading stays in the map. Input is a
+// screen direction, as look.js turn() takes it (dx < 0 left, dy > 0 up); the
+// heading turns toward it by the input's size, through straight up or down
+// when it goes round. Returns [yaw, pitch, facing].
+export function steerSide(side, yaw, pitch, dx, dy, facing = 1) {
+  let theta = screenAngle(side, yaw, pitch, facing);
+  const n = Math.hypot(dx, dy);
+  if (n > 0) theta = turnToward(theta, Math.atan2(dy, dx), n);
+  return fromAngle(side, theta, facing);
+}
+// Steering toward a stick direction (the drag stick, §5): `vx`, `vy` on
+// screen, up positive. The heading turns toward the stick's angle by at most
+// `step`, continuously through straight up and down. Returns [yaw, pitch, facing].
+export function steerToward(side, yaw, pitch, vx, vy, step, facing = 1) {
+  let theta = screenAngle(side, yaw, pitch, facing);
+  if (vx || vy) theta = turnToward(theta, Math.atan2(vy, vx), step);
+  return fromAngle(side, theta, facing);
+}
 // The drag stick: its ring's radius and dead zone, in CSS pixels, and how
 // fast a full lean turns the machine (radians a second).
-export const stick = {radius: 56, dead: 10, rate: 2.6};
+export const stick = {radius: 56, dead: 10, rate: 3.6};
 // Cells across the short side of the screen for a lens half-angle: the
 // default lens shows 16, zooming in narrows to about 7, out up to 72.
 export const spanOf = alpha => Math.min(72, Math.max(6, 16 * (alpha ?? alpha0) / alpha0));
@@ -114,7 +114,7 @@ export function createView2d(canvas) {
   let baked = '', bakedAt = null, hasGlow = false;
   // The side slice's screen-right axis, fixed while the machine turns round;
   // chosen again from the heading when the plane or the world changes.
-  let side = null, facing = 1, held = 0, sideWorld = null;
+  let side = null, facing = 1, sideWorld = null;
   // The side plane's world coordinate across the slice (a cell centre): the
   // hull is held there, so the map stays one fixed 2D plane.
   let plane0 = null;
@@ -697,14 +697,21 @@ export function createView2d(canvas) {
       ...(s.pieces ?? []).filter(p => p.kind !== 'mount_drill' && p.kind !== 'mount_lamp')];
     if (!pieces.length || !s.body) return;
     const radius = (s.body.radius ?? 0.92) * cellPx;
-    const yaw = Math.atan2(f[0], f[2]), pitch = Math.asin(Math.max(-1, Math.min(1, f[1])));
+    // The hull turns as one piece with its heading on screen: the mounts are
+    // laid out for a level hull facing right, then turned by the heading's
+    // screen angle, so nothing mirrors as it goes over the top.
+    const [fa, fb] = toSlice(f, [0, 0, 0], axes);
+    const theta = Math.atan2(fb, fa), c = Math.cos(theta), sn = Math.sin(theta);
+    const yaw = side ? yawAlong(side) : Math.atan2(f[0], f[2]);
+    const level = [Math.sin(yaw), 0, Math.cos(yaw)];
     const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
-    const up = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
+    const up = [0, 1, 0];
     const dirs = mountDirections(s.body.mounts ?? 6);
     for (const p of pieces) {
       const local = dirs[Math.min(p.slot, dirs.length - 1)];
       if (!local) continue;
-      const [a, b] = toSlice(toWorld(local, right, up, f), [0, 0, 0], axes);
+      const [a0, b0] = toSlice(toWorld(local, right, up, level), [0, 0, 0], axes);
+      const a = a0 * c - b0 * sn, b = a0 * sn + b0 * c;
       const x = cx + a * radius * 0.92, y = cy - b * radius * 0.92, size = Math.max(3 * dpr, cellPx * 0.16);
       ctx.globalAlpha = 1;
       ctx.fillStyle = p.broken ? '#6b6b66' : p.device ? mountColors[p.kind] ?? '#9ff0c8' : '#c9c6b0';
@@ -964,7 +971,7 @@ export function createView2d(canvas) {
     }
     if (source === 'drag') dx = -dx;
     let next;
-    [next, pitch, facing, held] = steerSide(side, yaw, pitch, dx, dy, facing, held);
+    [next, pitch, facing] = steerSide(side, yaw, pitch, dx, dy, facing);
     return [next, pitch];
   };
   // The map's plane, for the world (game.js world.setFlat): portals and

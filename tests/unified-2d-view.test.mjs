@@ -29,7 +29,7 @@ test('the default lens shows 16 cells, zoom narrows and widens within limits', (
   assert.equal(spanOf(0.01), 6);
 });
 
-import { steerSide, sideAxisOf, flipAfter } from '../2d/view2d.js';
+import { steerSide, sideAxisOf } from '../2d/view2d.js';
 const heading = (yaw, pitch) => [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
 // Screen right and up of a heading in the side slice along `side`.
 const onScreen = (side, yaw, pitch) => { const f = heading(yaw, pitch); return [side[1] * f[side[0]], f[1]]; };
@@ -42,27 +42,31 @@ test('side steering: a heading off the slice is brought into it', () => {
   assert.ok(onScreen(side, yaw, pitch)[0] > 0.9);
 });
 
-test('side steering: holding left turns the machine round to face left, level', () => {
+test('side steering: holding left turns the machine round over the top to face left, level', () => {
   for (const yaw0 of [0, Math.PI / 2, -2]) {
     const side = sideAxisOf(yaw0);
-    let s = [yaw0, 0, 1, 0];
-    for (let i = 0; i < 3; i++) s = steerSide(side, s[0], s[1], -0.05, 0, s[2], s[3]);
-    const [right, up] = onScreen(side, s[0], s[1]);
-    assert.ok(right < -0.99 && Math.abs(up) < 1e-9, 'yaw0 ' + yaw0);
-    // Not before the flip threshold: one short nudge leaves it facing right.
-    const once = steerSide(side, yaw0, 0, -flipAfter / 2, 0, 1, 0);
-    assert.ok(onScreen(side, once[0], once[1])[0] > 0.99);
+    let s = steerSide(side, yaw0, 0, 0, 0, 1);
+    let last = onScreen(side, s[0], s[1]), peak = -1;
+    for (let i = 0; i < 80; i++) {
+      s = steerSide(side, s[0], s[1], -0.05, 0, s[2]);
+      const now = onScreen(side, s[0], s[1]);
+      assert.ok(Math.hypot(now[0] - last[0], now[1] - last[1]) < 0.051, 'no jump, yaw0 ' + yaw0);
+      peak = Math.max(peak, now[1]);
+      last = now;
+    }
+    assert.ok(peak > 0.999, 'went through straight up');
+    assert.ok(last[0] < -0.999 && Math.abs(last[1]) < 1e-9, 'yaw0 ' + yaw0);
   }
 });
 
 test('side steering: up tilts toward straight up and stops there, either facing', () => {
   const side = [0, 1];
   for (const facing of [1, -1]) {
-    let s = [facing > 0 ? Math.PI / 2 : -Math.PI / 2, 0, facing, 0];
-    for (let i = 0; i < 40; i++) s = steerSide(side, s[0], s[1], 0, 0.1, s[2], s[3]);
+    let s = [facing > 0 ? Math.PI / 2 : -Math.PI / 2, 0, facing];
+    for (let i = 0; i < 40; i++) s = steerSide(side, s[0], s[1], 0, 0.1, s[2]);
     assert.ok(Math.abs(s[1] - Math.PI / 2) < 1e-9);
-    // Pushing the way it faces levels it again, and it still faces the same way.
-    for (let i = 0; i < 40; i++) s = steerSide(side, s[0], s[1], 0.1 * facing, 0, s[2], s[3]);
+    // Pushing the way it faced levels it again on that side.
+    for (let i = 0; i < 40; i++) s = steerSide(side, s[0], s[1], 0.1 * facing, 0, s[2]);
     const [right, up] = onScreen(side, s[0], s[1]);
     assert.ok(Math.abs(up) < 1e-9 && Math.sign(right) === facing);
   }
@@ -96,14 +100,31 @@ test('a flat world shows portals and takes items as on its plane, keeping their 
 import { steerToward } from '../2d/view2d.js';
 test('drag stick: leaning left turns the machine round, leaning up-left tilts it up while facing left', () => {
   const side = [2, 1];
-  let [yaw, pitch, facing] = steerToward(side, 0, 0, -1, 0, 0.1, 1);
+  let [yaw, pitch, facing] = [0, 0, 1];
+  for (let i = 0; i < 40; i++) [yaw, pitch, facing] = steerToward(side, yaw, pitch, -1, 0, 0.1, facing);
   assert.equal(facing, -1);
   for (let i = 0; i < 20; i++) [yaw, pitch, facing] = steerToward(side, yaw, pitch, -0.7, 0.7, 0.1, facing);
   const f = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
   assert.ok(f[2] < -0.6 && f[1] > 0.6 && Math.abs(f[0]) < 1e-9, JSON.stringify(f));
-  // A lean mostly up keeps the facing.
-  [yaw, pitch, facing] = steerToward(side, yaw, pitch, 0.1, 1, 0.1, facing);
-  assert.equal(facing, -1);
+});
+
+// Regression (2026-12-14): circling the stick past straight up or down flipped
+// left/right in one jump. The heading now follows round continuously.
+test('drag stick: circling the stick turns the heading round with no jump at straight up or down', () => {
+  const side = [2, 1];
+  for (const dir of [1, -1]) {
+    let [yaw, pitch, facing] = [0, 0, 1];
+    let last = [1, 0];
+    for (let i = 0; i <= 720; i++) {
+      const a = dir * i * Math.PI / 180;
+      [yaw, pitch, facing] = steerToward(side, yaw, pitch, Math.cos(a), Math.sin(a), 0.05, facing);
+      const f = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+      const now = [f[2], f[1]];
+      assert.ok(Math.hypot(now[0] - last[0], now[1] - last[1]) < 0.051, 'jump at stick ' + (i % 360) + '°, dir ' + dir);
+      if (i % 360 > 3) assert.ok(Math.abs(Math.atan2(now[1], now[0]) - Math.atan2(Math.sin(a), Math.cos(a))) % (2 * Math.PI) < 0.1 || Math.abs(Math.abs(Math.atan2(now[1], now[0]) - Math.atan2(Math.sin(a), Math.cos(a))) - 2 * Math.PI) < 0.1, 'follows the stick at ' + i);
+      last = now;
+    }
+  }
 });
 
 test('a flat world is one plane of cells, the same at every depth across it, and cuts land on it', () => {
