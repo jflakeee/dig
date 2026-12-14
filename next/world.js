@@ -8,6 +8,7 @@ import { terrainKind, makeChunk, naturalSolid, identify, lavaCore } from './chun
 import { tableLayer } from './era.js';
 import { rollBeyond, arrivalKind, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainHeavy, rainStart, rainEvery, rainMax } from './beyond.js';
 import { layerEnv } from './layers.js';
+import { mineralIds, variants } from './minerals.js';
 // One cell is half a metre. Coordinates name a voxel by its lower corner.
 export const radius = 0.92;
 export const exitMouth = [0.5, 0.5, -0.98];
@@ -84,6 +85,18 @@ export function savedAir(state, index) {
   return (atob(state.air).charCodeAt(index >> 3) & (1 << (index & 7))) !== 0;
 }
 export { roll };
+// A block's kind fixed the first time it was seen on the 2D map (2026-12-14):
+// rolled at random then, kept in its chunk's `seen` as [base, baseVariant,
+// companion, companionVariant] and saved with the world. Null when not seen
+// or not a valid kind.
+export function seenYield(state, index) {
+  const e = state?.seen?.[index];
+  if (!Array.isArray(e) || e.length !== 4) return null;
+  const [base, baseVariant, companion, companionVariant] = e;
+  const ok = (id, variant) => mineralIds.includes(id) && (variants[id] ?? []).some(v => v[0] === variant);
+  if (!ok(base, baseVariant) || (companion !== null && !ok(companion, companionVariant)) || (companion === null && companionVariant !== null)) return null;
+  return {base, baseVariant, companion, companionVariant};
+}
 // Of the cells the hull overlaps, those that stop a move along `step`: only
 // cells in the direction of motion. The hull can always back away from rock,
 // so a body that grew in place (upgrade or growth) is not wedged by the rock
@@ -872,6 +885,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     if (!chunk) return null;
     // Ore blocks are not cached: they come and go.
     if (chunk.ore && flowOf(chunk).ore.has(localIndex(x, y, z))) return {...oreYield(seed, layer, [chunk.x, chunk.y, chunk.z], localIndex(x, y, z)), ore: true};
+    const fixed = chunk.seen && seenYield(chunk, localIndex(x, y, z));
+    if (fixed) return chunk.kind === 'lava' ? shellYield(fixed, 1) : fixed;
     const key = ((x + 1e5) * 2e5 + (y + 1e5)) * 2e5 + (z + 1e5);
     let entry = yields.get(key);
     if (!entry || entry.epoch !== (chunk.epoch ?? 0)) {
@@ -883,8 +898,35 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     }
     return entry.value;
   }
+  // The 2D map sees a block (2d/view2d.js look): its kind is rolled at
+  // random now, from the same table as the seed's, and kept. A pure vein
+  // stays the vein's mineral; ore and a lava core are left alone.
+  function reveal(x, y, z) {
+    if (flat) [x, y, z] = onPlane(x, y, z);
+    if (!Number.isSafeInteger(seed) || !solid(x, y, z)) return false;
+    const chunk = chunkAt(x, y, z, false);
+    if (!chunk || lavaCore(chunk, x, y, z)) return false;
+    const index = localIndex(x, y, z);
+    if (chunk.seen?.[index] || chunk.ore && flowOf(chunk).ore.has(index)) return false;
+    const at = [chunk.x, chunk.y, chunk.z], epoch = chunk.epoch ?? 0;
+    if (yieldAt(seed, at, epoch, index, trips, layer, era, law)?.pure) return false;
+    const dice = Math.floor(Math.random() * 2 ** 52);
+    const v = yieldAt(dice, at, epoch, index, trips, layer, era, {...law, pure: 0});
+    if (!v) return false;
+    chunk.seen ??= {};
+    chunk.seen[index] = [v.base, v.baseVariant ?? null, v.companion ?? null, v.companionVariant ?? null];
+    return true;
+  }
+  // Whether the 2D map has seen a cell before: a kind rolled there, or cut open.
+  function seenAt(x, y, z) {
+    if (flat) [x, y, z] = onPlane(x, y, z);
+    const chunk = chunkAt(x, y, z, false);
+    if (!chunk) return false;
+    const index = localIndex(x, y, z);
+    return !!chunk.seen?.[index] || chunk.air.has(index);
+  }
   return {
-    mineralAt, setTrips, setSwallow, emit, steamNear, rainLeft, pureAt, storeAt, scaleAt,
+    mineralAt, reveal, seenAt, setTrips, setSwallow, emit, steamNear, rainLeft, pureAt, storeAt, scaleAt,
     seed,
     get elapsed() { return elapsed; },
     // Chunks inward now and at most so far, in the black hole only.
