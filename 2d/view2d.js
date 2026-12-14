@@ -658,7 +658,7 @@ export function createView2d(canvas) {
 
   // The cargo train: each wagon a round sealed car on the machine's path,
   // coupled to the one ahead, at 90% of the hull
-  // and filled from below with ore as it fills.
+  // and filled with ore from the rim inward as it fills.
   function drawWagons(s, screen, cellPx, cx, cy) {
     const cars = s.wagons ?? [];
     if (!cars.length) return;
@@ -679,20 +679,20 @@ export function createView2d(canvas) {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
-      // The hold window: dark, with the ore level rising from the bottom.
+      // The hold window: dark, with the ore packing in from the rim as a ring
+      // whose area is the load, so the empty centre shrinks to nothing when full.
       const inner = r * 0.68, fill = Math.max(0, Math.min(1, cars[i].fill ?? 0));
       ctx.fillStyle = '#141615';
       ctx.beginPath();
       ctx.arc(x, y, inner, 0, Math.PI * 2);
       ctx.fill();
       if (fill > 0) {
-        ctx.save();
+        const hollow = inner * Math.sqrt(1 - fill);
+        ctx.fillStyle = '#b08a52';
         ctx.beginPath();
         ctx.arc(x, y, inner, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.fillStyle = '#b08a52';
-        ctx.fillRect(x - inner, y + inner - 2 * inner * fill, inner * 2, 2 * inner * fill);
-        ctx.restore();
+        if (hollow > 1.5) ctx.arc(x, y, hollow, 0, Math.PI * 2, true);
+        ctx.fill('evenodd');
       }
       ctx.strokeStyle = cars[i].heat > 0 ? `rgba(255,${Math.round(150 - 110 * cars[i].heat)},60,0.95)` : 'rgba(20,24,22,0.85)';
       ctx.lineWidth = Math.max(1, cellPx * (cars[i].heat > 0 ? 0.14 : 0.05));
