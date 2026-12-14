@@ -52,6 +52,9 @@ export function crossingCars(s, traveled) {
 // machine's path; one that stays in molten rock this long melts with its cargo.
 export const wagonMeltSeconds = 3;
 export const wagonRadius = 0.9;
+// How big a wagon looks: its hold's floor area grows with the room, so the
+// cargo-hold upgrade shows as a wider car (capped short of touching the next).
+export const wagonLookRadius = s => wagonRadius * Math.min(2.6, Math.sqrt(wagonRoom(s) / wagonCapacity));
 // How far behind the machine's centre each wagon's centre lies, front first.
 // Each wagon's centre behind the machine's, in metres.
 export const wagonOffsets = s => (s?.wagons ?? []).map((_, i) => machineLength / 2 + wagonLength * (i + 0.5));

@@ -47,7 +47,7 @@ const autoPowered = type => spare(save?.energy, energyCost[type] ?? 0, energyRes
 // Set while a fitted device waits for the reserve, shown in the HUD.
 let deviceWaiting = false;
 const lowPower = type => '에너지 부족 · 필요 ' + energyCost[type];
-import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, machineLength, wagonLength, crossingCars, wagonOffsets, pointsBack, wagonMeltSeconds, wagonRadius } from './train.js';
+import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, machineLength, wagonLength, crossingCars, wagonOffsets, pointsBack, wagonMeltSeconds, wagonRadius, wagonLookRadius } from './train.js';
 let crossing = null;
 import { mineralIds, mineralName, variantName, mineralPiece } from './minerals.js';
 import { craftRecipes, craftCost, affords, owned, hullRepairBelow, hullRepairFor, held } from './craft.js';
@@ -1111,6 +1111,17 @@ function playEnding(id, closing = null) {
 function closeEnding() {
   if (endingRun) endingRun.stop = true;
   el('ending').hidden = true;
+}
+// The wagons as drawn: each on the machine's path, front first, sized by the
+// cargo-hold upgrade and tinted by how full it is. Past the path's end (just
+// after a reload) they line up straight behind the heading.
+function wagonPoses() {
+  if (!save?.front || !save.wagons?.length) return [];
+  const offsets = wagonOffsets(save).map(d => d * cellsPerMetre);
+  const path = [pos, ...trail], tail = path[path.length - 1], back = forward(yaw, pitch);
+  path.push(tail.map((v, i) => v - back[i] * (offsets[offsets.length - 1] + 1)));
+  const spots = pointsBack(path, offsets), fills = carFill(save).slice(1), radius = wagonLookRadius(save);
+  return spots.map((point, i) => point && {point, radius, fill: fills[i] ?? 0, heat: Math.min(1, (wagonHeat[i] ?? 0) / wagonMeltSeconds)}).filter(Boolean);
 }
 // Cargo train: length against the 16 m chunk side, cargo room and wagons.
 let confirmLong = false;
@@ -3688,6 +3699,7 @@ function frame(time) {
         anchors,
         chains: chainReach(),
         drones: dronePoints(),
+        wagons: wagonPoses(),
         contact, fracture, age,
         trauma, sinceCut: age - lastCut, reduced: reducedMotion, dust: showDust,
         mounted: !!save?.front && save.drillCondition !== 0,

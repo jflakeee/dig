@@ -943,6 +943,15 @@ export function createView3d(canvas) {
   };
   const pieces = pool(new THREE.OctahedronGeometry(0.11, 0), dropMaterial, 256);
   const drones = pool(new THREE.OctahedronGeometry(0.12, 0), new THREE.MeshStandardMaterial({color: theme.drone, metalness: 0.7, roughness: 0.3, emissive: theme.signal, emissiveIntensity: 0}), 8);
+  // Cargo wagons: sealed steel spheres on the machine's path, as wide as
+  // their hold (the cargo-hold upgrade), warming in colour as they fill.
+  // They trail behind the lamps, so they glow faintly in their own colour.
+  const wagonMaterial = new THREE.MeshStandardMaterial({metalness: 0.55, roughness: 0.4});
+  wagonMaterial.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n      totalEmissiveRadiance += diffuseColor.rgb * 0.35;');
+  };
+  const wagons = pool(new THREE.SphereGeometry(1, 24, 14), wagonMaterial, 16);
   const hazard = new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 10), new THREE.MeshStandardMaterial({emissiveIntensity: 1.6}));
   const contactGlow = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({color: 0xffb46a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false}));
   scene.add(hazard, contactGlow);
@@ -1491,6 +1500,16 @@ export function createView3d(canvas) {
     });
     drones.material.emissiveIntensity = flying.some(dr => dr.blink) ? 1.2 : 0.1;
     drones.instanceMatrix.needsUpdate = true;
+    const cars = (s.wagons ?? []).slice(0, 16);
+    wagons.count = cars.length;
+    cars.forEach((car, k) => {
+      matrix.compose(v3.set(...car.point), q.identity(), scale.setScalar(car.radius));
+      wagons.setMatrixAt(k, matrix);
+      const f = Math.max(0, Math.min(1, car.fill ?? 0)), h = car.heat ?? 0;
+      wagons.setColorAt(k, color.setRGB(0.55 + 0.15 * f + 0.4 * h, 0.6 - 0.05 * f - 0.3 * h, 0.58 - 0.2 * f - 0.4 * h));
+    });
+    wagons.instanceMatrix.needsUpdate = true;
+    if (wagons.instanceColor) wagons.instanceColor.needsUpdate = true;
 
     // Dust drifts in the lamps.
     const motes = updateDust(world, center, Math.min(0.1, now - lastTime));
