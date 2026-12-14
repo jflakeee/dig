@@ -152,6 +152,9 @@ export function createView2d(canvas) {
   // the cells in view or the world change.
   const tex = document.createElement('canvas'), texCtx = tex.getContext('2d');
   const glow = document.createElement('canvas'), glowCtx = glow.getContext('2d');
+  // Cells never seen, as their own hatched tiles drawn over the lamps' light,
+  // so they read apart from open space at any distance (2026-12-14).
+  const fog = document.createElement('canvas'), fogCtx = fog.getContext('2d');
   const lightMap = document.createElement('canvas'), lightCtx = lightMap.getContext('2d');
   let baked = '', bakedAt = null, hasGlow = false;
   // The side slice's screen-right axis, fixed while the machine turns round;
@@ -219,7 +222,7 @@ export function createView2d(canvas) {
   // Bakes the cells around `origin` into the texture: T texels per cell.
   // The last bake's pixels and a signature per cell: when only cells changed
   // (a block cut, lava cooling) just those and their neighbours are redrawn.
-  let img = null, em = null, sigs = null, shape = '';
+  let img = null, em = null, fg = null, sigs = null, shape = '';
   // Bakes the cells around `origin` into the texture: T texels per cell.
   // `geometry` names the slice and size; the same one as last time redraws
   // only the cells whose look changed. `sky` is a planet's sky colour, for
@@ -228,13 +231,14 @@ export function createView2d(canvas) {
     const W = cols * T, H = rows * T;
     const whole = geometry !== shape || !img;
     if (whole) {
-      if (tex.width !== W || tex.height !== H) { tex.width = glow.width = W; tex.height = glow.height = H; }
+      if (tex.width !== W || tex.height !== H) { tex.width = glow.width = fog.width = W; tex.height = glow.height = fog.height = H; }
       img = texCtx.createImageData(W, H);
       em = glowCtx.createImageData(W, H);
+      fg = fogCtx.createImageData(W, H);
       sigs = new Float64Array(cols * rows).fill(NaN);
       shape = geometry;
     }
-    const px = img.data, ge = em.data;
+    const px = img.data, ge = em.data, fp = fg.data;
     const [ai, as] = axes.a, [bi, bs] = axes.b, [di, ds] = axes.d;
     const slice = Math.floor(origin[di]);
     // Column c, row r (top row first) → world cell.
@@ -270,7 +274,7 @@ export function createView2d(canvas) {
         // Open: the sky above a planet's surface.
         const open = depth === -1 && sky && p[1] >= 0;
         const i = c + r * cols;
-        if (depth === 0 || depth === -3) front[i] = 1;
+        if (depth === 0 || depth <= -2) front[i] = 1;
         if (lava) hasGlow = true;
         info[i] = {depth, color, glow: g, mineral: m, at, lava, open};
         const sig = open ? -9 : depth < 0 ? depth : depth + 8 * Math.round((color[0] * 7 + color[1] * 13 + color[2] * 17) * 4096) +
@@ -308,6 +312,7 @@ export function createView2d(canvas) {
           for (let i = 0; i < T; i++) {
             const k = 4 * ((r * T + j) * W + c * T + i);
             ge[k] = ge[k + 1] = ge[k + 2] = 0; ge[k + 3] = 0;
+            fp[k + 3] = 0;
             if (depth < 0) {
               const n = hash(c * T + i + a0 * T, r * T + j - b0 * T, slice);
               if (open) {
@@ -315,7 +320,17 @@ export function createView2d(canvas) {
                 px[k] = sky[0] * v; px[k + 1] = sky[1] * v; px[k + 2] = sky[2] * v; px[k + 3] = 255;
                 continue;
               }
-              const v = depth === -3 ? 3 + 2 * n : depth === -2 ? 5 : 10 + 6 * n;
+              if (depth <= -2) {
+                // Unseen (or not made yet, which is unseen too): slate tiles with a diagonal hatch, fixed to the map
+                // and bordered per cell, the same whether rock or open.
+                const gx = c * T + i + a0 * T, gy = r * T + j - b0 * T;
+                const line = ((gx + gy) % 4 + 4) % 4 === 0, edge = i === 0 || j === 0;
+                const v = (line ? 40 : 26) + 5 * n - (edge ? 8 : 0);
+                px[k] = px[k + 1] = px[k + 2] = 0; px[k + 3] = 255;
+                fp[k] = v * 0.9; fp[k + 1] = v; fp[k + 2] = v * 1.25; fp[k + 3] = 255;
+                continue;
+              }
+              const v = 10 + 6 * n;
               px[k] = v * 1.15; px[k + 1] = v; px[k + 2] = v * 0.85; px[k + 3] = 255;
               continue;
             }
@@ -351,9 +366,11 @@ export function createView2d(canvas) {
       const x = minC * T, y = minR * T, dw = (maxC - minC + 1) * T, dh = (maxR - minR + 1) * T;
       texCtx.putImageData(img, 0, 0, x, y, dw, dh);
       glowCtx.putImageData(em, 0, 0, x, y, dw, dh);
+      fogCtx.putImageData(fg, 0, 0, x, y, dw, dh);
     } else {
       texCtx.putImageData(img, 0, 0);
       glowCtx.putImageData(em, 0, 0);
+      fogCtx.putImageData(fg, 0, 0);
     }
     return {a0, b0, slice};
   }
@@ -470,6 +487,7 @@ export function createView2d(canvas) {
       ctx.globalAlpha = 1;
     }
     ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(fog, left, top, cols * cellPx, rows * cellPx);
     // Brightness at a screen point, to dim far things like the cells are.
     const lit = (x, y) => Math.min(1, ambient + Math.max(light[0], light[1]) * Math.exp(-(((x - cx) ** 2 + (y - cy) ** 2) / (R * R))) * 1.1);
 
