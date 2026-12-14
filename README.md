@@ -5,7 +5,7 @@
 [![Build and deploy](https://github.com/jflakeee/dig/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/jflakeee/dig/actions/workflows/build.yml)
 [![Dependency audit](https://github.com/jflakeee/dig/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/jflakeee/dig/actions/workflows/security.yml)
 
-**데모:** [🎮 통합설계 시험판](https://jflakeee.github.io/dig/next/) · [🟫 2D 단면판](https://jflakeee.github.io/dig/2d/) · [클래식](https://jflakeee.github.io/dig/) · [📋 개발 기록](docs/map-systems-20261118.md) · [✅ 시각 검증 목록](https://jflakeee.github.io/dig/qa/visual-checklist/) · [🐛 문제 제보](https://github.com/jflakeee/dig/issues) · [⚙️ GitHub Actions](https://github.com/jflakeee/dig/actions)
+**데모:** [🎮 DIG 플레이](https://jflakeee.github.io/dig/) · [🟫 2D 단면판](https://jflakeee.github.io/dig/2d/) · [클래식](https://jflakeee.github.io/dig/classic/) · [📋 개발 기록](docs/map-systems-20261118.md) · [✅ 시각 검증 목록](https://jflakeee.github.io/dig/qa/visual-checklist/) · [🐛 문제 제보](https://github.com/jflakeee/dig/issues) · [⚙️ GitHub Actions](https://github.com/jflakeee/dig/actions)
 
 > 설치 없이 실행하는 1인칭 복셀 채굴 프로토타입입니다. 개발 중인 게임으로, 모바일 기기별 성능과 조작감은 달라질 수 있습니다.
 
@@ -13,12 +13,12 @@
 
 | 버전 | 실행 주소 |
 | --- | --- |
-| 클래식 | [현재 게임](https://jflakeee.github.io/dig/) |
-| 통합설계 시험판 · 자동 채굴과 중력 포탈 | [시험 플레이](https://jflakeee.github.io/dig/next/) |
-| 통합설계 시험판 · 2D 단면 그래픽 | [2D 플레이](https://jflakeee.github.io/dig/2d/) |
+| 통합설계판 · 자동 채굴과 중력 포탈 (정식, 2026-12-14 전환) | [플레이](https://jflakeee.github.io/dig/) (예전 `/dig/next/` 주소는 여기로 이동) |
+| 통합설계판 · 2D 단면 그래픽 | [2D 플레이](https://jflakeee.github.io/dig/2d/) |
+| 클래식 | [클래식](https://jflakeee.github.io/dig/classic/) |
 | 2026-11-25 보존판 | [클래식](https://jflakeee.github.io/dig/versions/2026-11-25/) · [4D 시제품](https://jflakeee.github.io/dig/versions/2026-11-25/dig-4d.html) |
 
-## 시험판 플레이 방법
+## 플레이 방법
 
 어둠 속에서 채굴 기계의 조명이 켜지면 레이저가 조준한 암석을 가열합니다. 블록 하나가 부서질 때마다 일반 암석이 1개 쌓입니다. 3개가 모이면 자동 제작이 시작되고 3초 뒤 암석을 소모해 기본 드릴을 장착합니다. 드릴이 전방에 장착되면 기체가 채굴하면서 자동 전진합니다. 화면을 드래그해 방향을 바꿀 수 있고 메뉴를 열어도 채굴은 계속됩니다.
 

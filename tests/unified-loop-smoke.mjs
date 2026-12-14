@@ -23,7 +23,7 @@ try {
     s.revision++;
     localStorage.setItem(k, JSON.stringify(s));
   }, [key, f]);
-  await page.goto(base + 'next/?seed=1854');
+  await page.goto(base + '?seed=1854');
   // The first drill is made and fitted on its own.
   await page.locator('#menu').waitFor({timeout: 60000});
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k))?.session, key);
