@@ -123,3 +123,19 @@ test('the 2D map remembers where it has looked: a rolled kind or a cut, nothing 
   again.setFlat(0, 0.5);
   assert.equal(again.seenAt(0, 0, 9), true, 'kept through a save');
 });
+
+// 2026-12-14: a chunk that is reset and made again is unseen again.
+test('a reset chunk forgets what was seen in it', async () => {
+  const { createWorld } = await import('../next/world.js');
+  const world = createWorld(true, () => 0, undefined, undefined, undefined, undefined, 9);
+  world.setFlat(0, 0.5);
+  const cell = [0, 0, 40];
+  world.stream([0.5, 0.5, 40.5]);
+  world.reveal(...cell);
+  assert.equal(world.seenAt(...cell), true);
+  const before = world.epochAt(...cell);
+  world.stream([0.5, 0.5, 400.5]);
+  world.stream([0.5, 0.5, 40.5]);
+  assert.equal(world.epochAt(...cell), before + 1, 'made again');
+  assert.equal(world.seenAt(...cell), false, 'and unseen');
+});
