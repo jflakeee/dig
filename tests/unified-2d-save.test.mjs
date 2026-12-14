@@ -28,3 +28,60 @@ test('a flat world cuts the plane cell and the save accepts it', async t => {
   // The off-plane cell itself was never cut in the world's record.
   await assert.rejects(commit(s.revision, {type: 'drill', cell: [1, 0, 8], cells: [[1, 0, 8]]}, session), /채굴 기록/);
 });
+
+// 2026-12-14: on the 2D map a block's kind is rolled at random the moment it
+// is first seen, kept in the world (and so the save), and paid when mined.
+test('a block seen on the 2D map gets a kind rolled at random once, kept through a save', async () => {
+  const { createWorld, seenYield } = await import('../next/world.js');
+  const cell = [0, 0, 9];
+  const kinds = new Set();
+  const random = Math.random;
+  try {
+    for (let i = 0; i < 40; i++) {
+      Math.random = () => (i + 0.5) / 40;
+      const world = createWorld(true, () => 0, undefined, undefined, undefined, undefined, 3);
+      world.setFlat(0, 0.5);
+      assert.equal(world.reveal(...cell), true);
+      const first = world.mineralAt(...cell);
+      Math.random = () => 0.999;
+      assert.equal(world.reveal(...cell), false, 'rolled once');
+      assert.deepEqual(world.mineralAt(...cell), first, 'and kept');
+      kinds.add(JSON.stringify(first));
+      // Saved and loaded, it is the same kind.
+      const again = createWorld(true, () => 0, undefined, undefined, world.snapshot(), undefined, 3);
+      assert.deepEqual(again.mineralAt(...cell), first);
+    }
+  } finally { Math.random = random; }
+  assert.ok(kinds.size > 3, 'the roll is not the seed: ' + kinds.size + ' kinds');
+  assert.equal(seenYield({seen: {5: ['nope', null, null, null]}}, 5), null, 'an unknown kind is ignored');
+});
+
+test('mining a seen block pays the kind it was seen as', async t => {
+  const { commit, readSave, saveKey } = await import('../next/save.js');
+  const { createWorld } = await import('../next/world.js');
+  const { variants } = await import('../next/minerals.js');
+  const data = new Map();
+  const original = ['navigator', 'localStorage'].map(k => Object.getOwnPropertyDescriptor(globalThis, k));
+  t.after(() => ['navigator', 'localStorage'].forEach((k, i) => {
+    if (original[i]) Object.defineProperty(globalThis, k, original[i]); else delete globalThis[k];
+  }));
+  Object.defineProperty(globalThis, 'localStorage', {configurable: true, value: {getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v)}});
+  Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {locks: {request: async (k, f) => f()}}});
+  data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1']}));
+  const world = createWorld(true, () => 0, undefined, undefined, undefined, undefined, 5);
+  world.setFlat(0, 0.5);
+  world.reveal(0, 0, 9);
+  // Whatever was rolled, make it gold to tell it from the seed's kind.
+  const snap = world.snapshot();
+  const owner = snap.chunks.find(c => c.seen);
+  const index = Number(Object.keys(owner.seen)[0]);
+  const gold = ['gold', variants.gold[0][0], null, null];
+  const loaded = createWorld(true, () => 0, undefined, undefined, {...snap, chunks: snap.chunks.map(c => c === owner ? {...c, seen: {[index]: gold}} : c)}, undefined, 5);
+  loaded.setFlat(0, 0.5);
+  assert.equal(loaded.mineralAt(0, 0, 9).base, 'gold');
+  const cut = loaded.cut([[0, 0, 9]]);
+  const session = {pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: loaded.snapshot()};
+  const before = readSave();
+  const s = await commit(before.revision, {type: 'drill', cell: cut[0], cells: cut}, session);
+  assert.equal((s.minerals.gold ?? 0) - (before.minerals?.gold ?? 0), 1);
+});

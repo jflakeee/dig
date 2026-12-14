@@ -95,12 +95,12 @@ export const stick = {radius: 56, dead: 10, rate: 3.6};
 export const spanOf = alpha => Math.min(72, Math.max(6, 16 * (alpha ?? alpha0) / alpha0));
 // Sight (2026-12-14): what a solid cell is stays unknown, whatever chunk it
 // is in, until the lamps reach it in a clear line from the hull; only then is
-// its kind read (world.mineralAt, which makes it). `from` is the hull's point,
+// its kind rolled at random and kept (world.reveal, 2026-12-14). `from` is the hull's point,
 // `radius` the lamps' reach in cells, `slice` the map's plane cell; `known`
 // collects cell keys. Returns how many cells were newly seen.
 export const sightRadius = viewReach => 3 + (viewReach ?? 15) * 0.35;
 export const cellKey = (x, y, z) => ((x + 1e5) * 2e5 + (y + 1e5)) * 2e5 + (z + 1e5);
-export function look(solid, from, axes, radius, known) {
+export function look(solid, from, axes, radius, known, seen = null) {
   const [ai, as] = axes.a, [bi, bs] = axes.b, [di] = axes.d;
   const slice = Math.floor(from[di]);
   const ha = as * from[ai], hb = bs * from[bi];
@@ -131,7 +131,7 @@ export function look(solid, from, axes, radius, known) {
         at(qa, qb);
         if (solid(p[0], p[1], p[2])) clear = false;
       }
-      if (clear) { known.add(key); added++; }
+      if (clear) { known.add(key); added++; at(a, b); seen?.(p[0], p[1], p[2]); }
     }
   return added;
 }
@@ -379,7 +379,7 @@ export function createView2d(canvas) {
     const lookKey = [world.version, axes.a, axes.d, sight, Math.floor(as * pos[ai] * 2), Math.floor(bs * pos[bi] * 2)].join('|');
     if (lookKey !== lookedAt) {
       lookedAt = lookKey;
-      knownCount += look((x, y, z) => world.solid(x, y, z), pos, axes, sight, known);
+      knownCount += look((x, y, z) => world.solid(x, y, z), pos, axes, sight, known, (x, y, z) => world.reveal?.(x, y, z));
     }
     const key = geometry + '|' + world.version + '|' + knownCount;
     if (key !== baked || bakedAt?.world !== world) {

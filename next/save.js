@@ -1,7 +1,7 @@
 import { maxCut } from './blocks.js';
 import { yieldAt, pureStore, storedPiece } from './pure.js';
 import { roll } from './roll.js';
-import { cellOwner, savedAir } from './world.js';
+import { cellOwner, savedAir, seenYield } from './world.js';
 import { mineralIds, variants, defaultVariant, rockVariantAt, mineralPiece } from './minerals.js';
 import { elementSymbols } from './elements.js';
 import { blockDiscovery, capsuleGuarantee, capsuleElement, specimenById, specimenUnits, specimenPiece, captureSeconds, capsuleForms } from './specimens.js';
@@ -825,6 +825,10 @@ function validSession(s) {
       (c.rained === undefined || (Number.isInteger(c.rained) && c.rained > 0 && c.rained <= rainMax && !c.x && !c.y && !c.z)) &&
       (c.scale === undefined || (Number.isFinite(c.scale) && c.scale >= 0.5 && c.scale <= 100)) &&
       (c.ejected === undefined || (Array.isArray(c.ejected) && c.ejected.every(validEjected))) &&
+      // Kinds the 2D map rolled when it first saw a block (world.js seenYield).
+      (c.seen === undefined || (c.seen && typeof c.seen === 'object' && !Array.isArray(c.seen) &&
+        Object.entries(c.seen).every(([k, v]) => /^\d+$/.test(k) && Number(k) < 32768 && Array.isArray(v) && v.length === 4 &&
+          v.every(x => x === null || typeof x === 'string')))) &&
       // Run-out lava and the basalt it cools into (docs/dig-portal-gravity-lava.md §4).
       (c.lava === undefined || (Array.isArray(c.lava) && c.lava.length <= 2048 && c.lava.every(e =>
         Array.isArray(e) && e.length === 2 && Number.isInteger(e[0]) && e[0] >= 0 && e[0] < 32768 && Number.isFinite(e[1])))) &&
@@ -1046,6 +1050,11 @@ function step(s, operation, session) {
       found = !Number.isSafeInteger(seed) ? {base: 'rock', companion: null}
         : s.front ? yieldAt(seed, chunk, epoch, index, s.trips ?? 0, s.layer, s.era, lawsOf(s.universe))
         : {base: 'rock', baseVariant: rockVariantAt(seed, chunk, epoch, index), companion: null};
+      // A block the 2D map has seen keeps the kind rolled then; the committed
+      // world's roll wins over a newer one (world.js seenYield).
+      const seen = s.front && Number.isSafeInteger(seed) &&
+        ((prior && (prior.epoch ?? 0) === epoch && seenYield(prior, index)) || seenYield(next, index));
+      if (seen) found = seen;
       // A fitted exchanger swallows a drilled block whole: one drill's share of
       // the cut, picked per cell by the seed (docs/dig-exchanger.md §4).
       if (type === 'drill' && s.front && swallowing(s) &&
