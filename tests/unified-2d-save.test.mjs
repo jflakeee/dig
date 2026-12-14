@@ -109,3 +109,17 @@ test('a block in a reset chunk is rolled again when seen', async () => {
   } finally { Math.random = random; }
   assert.ok(kinds.size > 3, kinds.size + ' kinds');
 });
+
+test('the 2D map remembers where it has looked: a rolled kind or a cut, nothing else', async () => {
+  const { createWorld } = await import('../next/world.js');
+  const world = createWorld(true, () => 0, undefined, undefined, undefined, undefined, 3);
+  world.setFlat(0, 0.5);
+  assert.equal(world.seenAt(0, 0, 0), true, 'the starting room was cut');
+  assert.equal(world.seenAt(0, 0, 9), false);
+  world.reveal(0, 0, 9);
+  assert.equal(world.seenAt(0, 0, 9), true);
+  assert.equal(world.seenAt(3, 0, 9), true, 'off the plane is the plane cell');
+  const again = createWorld(true, () => 0, undefined, undefined, world.snapshot(), undefined, 3);
+  again.setFlat(0, 0.5);
+  assert.equal(again.seenAt(0, 0, 9), true, 'kept through a save');
+});

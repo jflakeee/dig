@@ -917,8 +917,16 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     chunk.seen[index] = [v.base, v.baseVariant ?? null, v.companion ?? null, v.companionVariant ?? null];
     return true;
   }
+  // Whether the 2D map has seen a cell before: a kind rolled there, or cut open.
+  function seenAt(x, y, z) {
+    if (flat) [x, y, z] = onPlane(x, y, z);
+    const chunk = chunkAt(x, y, z, false);
+    if (!chunk) return false;
+    const index = localIndex(x, y, z);
+    return !!chunk.seen?.[index] || chunk.air.has(index);
+  }
   return {
-    mineralAt, reveal, setTrips, setSwallow, emit, steamNear, rainLeft, pureAt, storeAt, scaleAt,
+    mineralAt, reveal, seenAt, setTrips, setSwallow, emit, steamNear, rainLeft, pureAt, storeAt, scaleAt,
     seed,
     get elapsed() { return elapsed; },
     // Chunks inward now and at most so far, in the black hole only.

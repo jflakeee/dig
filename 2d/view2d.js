@@ -179,6 +179,9 @@ export function createView2d(canvas) {
   }
   resize();
   new ResizeObserver(resize).observe(canvas);
+  // Seen on this visit (look()), or before: a kind rolled for it or a cut made
+  // there, both kept in the saved world (world.seenAt).
+  const isKnown = (world, x, y, z) => known.has(cellKey(x, y, z)) || !!world.seenAt?.(x, y, z);
   // One cell's colour, or null when open. `glows` gets [r, g, b] emissive.
   function cellColor(world, x, y, z, minerals, out) {
     if (!world.solid(x, y, z)) {
@@ -191,7 +194,7 @@ export function createView2d(canvas) {
     out.mineral = null;
     out.lava = false;
     const heat = world.lavaHeat?.(x, y, z);
-    if (heat != null && (typeof heat === 'number' || known.has(cellKey(x, y, z)))) {
+    if (heat != null) {
       if (heat === 'basalt') out.rgb = [0.42 * g, 0.4 * g, 0.4 * g];
       else if (heat === 'water') out.rgb = [0.2 * g, 0.45 * g, 0.85 * g];
       else {
@@ -199,11 +202,6 @@ export function createView2d(canvas) {
         out.glow = [Math.min(1, 0.4 + heat), 0.25 + 0.3 * heat, 0.05];
         out.lava = true;
       }
-      return true;
-    }
-    // Not seen yet: plain dark rock, its kind not read.
-    if (!known.has(cellKey(x, y, z))) {
-      out.rgb = [stone[0] * g * 0.5, stone[1] * g * 0.5, stone[2] * g * 0.55];
       return true;
     }
     const found = minerals ? world.mineralAt(x, y, z) : null;
@@ -263,13 +261,16 @@ export function createView2d(canvas) {
         cell(c, r);
         if (Math.hypot(p[0] + 0.5 - origin[0], p[1] + 0.5 - origin[1], p[2] + 0.5 - origin[2]) > maxDrawn &&
             !world.hasChunk(chunkOf(p[0]), chunkOf(p[1]), chunkOf(p[2]))) depth = -2;
+        // Never seen by the machine (look()): nothing of it is shown, not even
+        // whether it is open, however wide the view (2026-12-14).
+        else if (!isKnown(world, p[0], p[1], p[2])) depth = -3;
         else if (cellColor(world, p[0], p[1], p[2], minerals, out)) {
           depth = 0; color = out.rgb; g = out.glow; m = out.mineral; at = p.slice(); lava = out.lava;
         }
         // Open: the sky above a planet's surface.
         const open = depth === -1 && sky && p[1] >= 0;
         const i = c + r * cols;
-        if (depth === 0) front[i] = 1;
+        if (depth === 0 || depth === -3) front[i] = 1;
         if (lava) hasGlow = true;
         info[i] = {depth, color, glow: g, mineral: m, at, lava, open};
         const sig = open ? -9 : depth < 0 ? depth : depth + 8 * Math.round((color[0] * 7 + color[1] * 13 + color[2] * 17) * 4096) +
@@ -314,7 +315,7 @@ export function createView2d(canvas) {
                 px[k] = sky[0] * v; px[k + 1] = sky[1] * v; px[k + 2] = sky[2] * v; px[k + 3] = 255;
                 continue;
               }
-              const v = depth === -2 ? 5 : 10 + 6 * n;
+              const v = depth === -3 ? 3 + 2 * n : depth === -2 ? 5 : 10 + 6 * n;
               px[k] = v * 1.15; px[k + 1] = v; px[k + 2] = v * 0.85; px[k + 3] = 255;
               continue;
             }
