@@ -47,8 +47,7 @@ const autoPowered = type => spare(save?.energy, energyCost[type] ?? 0, energyRes
 // Set while a fitted device waits for the reserve, shown in the HUD.
 let deviceWaiting = false;
 const lowPower = type => '에너지 부족 · 필요 ' + energyCost[type];
-import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, machineLength, wagonLength, crossingCars, wagonOffsets, pointsBack, wagonMeltSeconds, wagonRadius, wagonLookRadius } from './train.js';
-let crossing = null;
+import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, wagonOffsets, pointsBack, wagonMeltSeconds, wagonRadius, wagonLookRadius } from './train.js';
 import { mineralIds, mineralName, variantName, mineralPiece } from './minerals.js';
 import { craftRecipes, craftCost, affords, owned, hullRepairBelow, hullRepairFor, held } from './craft.js';
 import { elementSymbols } from './elements.js';
@@ -257,7 +256,6 @@ function newSeed(trips) {
   return fixedSeed === undefined ? undefined : (fixedSeed + trips) >>> 0;
 }
 function loadWorld() {
-  crossing = null;
   // A new or reloaded world starts a fresh chunk reference; arriving is not a crossing.
   lastChunk = '';
   crossPending = false;
@@ -1615,33 +1613,6 @@ function showUpgrades() {
       '부족 · ' + missing(chips).join(', '));
   });
 }
-// A small diagram of the train at the bottom left: the spherical machine, then
-// each spherical wagon with its fill, cars past the 16 m safe length marked.
-function showTrainStrip() {
-  const strip = el('train-strip');
-  const wagons = save?.wagons?.length ?? 0;
-  strip.hidden = !save?.front || !wagons;
-  if (strip.hidden) return;
-  const fills = carFill(save);
-  // While crossing a chunk boundary each car shows whether it is over yet;
-  // the strip keeps the result a second after the last car passes.
-  const states = crossing && crossingCars(save, crossing.traveled);
-  if (crossing && !crossing.doneAt && states.every(c => c !== 'pending')) crossing.doneAt = age;
-  if (crossing?.doneAt && age - crossing.doneAt > 1) crossing = null;
-  const passed = states ? states.filter(c => c === 'passed').length : 0, kept = states ? states.filter(c => c !== 'lost').length : 0;
-  const shape = fills.map(f => Math.round(f * 10)).join() + '|' + wagons + '|' + (crossing ? states.join() : '');
-  if (strip.dataset.shape === shape) return;
-  strip.dataset.shape = shape;
-  strip.replaceChildren(...fills.map((f, i) => {
-    const car = document.createElement('span');
-    car.className = (i === 0 ? 'car machine' : 'car' + (machineLength + wagonLength * i > safeLength ? ' risk' : '')) +
-      (crossing ? ' ' + states[i] : '');
-    car.style.setProperty('--fill', f);
-    return car;
-  }), ...(crossing ? [Object.assign(document.createElement('span'), {className: 'caption', textContent: '경계 통과 ' + passed + '/' + kept})] : []));
-  strip.setAttribute('aria-label', '열차 ' + trainLength(save) + ' m · 광물 ' + load(save) + ' / ' + capacity(save) +
-    (crossing ? ' · 경계 통과 ' + passed + '/' + kept : ''));
-}
 // The machine's own recovered memory, one recollection per body part found.
 // Changed history (docs/dig-time-travel.md §4): the causes held and not yet
 // chosen, then what was kept, destroyed and how often the world folded.
@@ -2071,7 +2042,6 @@ function hud(now = false) {
   else if (!menuTimer) menuTimer = setTimeout(showMenu, wait);
   showQuick();
   showViewMode();
-  showTrainStrip();
   if (save?.front) updateBadges();
   if (!panel) {
     el('reset-prompt').hidden = true;
@@ -2708,7 +2678,7 @@ let closer = null;
 // While the menu is open the scene behind it is out of reach for keys and
 // assistive tech too, except the alerts and the action bar.
 const behindMenu = () => [el('scene'), document.querySelector('header'), el('quick'), document.querySelector('aside'),
-  el('train-strip'), el('story-line'), el('sensor'), document.querySelector('.scene-overlay')].filter(Boolean);
+  el('story-line'), el('sensor'), document.querySelector('.scene-overlay')].filter(Boolean);
 // What happened while the menu was open, said once when it closes.
 let openedWith = null;
 // Fitting a piece moves it from storage to a slot; it is still a find.
@@ -3103,7 +3073,6 @@ function move(dt, speed = velocity) {
     // The portal's working radius grows with the machine; it may face any way.
     if (crossesOpening(portal, pos, next, bodyRadius(save), world.portalRadius(portal))) entered = portal;
   }
-  if (crossing) crossing.traveled += Math.hypot(...next.map((v, i) => v - pos[i])) * 0.5;
   pos = next;
   // Crossing into another chunk lets the far one collapse; a train over 16 m
   // loses the wagons left in it.
@@ -3111,8 +3080,6 @@ function move(dt, speed = velocity) {
   world.stream(pos);
   if (chunkKey !== lastChunk) {
     if (lastChunk && save?.wagons?.length && trainLength(save) > safeLength) crossPending = true;
-    // The strip shows each car passing the boundary in turn.
-    if (lastChunk && save?.wagons?.length) crossing = {traveled: 0, cars: crossingCars(save, 0)};
     lastChunk = chunkKey;
   }
   if (entered && portalSide(entered, pos) < 0) entered = false;
@@ -3675,7 +3642,6 @@ function frame(time) {
     if (save?.front) keepTurning(drawDt);
     trauma = Math.max(0, trauma - drawDt * 1.2);
     lastDraw = time;
-    if (crossing) showTrainStrip();
     showMicro();
     showMounting();
     showStory(drawDt);
