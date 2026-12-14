@@ -68,6 +68,28 @@ export function steerSide(side, yaw, pitch, dx, dy, facing = 1, held = 0) {
   const base = yawAlong(side) + (facing > 0 ? 0 : Math.PI);
   return [Math.atan2(Math.sin(base), Math.cos(base)), tilt, facing, held];
 }
+// Steering toward a stick direction (the drag stick, §5): `vx`, `vy` on
+// screen, up positive. The machine faces the stick's side once it leans
+// clearly that way, and tilts toward the stick's angle by at most `step`.
+// Returns [yaw, pitch, facing].
+export function steerToward(side, yaw, pitch, vx, vy, step, facing = 1) {
+  const f = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+  const along = side[1] * f[side[0]];
+  if (Math.abs(along) > 1e-3) facing = Math.sign(along);
+  let tilt = Math.atan2(f[1], Math.abs(along));
+  const n = Math.hypot(vx, vy);
+  if (n > 0) {
+    if (Math.abs(vx) > 0.25 * n && Math.sign(vx) !== facing) facing = Math.sign(vx);
+    const want = Math.atan2(vy, Math.abs(vx));
+    tilt += Math.max(-step, Math.min(step, want - tilt));
+  }
+  tilt = Math.max(-quarter, Math.min(quarter, tilt));
+  const base = yawAlong(side) + (facing > 0 ? 0 : Math.PI);
+  return [Math.atan2(Math.sin(base), Math.cos(base)), tilt, facing];
+}
+// The drag stick: its ring's radius and dead zone, in CSS pixels, and how
+// fast a full lean turns the machine (radians a second).
+export const stick = {radius: 56, dead: 10, rate: 2.6};
 // Cells across the short side of the screen for a lens half-angle: the
 // default lens shows 16, zooming in narrows to about 7, out up to 72.
 export const spanOf = alpha => Math.min(72, Math.max(6, 16 * (alpha ?? alpha0) / alpha0));
@@ -414,6 +436,7 @@ export function createView2d(canvas) {
       ctx.globalAlpha = 1;
     }
     drawPortalArrow(s, cx, cy, screen, w, h);
+    drawStick();
   }
 
   function drawWorldThings(s, now, screen, cellPx, lit, across) {
@@ -837,8 +860,9 @@ export function createView2d(canvas) {
     }
     if (!best) return;
     const [x, y] = screen(best.p.point);
-    const m = 40 * dpr;
-    if (x > m && x < w - m && y > m && y < h - m) return;
+    const m = 40 * dpr, r = best.p.radius * (last?.cellPx ?? 0);
+    // Any of its ring on screen: no arrow (it would sit on the portal).
+    if (x + r > m && x - r < w - m && y + r > m && y - r < h - m) return;
     const a = Math.atan2(y - cy, x - cx);
     const k = Math.min((w / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (h / 2 - m) / Math.abs(Math.sin(a) || 1e-6));
     const ex = cx + Math.cos(a) * k, ey = cy + Math.sin(a) * k;
@@ -854,6 +878,64 @@ export function createView2d(canvas) {
 
   // The view switch's label: cells across the short side, not a lens angle.
   render.lensLabel = alpha => Math.round(spanOf(alpha)) + '칸';
+  // The drag stick (§5): a press on the map sets its centre; leaning away
+  // steers the machine toward the lean, harder the further it goes. A
+  // second finger (pinch zoom) lets it go.
+  let grip = null;
+  const fingers = new Set();
+  canvas.addEventListener('pointerdown', e => {
+    fingers.add(e.pointerId);
+    grip = fingers.size === 1 ? {id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY} : null;
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (grip?.id === e.pointerId) { grip.x = e.clientX; grip.y = e.clientY; }
+  });
+  const letGo = e => { fingers.delete(e.pointerId); if (grip?.id === e.pointerId) grip = null; };
+  canvas.addEventListener('pointerup', letGo);
+  canvas.addEventListener('pointercancel', letGo);
+  window.addEventListener('blur', () => { fingers.clear(); grip = null; });
+  // The lean as [x, y up, 0–1 strength], or null inside the dead zone.
+  function stickLean() {
+    const vx = grip.x - grip.x0, vy = grip.y0 - grip.y, n = Math.hypot(vx, vy);
+    if (n < stick.dead) return null;
+    return [vx / n, vy / n, Math.min(1, (n - stick.dead) / (stick.radius - stick.dead))];
+  }
+  function drawStick() {
+    if (!grip) return;
+    const box = canvas.getBoundingClientRect();
+    const k = canvas.width / (box.width || 1);
+    const x0 = (grip.x0 - box.left) * k, y0 = (grip.y0 - box.top) * k, r = stick.radius * k;
+    const vx = grip.x - grip.x0, vy = grip.y - grip.y0, n = Math.hypot(vx, vy);
+    const reach = Math.min(n, stick.radius) / (n || 1);
+    const kx = x0 + vx * reach * k, ky = y0 + vy * reach * k;
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = 'rgba(10,14,16,0.35)';
+    ctx.strokeStyle = 'rgba(159,240,200,0.55)';
+    ctx.lineWidth = 2 * k;
+    ctx.beginPath();
+    ctx.arc(x0, y0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // The dead zone, and the knob under the finger.
+    ctx.beginPath();
+    ctx.arc(x0, y0, stick.dead * k, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(159,240,200,0.8)';
+    ctx.beginPath();
+    ctx.arc(kx, ky, 18 * k, 0, Math.PI * 2);
+    ctx.fill();
+    // An arrow on the rim where the machine is being turned to.
+    if (n >= stick.dead) {
+      const a = Math.atan2(vy, vx);
+      ctx.translate(x0 + Math.cos(a) * (r + 30 * k), y0 + Math.sin(a) * (r + 30 * k));
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(10 * k, 0); ctx.lineTo(-6 * k, -8 * k); ctx.lineTo(-6 * k, 8 * k);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
   // The velocity across the map only brings the hull back to it.
   render.constrain = (pos, velocity) => {
     if (!side || plane0 === null) return velocity;
@@ -866,8 +948,21 @@ export function createView2d(canvas) {
   // right turns the view left); in 2D the machine heads the way the finger
   // goes, so the sideways part is turned back.
   render.steer = (yaw, pitch, dx, dy, source) => {
-    if (source === 'drag') dx = -dx;
     if (!side) pickSide(yaw, null);
+    // With the stick held the drag's own turning is left out: the stick
+    // steers once a frame, with the arrow keys' call.
+    if (grip) {
+      if (source === 'drag') return [yaw, pitch];
+      const t = performance.now(), dt = Math.min(0.1, (t - (grip.at ?? t)) / 1000);
+      grip.at = t;
+      const lean = stickLean();
+      if (lean) {
+        let next;
+        [next, pitch, facing] = steerToward(side, yaw, pitch, lean[0], lean[1], stick.rate * lean[2] * dt, facing);
+        yaw = next;
+      }
+    }
+    if (source === 'drag') dx = -dx;
     let next;
     [next, pitch, facing, held] = steerSide(side, yaw, pitch, dx, dy, facing, held);
     return [next, pitch];

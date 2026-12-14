@@ -92,3 +92,31 @@ test('a flat world shows portals and takes items as on its plane, keeping their 
   world.setFlat(null);
   assert.deepEqual(world.portals()[0].point, raw);
 });
+
+import { steerToward } from '../2d/view2d.js';
+test('drag stick: leaning left turns the machine round, leaning up-left tilts it up while facing left', () => {
+  const side = [2, 1];
+  let [yaw, pitch, facing] = steerToward(side, 0, 0, -1, 0, 0.1, 1);
+  assert.equal(facing, -1);
+  for (let i = 0; i < 20; i++) [yaw, pitch, facing] = steerToward(side, yaw, pitch, -0.7, 0.7, 0.1, facing);
+  const f = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+  assert.ok(f[2] < -0.6 && f[1] > 0.6 && Math.abs(f[0]) < 1e-9, JSON.stringify(f));
+  // A lean mostly up keeps the facing.
+  [yaw, pitch, facing] = steerToward(side, yaw, pitch, 0.1, 1, 0.1, facing);
+  assert.equal(facing, -1);
+});
+
+test('a flat world is one plane of cells, the same at every depth across it, and cuts land on it', () => {
+  const world = createWorld(true, null, undefined, undefined, null, null, 11);
+  const plane = 0;
+  let solidCell = null;
+  for (let y = -6; y < 6 && !solidCell; y++) for (let z = -6; z < 6 && !solidCell; z++) if (world.solid(plane, y, z)) solidCell = [y, z];
+  assert.ok(solidCell);
+  world.setFlat(0, plane + 0.5);
+  const [y, z] = solidCell;
+  for (const x of [-9, -1, 3, 20]) assert.equal(world.solid(x, y, z), true, 'x ' + x);
+  assert.equal(world.dig(7, y, z), true);
+  for (const x of [-9, 0, 7]) assert.equal(world.solid(x, y, z), false);
+  world.setFlat(null);
+  assert.equal(world.solid(plane, y, z), false, 'the cut is the plane cell');
+});

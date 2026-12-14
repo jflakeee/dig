@@ -116,6 +116,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   })() : null;
   // Bumped whenever a cell is opened or a chunk is dropped, so a renderer knows to rebuild.
   let version = 0;
+  // The 2D build's plane (setFlat below); null in 3D.
+  let flat = null;
   let body = radius;
   let cached,
     center = [0, 0, 0],
@@ -217,6 +219,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     chunk.entered = true;
   }
   function dig(x, y, z, mined = true) {
+    if (flat) [x, y, z] = onPlane(x, y, z);
     const chunk = chunkAt(x, y, z, true);
     const index = localIndex(x, y, z);
     // Flowing lava cannot be cut; cooled basalt breaks away unpaid, so it is
@@ -273,11 +276,18 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     const active = portals();
     return simulate(state,dt,pos,speed,anchored,solid,(x,y,z) => dig(x,y,z,false),p => gravity(p,active),onContact);
   }
-  // A flat world (the 2D build, docs/dig-2d-view.md §8): one axis is
-  // ignored outside the world, so the game sees every portal's mouth and
-  // every loose item on the plane `at` along it. Inside (lava, gravity on
-  // debris) the true points stay in use. Null in the 3D build.
-  let flat = null;
+  // A flat world (the 2D build, docs/dig-2d-view.md §8): the map is the one
+  // plane of cells at `at` along `axis`, the same at every depth along it,
+  // so the hull, the drill and the HUD all meet a 2D grid. Cuts land on that
+  // plane, so the save stays the shared world's. Portals and loose items are
+  // seen on the plane; inside (lava flow, debris gravity) their true points
+  // stay in use. Null in the 3D build.
+  function onPlane(x, y, z) {
+    if (flat.axis === 0) x = flat.cell;
+    else if (flat.axis === 1) y = flat.cell;
+    else z = flat.cell;
+    return [x, y, z];
+  }
   const flatViews = new WeakMap();
   function flatView(p) {
     let view = flatViews.get(p);
@@ -293,7 +303,10 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     return view;
   }
   const gap = (p, q) => Math.hypot(...p.map((v, i) => (flat && i === flat.axis ? 0 : v - q[i])));
-  function setFlat(axis, at) { flat = axis === null ? null : {axis, at}; }
+  function setFlat(axis, at) {
+    const next = axis === null ? null : {axis, at, cell: Math.floor(at)};
+    if (JSON.stringify(next) !== JSON.stringify(flat)) { flat = next; version++; }
+  }
   function shownPortals() { return flat ? portals().map(flatView) : portals(); }
   function portals() {
     const result = hasMouth ? [initial] : [];
@@ -371,6 +384,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     return pull;
   }
   function solid(x,y,z) {
+    if (flat) [x, y, z] = onPlane(x, y, z);
     const c = chunkAt(x,y,z,true), index = localIndex(x,y,z);
     if (naturalSolid(c,x,y,z) && !c.air.has(index)) return true;
     if (!c.lava && !c.basalt && !c.water && !c.ore) return false;
@@ -801,12 +815,14 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   }
   // A molten cell of a lava chunk.
   function lavaAt(x, y, z) {
+    if (flat) [x, y, z] = onPlane(x, y, z);
     const c = chunkAt(x, y, z, false);
     return !!c && (molten(c, x, y, z) || (!!c.lava && flowOf(c).hot.has(localIndex(x, y, z))));
   }
   // How hot a molten cell still is: 1 for the core, falling to 0 as run-out
   // lava cools; null where there is none. Cooled basalt reads 'basalt'.
   function lavaHeat(x, y, z) {
+    if (flat) [x, y, z] = onPlane(x, y, z);
     const c = chunkAt(x, y, z, false);
     if (!c) return null;
     if (molten(c, x, y, z)) return 1;
@@ -835,6 +851,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     return best;
   }
   function mineralAt(x, y, z) {
+    if (flat) [x, y, z] = onPlane(x, y, z);
     const chunk = chunkAt(x, y, z, false);
     if (!chunk) return null;
     // Ore blocks are not cached: they come and go.
