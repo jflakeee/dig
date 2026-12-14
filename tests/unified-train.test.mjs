@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { trainLength, capacity, load, wagonsBeyondSafe, baseCapacity, wagonCapacity, wagonOffsets, pointsBack, wagonLoad, wagonLookRadius, wagonRadius } from '../next/train.js';
+import { trainLength, capacity, load, wagonsBeyondSafe, baseCapacity, wagonCapacity, wagonOffsets, pointsBack, wagonLoad, wagonLookRadius } from '../next/train.js';
 import { commit, readSave, saveKey, saveVersion } from '../next/save.js';
 import { createWorld } from '../next/world.js';
+import { bodyRadius } from '../next/upgrades.js';
 
 function mockStorage(t) {
   const data = new Map();
@@ -151,10 +152,9 @@ test('a wagon melting in lava takes only its own cargo', async t => {
   await assert.rejects(commit(s.revision, {type: 'melt-wagon', wagon: 'wagon-9'}), /녹을 화물칸이 없습니다/);
 });
 
-test('the cargo-hold upgrade draws each wagon wider, never touching the next', () => {
-  const sizes = [0, 1, 5, 100].map(n => wagonLookRadius({upgrades: {wagon: n}}));
-  assert.equal(sizes[0], wagonRadius);
-  assert.ok(sizes[1] > sizes[0] && sizes[2] > sizes[1]);
-  // Wagon centres lie 3 m (6 cells) apart.
-  assert.ok(sizes[3] * 2 < 6);
+test('a wagon is drawn at 90% of the machine hull', () => {
+  for (const body of [0, 3]) {
+    const s = {upgrades: {body, wagon: 5}};
+    assert.equal(wagonLookRadius(s), 0.9 * bodyRadius(s));
+  }
 });

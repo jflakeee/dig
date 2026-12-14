@@ -943,8 +943,8 @@ export function createView3d(canvas) {
   };
   const pieces = pool(new THREE.OctahedronGeometry(0.11, 0), dropMaterial, 256);
   const drones = pool(new THREE.OctahedronGeometry(0.12, 0), new THREE.MeshStandardMaterial({color: theme.drone, metalness: 0.7, roughness: 0.3, emissive: theme.signal, emissiveIntensity: 0}), 8);
-  // Cargo wagons: sealed steel spheres on the machine's path, as wide as
-  // their hold (the cargo-hold upgrade), warming in colour as they fill.
+  // Cargo wagons: sealed steel spheres on the machine's path at 90% of the hull,
+  // warming in colour as they fill.
   // They trail behind the lamps, so they glow faintly in their own colour.
   const wagonMaterial = new THREE.MeshStandardMaterial({metalness: 0.55, roughness: 0.4});
   wagonMaterial.onBeforeCompile = shader => {
