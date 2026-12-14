@@ -3236,8 +3236,13 @@ function fireDevices(dt) {
     const isMineral = (x, y, z) => { const m = world.mineralAt(x, y, z); return !!m && (m.base !== 'rock' || !!m.companion); };
     // Several weapons each take a block no other is already aiming at.
     const taken = new Set(aims.map(a => a.target.join()));
-    const cells = exposedCells(world, pos, Math.ceil(spec.range)), open = [];
-    for (let i = 0; i < cells.length; i += 3) if (!taken.has(cells[i] + ',' + cells[i + 1] + ',' + cells[i + 2])) open.push(cells[i], cells[i + 1], cells[i + 2]);
+    const cells = exposedCells(world, pos, Math.ceil(spec.range)), open = [], listed = new Set(taken);
+    // On a flat (2D) world every depth is the same map cell: each is taken
+    // once, on the plane, so two weapons never aim at the one cell.
+    for (let i = 0; i < cells.length; i += 3) {
+      const c = world.plane([cells[i], cells[i + 1], cells[i + 2]]), key = c.join();
+      if (!listed.has(key)) { listed.add(key); open.push(...c); }
+    }
     // A ringing block in range is the first target (docs/dig-resonance.md).
     const ring = resonantNow(save) && save.resonance.cell, ringKey = ring && ring.join();
     const ringOk = ring && !taken.has(ringKey) && world.solid(...ring) &&

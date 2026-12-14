@@ -139,3 +139,20 @@ test('a reset chunk forgets what was seen in it', async () => {
   assert.equal(world.epochAt(...cell), before + 1, 'made again');
   assert.equal(world.seenAt(...cell), false, 'and unseen');
 });
+
+// Regression (2026-12-14): the drill's blocker search walked every depth
+// across the 2D map's plane, so one map cell came back several times (at
+// depths whose large-block sizes differ) and one stroke outlined and cut
+// overlapping blocks. On a flat world each blocker is a distinct plane cell.
+test('a flat world finds each blocking map cell once, on the plane', async () => {
+  const { createWorld } = await import('../next/world.js');
+  const world = createWorld(true, () => 0, undefined, undefined, undefined, undefined, 1);
+  const p = [0.5, -8.5, 0.5];
+  assert.ok(world.blockers(p, 1.6).some(c => c[0] !== 0), '3D still walks every depth');
+  world.setFlat(0, 0.5);
+  const found = world.blockers(p, 1.6);
+  assert.ok(found.length > 0);
+  assert.ok(found.every(c => c[0] === 0), 'all on the plane');
+  assert.equal(new Set(found.map(c => c.join())).size, found.length, 'no cell twice');
+  assert.deepEqual(world.plane([3, 1, 2]), [0, 1, 2]);
+});

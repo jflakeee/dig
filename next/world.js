@@ -336,6 +336,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     const next = axis === null ? null : {axis, at, cell: Math.floor(at)};
     if (JSON.stringify(next) !== JSON.stringify(flat)) { flat = next; version++; }
   }
+  // A cell as the map holds it: moved onto a flat world's plane, else itself.
+  const plane = c => flat ? onPlane(...c) : [...c];
   function shownPortals() { return flat ? portals().map(flatView) : portals(); }
   function portals() {
     const result = hasMouth ? [initial] : [];
@@ -763,14 +765,20 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     }
     return {push,damage,impactPoint,swallowed};
   }
+  // On a flat world only the plane's cells are walked: every depth across
+  // it is the same map cell, and walking them all handed the drill the one
+  // cell several times, at depths whose large-block sizes differ, so one
+  // stroke outlined and cut overlapping blocks (2026-12-14).
   function blockers(p, radius = body) {
     const found = [];
-    for (let x = Math.floor(p[0] - radius); x <= p[0] + radius; x++)
-      for (let y = Math.floor(p[1] - radius); y <= p[1] + radius; y++)
-        for (let z = Math.floor(p[2] - radius); z <= p[2] + radius; z++) {
+    const span = i => flat?.axis === i ? [flat.cell, flat.cell] : [Math.floor(p[i] - radius), p[i] + radius];
+    const [[x0, x1], [y0, y1], [z0, z1]] = [0, 1, 2].map(span);
+    for (let x = x0; x <= x1; x++)
+      for (let y = y0; y <= y1; y++)
+        for (let z = z0; z <= z1; z++) {
           if (!solid(x, y, z)) continue;
           const dist = [x, y, z].reduce(
-            (sum, v, i) => sum + Math.max(v - p[i], 0, p[i] - v - 1) ** 2,
+            (sum, v, i) => sum + (flat?.axis === i ? 0 : Math.max(v - p[i], 0, p[i] - v - 1) ** 2),
             0,
           );
           if (dist < radius * radius) found.push([x, y, z]);
@@ -956,7 +964,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       flowTime += dt;
       while (flowTime >= flowStep) { flowTime -= flowStep; flowLava(); }
     },
-    hullContacts, debrisStep, fragments, snapshot, portals: shownPortals, setFlat, gravity, warehouseItems, takeNearby,
+    hullContacts, debrisStep, fragments, snapshot, portals: shownPortals, setFlat, plane, gravity, warehouseItems, takeNearby,
     ejected, syncEjected, takeEjected, setBody, portalRadius, microgravity, forming,
     hasChunk(x, y, z) { return chunks.has([x, y, z].join(',')); },
     get version() { return version; },
