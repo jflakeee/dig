@@ -1,5 +1,5 @@
-// Browser smoke for the 2D build (docs/dig-2d-view.md): it starts, the plane
-// and view switches work, and a resonant vein's countdown runs. The HUD asks
+// Browser smoke for the 2D build (docs/dig-2d-view.md): it starts with one
+// fixed map (no plane switch), the view switch works, and a resonant vein's countdown runs. The HUD asks
 // the renderer to project the vein's block (game.js showResonance): a
 // renderer without `project` once threw there every frame and froze the game
 // for good, since the frozen vein never ran out.
@@ -17,9 +17,7 @@ try {
   await page.locator('#menu').waitFor({timeout: 60000});
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k))?.session, key);
 
-  await page.locator('#plane-mode', {hasText: '측면'}).click();
-  await page.locator('#plane-mode', {hasText: '평면'}).waitFor();
-  await page.locator('#plane-mode').click();
+  assert.equal(await page.locator('#plane-mode').count(), 0, 'one fixed map: no plane switch');
   await page.locator('#view-mode').click();
   await page.locator('#view-mode', {hasText: '광역'}).waitFor();
   await page.locator('#view-mode').click();
@@ -38,7 +36,7 @@ try {
   await page.waitForFunction(t => document.getElementById('resonance').textContent !== t, first, {timeout: 5000});
 
   assert.deepEqual(errors, []);
-  console.log('2D build: plane and view switches, resonance countdown: passed.');
+  console.log('2D build: one map, view switch, resonance countdown: passed.');
 } finally {
   await browser.close();
 }

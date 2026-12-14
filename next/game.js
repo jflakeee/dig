@@ -3277,6 +3277,9 @@ function resonate() {
     const dir = offPath(f, ua, ub, Math.random(), Math.random());
     const d = reach + Math.random() * Math.max(0, resonanceFar - reach);
     const cell = pos.map((v, k) => Math.floor(v + dir[k] * d));
+    // On a flat renderer's plane, so a 2D view can reach it.
+    const plane = render.flat?.();
+    if (plane) cell[plane.axis] = Math.floor(plane.at);
     if (!world.solid(...cell)) continue;
     write({type: 'resonate', cell}, () => {
       discoveryNoticeUntil = age + 3;
@@ -3649,6 +3652,8 @@ function frame(time) {
   // third frame at 60 Hz and flickered between 30 and 20 fps.
   {
     const drawDt = Math.min(0.1, (time - lastDraw) / 1000);
+    // A flat renderer (2D) puts portals and loose items on its plane.
+    if (render.flat) { const f = render.flat(); world.setFlat(f ? f.axis : null, f?.at); }
     if (save?.front) keepTurning(drawDt);
     trauma = Math.max(0, trauma - drawDt * 1.2);
     lastDraw = time;
