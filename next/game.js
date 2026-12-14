@@ -5,7 +5,7 @@ import { formatNumber, setNotation, notation } from './numbers.js';
 import { clueSteps, withWarehouseLine } from './pure.js';
 import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
-import { legacyFound, legacyCode } from './legacy.js';
+import { legacyFound, legacyCode, editionHref } from './legacy.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells, crossesOpening, portalSide } from './world.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, echoStepOf, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
@@ -2886,7 +2886,7 @@ function showLegacy(extra) {
   el('legacy').hidden = !found.length;
   el('legacy-list').replaceChildren(...found.map(f => {
     const li = document.createElement('li');
-    li.append(Object.assign(document.createElement('a'), {href: f.url, textContent: f.label + ' · 보존판 열기'}));
+    li.append(Object.assign(document.createElement('a'), {href: editionHref(f.url, location.pathname), textContent: f.label + ' · 보존판 열기'}));
     return li;
   }));
 }

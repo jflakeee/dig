@@ -6,7 +6,8 @@ const base = process.env.DIG_BASE || 'http://127.0.0.1:4173/dig/';
 // Seed 1854 starts in rock and lands, on seed 1855, in a hazard-free origin whose
 // 26 neighbouring chunks are rock, so the timed drilling stretch never depends
 // on random caves, empty chambers or arrival hazards.
-const trial = base + 'next/?seed=1854';
+// The unified edition is the root; /next/ bookmarks forward to it.
+const trial = base + '?seed=1854';
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_BIN,
   headless: true,
@@ -177,7 +178,7 @@ try {
   const profile = await page.evaluate(() =>
     localStorage.getItem('dig-mines-v2'),
   );
-  await page.goto(base);
+  await page.goto(base + 'classic/');
   await page.waitForFunction(() =>
     document.querySelector('#hud').textContent.includes('Removed 3'),
   );
@@ -291,9 +292,14 @@ try {
     await page.evaluate((k) => localStorage.getItem(k), key),
     'broken-save',
   );
+  // An old trial bookmark lands on the root with its query and fragment.
+  const moved = await context.newPage();
+  await moved.goto(base + 'next/?seed=1854#x');
+  await moved.waitForURL(/\/dig\/\?seed=1854#x$/);
+  await moved.close();
   assert.deepEqual(errors, []);
   console.log(
-    'First craft, reload, automatic driving through menus, steering, ordinary boundary crossing, isolated reset and legacy bookmark passed.',
+    'First craft, reload, automatic driving through menus, steering, ordinary boundary crossing, isolated reset, legacy bookmarks and the /next/ forward passed.',
   );
 } finally {
   await browser.close();

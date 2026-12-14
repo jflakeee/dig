@@ -31,7 +31,7 @@ try {
       throw e;
     });
   };
-  await page.goto(base + 'next/?seed=1854');
+  await page.goto(base + '?seed=1854');
   await page.locator('#menu').waitFor({timeout: 60000});
   await page.waitForFunction(k => JSON.parse(localStorage.getItem(k))?.session, key);
 
