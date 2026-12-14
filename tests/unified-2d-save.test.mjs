@@ -85,3 +85,27 @@ test('mining a seen block pays the kind it was seen as', async t => {
   const s = await commit(before.revision, {type: 'drill', cell: cut[0], cells: cut}, session);
   assert.equal((s.minerals.gold ?? 0) - (before.minerals?.gold ?? 0), 1);
 });
+
+// 2026-12-14: a chunk that is reset and made again rolls its blocks afresh,
+// even at the same place: neither the seed nor the old roll comes back.
+test('a block in a reset chunk is rolled again when seen', async () => {
+  const { createWorld } = await import('../next/world.js');
+  const random = Math.random;
+  const cell = [0, 0, 40];
+  const kinds = new Set();
+  try {
+    const world = createWorld(true, () => 0, undefined, undefined, undefined, undefined, 9);
+    world.setFlat(0, 0.5);
+    for (let i = 0; i < 30; i++) {
+      world.stream([0.5, 0.5, 40.5]);
+      if (!world.solid(...cell)) world.stream([0.5, 0.5, 0.5]);
+      Math.random = () => (i * 7 % 30 + 0.5) / 30;
+      assert.equal(world.reveal(...cell), true, 'rolled again after reset ' + i);
+      kinds.add(JSON.stringify(world.mineralAt(...cell)));
+      // Leave far enough that the chunk is dropped and made again later.
+      world.stream([0.5, 0.5, 400.5]);
+      world.stream([0.5, 0.5, 0.5]);
+    }
+  } finally { Math.random = random; }
+  assert.ok(kinds.size > 3, kinds.size + ' kinds');
+});
