@@ -17,7 +17,7 @@ import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, tidySteps, sortTopic } from './vault.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize, resonanceSecondsOf } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
-import { readSave, commit, saveKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed, linkReady, swallowing, fluidCap } from './save.js';
+import { readSave, commit, saveKey, keepKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed, linkReady, swallowing, fluidCap } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, traderVoice, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid, volumeFree } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, fitted, drillInterval, sensorRange, anchorMass } from './equipment.js';
@@ -481,6 +481,20 @@ function showCredits() {
     : credit(save.credits) + (reserved ? ' (예약 ' + credit(reserved) + ')' : '');
   if (el('credits').textContent !== text) el('credits').textContent = text;
 }
+// The cargo row key a piece belongs to ("m:iron", "s:fluorite", "f:spoon").
+function cargoKeyOf(p) {
+  if (p.mineral) return 'm:' + p.mineral;
+  if (p.kind === 'capsule' || specimenById(p.kind)) return 's:' + p.kind;
+  return 'f:' + p.kind;
+}
+// How many of a cargo row kind the machine holds (0 = 없는 화물).
+function heldCount(key) {
+  const [src, kind] = key.split(':');
+  if (src === 'm') return held(save, kind);
+  if (src === 'c') return save.ceramic ?? 0;
+  if (src === 's') return save.specimens.filter(p => p.kind === kind).length;
+  return save.finds.filter(p => p.kind === kind).length + fitted(save).filter(f => f.piece?.kind === kind).length;
+}
 function showTrade() {
   const box = el('trade');
   box.hidden = !save?.front;
@@ -506,47 +520,53 @@ function showTrade() {
   const fullLeft = soldId ? Math.max(0, volumeFree - soldThisCycle(save, soldId)) : null;
   el('sell').textContent = sell ? '1개 판매 · ' + credit(sell[2]) + (soldId ? ' · 이번 주기 정가 남은 ' + num(fullLeft) + '개' : '') : '판매할 물품 없음';
   el('sell').disabled = !sell;
+  // One row per kind of cargo on offer: the market's price (구매) and the
+  // cheapest open lot of the same kind (경매구매), kinds not held first.
   const stock = marketStock(save.marketSeed, cycle, mineralIds, mineralName);
-  const buttons = stock.map(o => '구매 · ' + o.name + (o.durability ? ' (내구도 ' + o.durability + '%)' : '') + ' · ' + credit(o.price) +
-    traced(o.mineral ? {mineral: o.mineral} : o.item === 'ceramic' ? {ceramic: true} : {kind: o.item}));
-  syncRows(el('buy-list'), stock.map((o, i) => ({key: o.item, label: buttons[i], price: o.price})), () => {
-    const b = document.createElement('button');
-    b.onclick = () => {
-      const item = b.row.key;
+  const want = new Map();
+  const slot = (key, name) => want.get(key) ?? want.set(key, {key, name, offer: null, lot: null}).get(key);
+  for (const o of stock) slot(o.mineral ? 'm:' + o.mineral : 'c:' + o.item, o.name).offer = o;
+  for (const lot of lotsFor(save.marketSeed, cycle)) {
+    const own = save.bids.find(b => b.lot === lot.id)?.amount ?? 0, top = visibleRival(lot, save.marketTime);
+    const entry = {id: lot.id, piece: lot.piece, own, top, next: minimumBid(lot, save.marketTime, own), endsAt: lot.endsAt};
+    const row = slot(cargoKeyOf(lot.piece), lot.piece.mineral ? mineralName(lot.piece.mineral) : pieceName(lot.piece));
+    if (!row.lot || entry.own > row.lot.own || (!row.lot.own && entry.next < row.lot.next)) row.lot = entry;
+  }
+  const free = save.credits - reserved, full = load(save) >= capacity(save);
+  const wantRows = [...want.values()].map(r => ({...r, have: heldCount(r.key)}))
+    .map((r, i) => ({...r, order: (r.have ? 1 : 0) * 1000 + i})).sort((x, y) => x.order - y.order);
+  syncRows(el('want-list'), wantRows, () => {
+    const buy = Object.assign(document.createElement('button'), {type: 'button', className: 'buy'});
+    const bid = Object.assign(document.createElement('button'), {type: 'button', className: 'bid'});
+    const li = actionRow(buy, bid);
+    buy.onclick = () => {
+      if (blocked(buy, message)) return;
+      const item = li.row.offer?.item;
       const offer = marketStock(save.marketSeed, marketCycle(save.marketTime), mineralIds, mineralName).find(x => x.item === item);
       if (offer) write({type: 'buy', item, price: offer.price}, () => message(offer.name + ' 구매 · ' + credit(offer.price)));
     };
-    return b;
-  }, (b, r) => {
-    setText(b, r.label);
-    b.disabled = save.credits - reserved < r.price || (r.key.startsWith('m:') && load(save) >= capacity(save));
-  });
-  // Lots other machines list this cycle: visible top bid, my bid, time left.
-  const lots = lotsFor(save.marketSeed, cycle);
-  const lotRows = lots.map(lot => {
-    const own = save.bids.find(b => b.lot === lot.id)?.amount ?? 0, top = visibleRival(lot, save.marketTime);
-    const next = minimumBid(lot, save.marketTime, own);
-    return {key: lot.id, next, own, free: save.credits - reserved + own,
-      text: pieceName(lot.piece) + traced(lot.piece) + (lot.piece.durability ? ' · 내구도 ' + lot.piece.durability + '%' : '') +
-        ' · 추정 ' + credit(lot.estimate) + ' · 최고 ' + credit(Math.max(top, own)) + (own > top ? ' (나)' : ''),
-      left: ' · 마감까지 ' + Math.max(0, Math.ceil(lot.endsAt - save.marketTime)) + '초'};
-  });
-  // The countdown has its own span, so the bid button stays put as it ticks.
-  syncRows(el('lot-list'), lotRows, () => {
-    const bid = document.createElement('button');
-    const li = actionRow(bid);
-    li.firstChild.after(document.createElement('span'));
     bid.onclick = () => {
-      const {key, next} = li.row;
-      write({type: 'bid', lot: key, amount: next}, () => message('입찰 · ' + credit(next) + ' 예약'));
+      if (blocked(bid, message)) return;
+      const lot = li.row.lot;
+      if (lot) write({type: 'bid', lot: lot.id, amount: lot.next}, () => message('경매구매 입찰 · ' + credit(lot.next) + ' 예약'));
     };
     return li;
   }, (li, r) => {
-    setText(li.children[0], r.text);
-    setText(li.children[1], r.left);
-    const bid = li.lastChild;
-    setText(bid, (r.own ? '올려 입찰 · ' : '입찰 · ') + credit(r.next));
-    bid.disabled = r.free < r.next;
+    li.className = r.have ? 'owned' : '';
+    const lot = r.lot;
+    const text = r.name + (r.have ? ' · 보유 ' + num(r.have) : '') + (lot ? traced(lot.piece) +
+      (lot.piece.durability ? ' · 내구도 ' + lot.piece.durability + '%' : '') + ' · 최고 ' + credit(Math.max(lot.top, lot.own)) + (lot.own > lot.top ? ' (나)' : '') +
+      ' · 마감 ' + Math.max(0, Math.ceil(lot.endsAt - save.marketTime)) + '초' : '');
+    setText(li.firstChild, text);
+    li.firstChild.title = text;
+    const [buy, bid] = li.querySelectorAll('button');
+    const o = r.offer, roomless = o?.mineral && full;
+    setAction(buy, !o ? 'locked' : free < o.price || roomless ? 'short' : 'ready', o ? '구매 ' + num(o.price) : '구매',
+      !o ? '이번 주기 시장에 없는 물품입니다' : roomless ? '화물칸이 가득 찼습니다' : '크레딧 부족 · ' + credit(o.price));
+    buy.title = o ? '구매 · ' + o.name + ' · ' + credit(o.price) + traced(o.mineral ? {mineral: o.mineral} : {ceramic: true}) : '';
+    const canBid = lot && free + lot.own >= lot.next;
+    setAction(bid, !lot ? 'locked' : canBid ? 'ready' : 'short', lot ? (lot.own ? '올려 ' : '경매구매 ') + num(lot.next) : '경매구매',
+      !lot ? '이번 주기 경매에 나온 물품이 없습니다' : '크레딧 부족 · ' + credit(lot.next));
   });
   const auctions = auctionChoices();
   fillSelect(el('auction-source'), auctions.map(([value, label, estimate]) => [value, label + ' · 추정 ' + credit(estimate)]));
@@ -578,6 +598,7 @@ const missing = chips => chips.filter(c => c.need !== undefined && c.have < c.ne
 const elementShort = cost => Object.entries(cost).filter(([e, g]) => (save.elements[e] ?? 0) < g);
 // A short element is no longer a dead end: the action offers to decompose
 // what covers it first (docs: auto-decompose before research).
+const shortButton = (short, onlyElements) => onlyElements ? '분해 후 연구' : '부족';
 const shortLabel = (short, onlyElements) => short.join(', ') + ' 부족' + (onlyElements ? ' · 분해로 채우기' : '');
 // The confirm bar: one question, proceed or cancel.
 function ask(text, yes, labels = {yes: '분해 후 진행', no: '취소'}) {
@@ -662,15 +683,17 @@ function showTopics() {
   }, (li, {key: id}) => {
     const t = topics[id], act = li.lastChild;
     const done = studied(save, id), locked = t.needs && !studied(save, t.needs);
-    const chips = done ? [] : [...elementChips(researchCost(save, t.elements)), energyChip(t.energy), {label: studyTime(save, t.seconds) + '초'}];
+    const chips = done ? [] : [...elementChips(researchCost(save, t.elements)), energyChip(t.energy), {label: studyTime(save, t.seconds) + '초'},
+      ...(locked ? [{label: '선행 · ' + topics[t.needs].label}] : [])];
     const short = missing(chips);
     const state = done ? 'done' : job ? 'busy' : locked ? 'locked' : short.length ? 'short' : 'ready';
     li.className = state === 'ready' || done ? 'ready' : '';
     setText(li.firstChild, t.label + ' · ' + t.unlock);
     syncChips(li.children[1], chips);
-    setAction(act, state, done ? '완료' : job?.id === id ? '연구 중' : job ? '다른 연구 진행 중' : locked ? topics[t.needs].label + ' 먼저' :
-      short.length ? shortLabel(short, short.every(l => t.elements[l])) : '연구',
-      locked ? topics[t.needs].label + ' 연구를 먼저 마쳐야 합니다' : '부족 · ' + short.join(', '));
+    // Short labels keep the button beside the name; the chips and a tap say the rest.
+    setAction(act, state, done ? '완료' : job?.id === id ? '연구 중' : job ? '대기' : locked ? '잠김' :
+      short.length ? shortButton(short, short.every(l => t.elements[l])) : '연구',
+      locked ? topics[t.needs].label + ' 연구를 먼저 마쳐야 합니다' : job ? '다른 연구가 진행 중입니다' : shortLabel(short, short.every(l => t.elements[l])));
   });
 }
 // Equipment maintenance appears once part structure is studied: every worn piece, fitted or stored.
@@ -765,8 +788,9 @@ function showAutomation() {
       setText(at, '기준 ' + (save.repairBelow ?? 50) + '% ▸');
     }
     syncChips(li.children[1], chips);
-    setAction(li.lastChild, state, done ? (isOn(save, id) ? '켜짐 · 끄기' : '꺼짐 · 켜기') : job?.id === id ? '연구 중' : job ? '다른 연구 진행 중' :
-      short.length ? shortLabel(short, short.every(l => a.elements[l])) : '연구', '부족 · ' + short.join(', '));
+    setAction(li.lastChild, state, done ? (isOn(save, id) ? '켜짐' : '꺼짐') : job?.id === id ? '연구 중' : job ? '대기' :
+      short.length ? shortButton(short, short.every(l => a.elements[l])) : '연구',
+      job ? '다른 연구가 진행 중입니다' : shortLabel(short, short.every(l => a.elements[l])));
     if (done) li.lastChild.setAttribute('aria-pressed', String(isOn(save, id)));
   });
 }
@@ -977,17 +1001,34 @@ function showResearch() {
   const job = save.researchJob;
   el('research-status').textContent = job ? '· 분석 중' : save.research.length ? '· ' + save.research.length + '종 완료' : '';
   const open = owned.filter(k => !save.research.includes(k));
-  fillSelect(el('research-source'), open.map(k => [k, findById(k).name]));
-  const study = studies[el('research-source').value];
-  const studyCost = study && researchCost(save, study.cost);
-  const short = study && Object.entries(studyCost).filter(([e, g]) => (save.elements[e] ?? 0) < g);
   el('research-preview').textContent = job
     ? '분석 중 · ' + findById(job.kind).name + ' · 남은 ' + Math.max(0, Math.ceil(job.endsAt - save.marketTime)) + '초'
-    : study ? '필요 원소 ' + Object.entries(studyCost).map(([e, g]) => e + ' ' + g + ' g (보유 ' + massText(save.elements[e] ?? 0, e) + ')').join(' · ') +
-      '\n소요 ' + studyTime(save, study.seconds) + '초 · 완료하면 관측 특성과 안전 상태를 기록하고 경매 등록이 열립니다'
-    : '분석할 미지 물질이 없습니다.';
-  el('research-start').disabled = !!job || !study || !powered('research');
-  el('research-start').textContent = short?.length ? '원소 부족 · ' + short.map(([e]) => e).join(', ') + ' · 분해로 채우기' : !powered('research') ? lowPower('research') : '분석 시작 · 에너지 ' + energyCost.research;
+    : open.length ? '완료하면 관측 특성과 안전 상태를 기록하고 경매 등록이 열립니다' : '분석할 미지 물질이 없습니다.';
+  syncRows(el('study-list'), open.map(key => ({key})), () => {
+    const act = document.createElement('button');
+    act.dataset.ban = 'research';
+    const li = costRow(act);
+    act.onclick = () => {
+      const kind = li.row.key;
+      // Short only of element grams: offer to decompose for them first.
+      if (!save.researchJob && powered('research') && elementShort(researchCost(save, studies[kind].cost)).length)
+        return withElements(researchCost(save, studies[kind].cost), energyCost.research, findById(kind).name + ' 분석', () => startStudy(kind));
+      if (blocked(act, message)) return;
+      startStudy(kind);
+    };
+    return li;
+  }, (li, {key: kind}) => {
+    const study = studies[kind], act = li.lastChild;
+    const chips = [...elementChips(researchCost(save, study.cost)), energyChip(energyCost.research), {label: studyTime(save, study.seconds) + '초'}];
+    const short = missing(chips);
+    const state = job ? 'busy' : short.length ? 'short' : 'ready';
+    li.className = state === 'ready' ? 'ready' : '';
+    setText(li.firstChild, findById(kind).name);
+    syncChips(li.children[1], chips);
+    const onlyElements = short.length && short.every(l => l !== '에너지');
+    setAction(act, state, job?.kind === kind ? '분석 중' : job ? '대기' : short.length ? (onlyElements ? '분해 후 분석' : '부족') : '분석',
+      job ? '다른 분석이 진행 중입니다' : short.join(', ') + ' 부족' + (onlyElements ? ' · 분해로 채우기' : ''));
+  });
   const films = save.finds.filter(p => p.kind === 'memory_film').length;
   el('read-film').hidden = !save.research.includes('memory_film') || !films || save.memoryLog.length >= fragments.length;
   el('read-film').textContent = '기억막 판독 · ' + films + '장';
@@ -1350,9 +1391,11 @@ function showTrain() {
   const items = new Map();
   const add = (name, key, n = 1) => items.set(name, [key, (items.get(name)?.[1] ?? 0) + n]);
   for (const p of save.specimens) add('시료 · ' + pieceName(p), 's:' + p.kind);
-  for (const p of save.finds) add('물품 · ' + pieceName(p), findPiece(p.kind, p.variant) ? 'f:' + p.kind : null);
+  // Every find has a row key now (sell and auction need one); keep and
+  // decompose stay with the kinds the decomposer takes.
+  for (const p of save.finds) add('물품 · ' + pieceName(p), 'f:' + p.kind);
   (save.cargo ?? []).forEach((n, i) => n && add('물품 · ' + cargoNames[i], null, n));
-  if (save.ceramic) add('물품 · 세라믹', null, save.ceramic);
+  if (save.ceramic) add('물품 · 세라믹', 'c:ceramic', save.ceramic);
   for (const id of partIds) if (save.parts?.[id]) add('부품 · ' + parts[id].name, 'p:' + id, save.parts[id]);
   const rows = [...minerals, ...Array.from(items, ([name, [key, n]]) => [key, name + ' × ' + n])];
   const shown = (rows.length ? rows : [[null, '수집한 광물과 물품이 없습니다.']])
@@ -1361,20 +1404,19 @@ function showTrain() {
   showVault();
   syncRows(el('cargo-list'), shown, row => {
     if (!row.keep) return actionRow();
-    // The name opens the item's detail under the row; kept kinds are left
-    // out of "decompose everything".
+    // One line per kind: the name (opens the item's detail under the row),
+    // then 분해 · 보관 · 판매 · 경매. A button that does not apply stays in
+    // place, locked, and says why on tap, so the columns line up.
     const name = document.createElement('button');
     name.type = 'button';
     name.className = 'row-open';
-    const keep = document.createElement('button');
-    keep.className = 'keep';
-    // Decompose one of the kind: its first sub-kind that can be taken apart.
-    const split = document.createElement('button');
-    split.className = 'split';
+    const button = cls => Object.assign(document.createElement('button'), {type: 'button', className: cls});
+    const split = button('split'), keep = button('keep'), sell = button('sell'), auction = button('auction');
     const detail = document.createElement('ul');
     detail.className = 'item-detail';
     const li = document.createElement('li');
-    li.append(name, keep, split, detail);
+    li.className = 'cargo-row';
+    li.append(name, split, keep, sell, auction, detail);
     split.onclick = () => {
       if (blocked(split, message)) return;
       const first = itemChoices(li.row.keep).find(c => c.decompose);
@@ -1385,24 +1427,67 @@ function showTrain() {
       openItems.has(key) ? openItems.delete(key) : openItems.add(key);
       hud(true);
     };
-    keep.onclick = () => write({type: 'keep', key: li.row.keep, on: !save.keep.includes(li.row.keep)});
+    keep.onclick = () => {
+      if (blocked(keep, message)) return;
+      write({type: 'keep', key: li.row.keep, on: !save.keep.includes(li.row.keep)});
+    };
+    sell.onclick = () => {
+      if (blocked(sell, message)) return;
+      const first = itemChoices(li.row.keep).find(c => c.sell);
+      if (first) sellValue(first.sell, first.label);
+    };
+    auction.onclick = () => {
+      if (blocked(auction, message)) return;
+      const first = auctionChoicesOf(li.row.keep)[0];
+      if (first) auctionValue(first[0]);
+    };
     return li;
   }, (li, r) => {
     setText(li.firstChild, r.text);
-    const keep = li.querySelector('button.keep');
-    if (!keep) return;
-    const on = save.keep.includes(r.keep);
-    setText(keep, on ? '보관 중' : '보관');
-    keep.setAttribute('aria-pressed', String(on));
+    li.firstChild.title = r.text;
     const split = li.querySelector('button.split');
-    const can = itemChoices(r.keep).some(c => c.decompose);
-    split.hidden = !can;
-    if (can) setAction(split, powered('decompose') ? 'ready' : 'short', '분해', lowPower('decompose'));
+    if (!split) return;
+    const choices = itemChoices(r.keep);
+    const canSplit = choices.some(c => c.decompose);
+    setAction(split, !canSplit ? 'locked' : powered('decompose') ? 'ready' : 'short', '분해',
+      canSplit ? lowPower('decompose') : '분해할 수 없는 물품입니다');
+    const keep = li.querySelector('button.keep'), keepable = keepKey(r.keep), on = save.keep.includes(r.keep);
+    setAction(keep, keepable ? 'ready' : 'locked', on ? '보관 중' : '보관', '보관 표시를 할 수 없는 물품입니다');
+    keep.setAttribute('aria-pressed', String(on));
+    const sellable = choices.find(c => c.sell);
+    const sell = li.querySelector('button.sell');
+    setAction(sell, sellable ? 'ready' : 'locked', '판매', '지금 시세가 없는 물품입니다');
+    sell.title = sellable ? '1개 판매 · ' + credit(sellable.price) : '';
+    const lot = auctionChoicesOf(r.keep)[0];
+    const auction = li.querySelector('button.auction');
+    setAction(auction, lot ? 'ready' : 'locked', '경매', auctionBlock(r.keep));
+    auction.title = lot ? '경매 등록 · ' + lot[1] + ' · 추정 ' + credit(lot[2]) : '';
     const open = openItems.has(r.keep), detail = li.lastChild;
     li.firstChild.setAttribute('aria-expanded', String(open));
     detail.hidden = !open;
     if (open) showItemDetail(detail, r.keep);
   });
+}
+// The auction lots one cargo row can list ("m:iron" matches "m|iron|...").
+function auctionChoicesOf(keepKey) {
+  const [src, kind] = keepKey.split(':');
+  return auctionChoices().filter(([value]) => { const [s2, k2] = value.split('|'); return s2 === src && k2 === kind; });
+}
+function auctionBlock(keepKey) {
+  const [src, kind] = keepKey.split(':');
+  if (src === 'm') return '같은 광물 10개 묶음부터 경매에 올릴 수 있습니다';
+  if (src === 'f' && findById(kind)?.category === 'unknown' && !save.research.includes(kind)) return '분석을 마쳐야 경매에 올릴 수 있습니다';
+  return '경매에 올릴 수 없는 물품입니다';
+}
+function sellValue(value, label) {
+  const price = value && sellPrice(save, tradeOperation(value));
+  if (!price) return;
+  write({type: 'sell', ...tradeOperation(value), price}, () => message(label.replace(/ · \d+개( → .*)?$/, '') + ' 판매 · ' + credit(price)));
+}
+function auctionValue(value) {
+  const op = tradeOperation(value);
+  if (op.source === 'm') { op.count = Number(op.id); delete op.id; }
+  write({type: 'auction', ...op}, () => message('경매 등록 · 다른 시간대 채굴기의 입찰을 기다립니다'));
 }
 // Item detail: every sub-kind of one cargo row with its count, sale price
 // and what decomposing one would return, each with its own sell and
@@ -2564,13 +2649,9 @@ el('new-cycle').onclick = () => {
   });
 };
 el('sell-source').onchange = () => hud(true);
-el('research-source').onchange = () => hud(true);
-el('research-start').onclick = () => {
-  const kind = el('research-source').value;
-  if (!kind) return;
-  withElements(researchCost(save, studies[kind].cost), energyCost.research, findById(kind).name + ' 분석',
-    () => write({type: 'research', kind}, () => message('분석 시작 · ' + findById(kind).name)));
-};
+function startStudy(kind) {
+  write({type: 'research', kind}, () => message('분석 시작 · ' + findById(kind).name));
+}
 el('read-film').onclick = () => write({type: 'read-film'}, () => {
   // The fragment appears apart from ordinary messages and fades after a while.
   el('memory-line').textContent = fragments[save.memoryLog.at(-1)];
@@ -2609,10 +2690,7 @@ el('gamble-draw').onclick = () => {
 };
 el('auction').onclick = () => {
   const value = el('auction-source').value;
-  if (!value) return;
-  const op = tradeOperation(value);
-  if (op.source === 'm') { op.count = Number(op.id); delete op.id; }
-  write({type: 'auction', ...op}, () => message('경매 등록 · 다른 시간대 채굴기의 입찰을 기다립니다'));
+  if (value) auctionValue(value);
 };
 el('capture').onclick = () => {
   const pending = save?.captures?.[0];
@@ -2627,7 +2705,7 @@ el('patch-hull').onclick = () => write({type: 'patch-hull'}, () => {
 });
 el('fire-ceramic').onclick = () => write('fire-ceramic', () => message('암석 가열 완료 · 세라믹 1개'));
 // Buttons a running challenge forbids (docs/dig-challenges.md §4).
-for (const [id, ban] of [['repair', 'repair'], ['research-start', 'research'], ['read-film', 'research'], ['build-portal', 'research']]) el(id).dataset.ban = ban;
+for (const [id, ban] of [['repair', 'repair'], ['read-film', 'research'], ['build-portal', 'research']]) el(id).dataset.ban = ban;
 el('universe-reroll').onclick = () => write('reroll-laws', () => message('법칙 후보를 다시 뽑았습니다'));
 el('repair').onclick = () => { const before = save.drillMax; write('repair', () => {
   laserJob = null;

@@ -269,22 +269,6 @@ section {
   color: #9fd8d1;
   white-space: pre-line;
 }
-#lots-title {
-  margin: 10px 0 2px;
-  font-size: 0.9em;
-  color: #b9c4c2;
-}
-#lot-list {
-  margin: 4px 0;
-  padding-left: 20px;
-}
-#lot-list li button {
-  display: inline-block;
-  width: auto;
-  min-height: 36px;
-  padding: 6px 12px;
-  margin: 4px 0 4px 8px;
-}
 #auction-list, #trade-log {
   margin: 6px 0;
   padding-left: 20px;
@@ -299,14 +283,9 @@ section {
   font-size: 0.9em;
   color: #b9c4c2;
 }
-#research-source {
-  width: 100%;
-  min-height: 44px;
-  background: #192022;
-  color: #e9efed;
-  border: 1px solid #697574;
-  border-radius: 5px;
-  font: inherit;
+#want-title,
+#study-title {
+  margin: 10px 0 2px;
 }
 #research-preview {
   display: block;
@@ -1617,4 +1596,104 @@ body.monitors aside {
   top: calc(100% / 3 + 34px);
   left: calc(100% / 3 + 8px);
   right: calc(100% / 3 + 8px);
+}
+
+/* One line per menu item: the name (cut short with an ellipsis; its detail
+   or tap shows the rest), then its buttons, side by side on every screen. */
+#cargo-list li.cargo-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(4, auto);
+  align-items: center;
+  gap: 4px;
+}
+section #cargo-list li.cargo-row button.row-open {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#cargo-list li.cargo-row > button:not(.row-open),
+#want-list li > button,
+#study-list li > button,
+#topic-list li > button,
+#automation-list li > button {
+  display: inline-block;
+  width: auto;
+  min-width: 48px;
+  min-height: 40px;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: var(--text-s);
+  white-space: nowrap;
+}
+#cargo-list li.cargo-row > .item-detail {
+  grid-column: 1 / -1;
+}
+#want-list,
+#study-list {
+  margin: 4px 0 12px;
+  padding-left: 0;
+  list-style: none;
+}
+#want-list li,
+#study-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, auto);
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border-bottom: 1px solid #ffffff0d;
+}
+#want-list li > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#want-list li.owned > span {
+  color: var(--ink-dim);
+}
+/* Research rows: the name and its requirement chips on the left, the
+   button beside them on the same row. */
+#topic-list li,
+#automation-list li,
+#study-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "name thr act" "chips thr act";
+  column-gap: 4px;
+  align-items: center;
+}
+#topic-list,
+#automation-list {
+  padding-left: 0;
+  list-style: none;
+}
+#topic-list li,
+#automation-list li {
+  padding: 4px 0;
+  border-bottom: 1px solid #ffffff0d;
+}
+#topic-list li > span:first-child,
+#automation-list li > span:first-child,
+#study-list li > span:first-child {
+  grid-area: name;
+}
+#topic-list li > .chips,
+#automation-list li > .chips,
+#study-list li > .chips {
+  grid-area: chips;
+  margin: 2px 0 0;
+}
+#topic-list li > button:last-child,
+#automation-list li > button:last-child,
+#study-list li > button:last-child {
+  grid-area: act;
+}
+#automation-list li > button.threshold {
+  grid-area: thr;
+}
+#want-list li > button.buy {
+  min-width: 76px;
+}
+#want-list li > button.bid {
+  min-width: 96px;
 }
