@@ -14,7 +14,7 @@ import { freshLayout, validLayout } from './layout.js';
 import { studies, fragments } from './research.js';
 import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById, eternalDeaths } from './endings.js';
-import { trainLength, capacity, load, wagonsBeyondSafe, wagonCost, wagonRoom, safeLength, wagonClearance, wagonLoad } from './train.js';
+import { trainLength, capacity, load, wagonCost, wagonRoom, safeLength, wagonClearance, wagonLoad } from './train.js';
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
 import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
 import { maxLamps } from './lamps.js';
@@ -251,6 +251,45 @@ function dropWagons(s, lost) {
   if (!lost.length) return 0;
   s.wagons = s.wagons.filter(w => !lost.includes(w));
   return spendLoad(s, Math.max(0, load(s) - capacity(s)));
+}
+// The hold's pieces by kind and sub-species, rocks included.
+function cargoCounts(s) {
+  return Object.fromEntries(mineralIds.map(id => [id, {...variantCounts(s, id)}]));
+}
+// Most pieces a lost wagon scatters; the rest stay in the collapsed chunk.
+export const scatterMax = 64;
+// The pieces between two counts, one kind after another in turn so that a
+// capped scatter still shows every kind that was lost.
+function cargoLost(before, after) {
+  const piles = [];
+  for (const id of mineralIds)
+    for (const [variant, n] of Object.entries(before[id] ?? {})) {
+      const left = n - (after[id]?.[variant] ?? 0);
+      if (left > 0) piles.push({mineral: id, variant, left});
+    }
+  const pieces = [];
+  while (pieces.length < scatterMax && piles.some(p => p.left > 0))
+    for (const p of piles) if (p.left > 0 && pieces.length < scatterMax) { p.left--; pieces.push({mineral: p.mineral, variant: p.variant}); }
+  return pieces;
+}
+// Flings pieces out from `at` in every direction, into the loaded chunk
+// holding it; nothing is flung when that chunk is not in the saved world.
+// On a flat (2D) world they spread over the plane, `plane` being its axis.
+function scatterCargo(session, at, tag, pieces, plane = null) {
+  const key = at.map(v => Math.floor((Math.floor(v) + 15) / 32));
+  const state = session?.world?.chunks?.find(c => c.x === key[0] && c.y === key[1] && c.z === key[2]);
+  if (!state || !pieces.length) return;
+  const seed = session.world.seed ?? 0;
+  state.ejected ??= [];
+  pieces.forEach((what, i) => {
+    // An even spread over the sphere (or the plane's circle), jittered, at 2 to 3.5 cells a second.
+    const z = plane === null ? 1 - 2 * (i + roll(seed, tag + i + ':z')) / pieces.length : 0;
+    const turn = (plane === null ? i * 2.39996 : (i / pieces.length) * 2 * Math.PI) + roll(seed, tag + i + ':a');
+    const r = Math.sqrt(Math.max(0, 1 - z * z)), pace = 2 + 1.5 * roll(seed, tag + i + ':p');
+    const across = [r * Math.cos(turn) * pace, r * Math.sin(turn) * pace];
+    const speed = plane === null ? [across[0], z * pace, across[1]] : [0, 1, 2].map(k => k === plane ? 0 : across.shift());
+    state.ejected.push({id: tag + ':' + i, point: [...at], speed, cooldown: 0.8, ...what});
+  });
 }
 // Takes `count` pieces off the load, rocks first, then minerals in list order.
 function spendLoad(s, count) {
@@ -1725,10 +1764,19 @@ function step(s, operation, session) {
         spendLoad(s, lost);
         break;
       }
-      case 'cross-chunk':
-        // Wagons 16 m or more behind are taken to be in the chunk that just collapsed.
-        if (trainLength(s) > safeLength) dropWagons(s, wagonsBeyondSafe(s));
+      case 'cross-chunk': {
+        // Only the wagons left in a chunk that just collapsed are lost, with
+        // the cargo that no longer fits; the rest of the train stays. That
+        // cargo bursts out in every direction from `at`, the edge of the kept
+        // world nearest the lost wagons, and lies there to be collected again.
+        const lost = operation?.wagons;
+        if (!Array.isArray(lost) || lost.some(w => typeof w !== 'string')) throw Error('잃은 화물칸 정보가 올바르지 않습니다.');
+        const gone = s.wagons.filter(w => lost.includes(w));
+        const before = cargoCounts(s);
+        dropWagons(s, gone);
+        if (gone.length && vector(operation?.at)) scatterCargo(session, operation.at, 'wagon:' + gone[0] + ':' + s.revision, cargoLost(before, cargoCounts(s)), [0, 1, 2].includes(operation.plane) ? operation.plane : null);
         break;
+      }
       case 'bid': {
         // Only an open lot of the current cycle; the bid must top the visible
         // bid and the player's own, and the difference must be free credit.

@@ -47,7 +47,7 @@ const autoPowered = type => spare(save?.energy, energyCost[type] ?? 0, energyRes
 // Set while a fitted device waits for the reserve, shown in the HUD.
 let deviceWaiting = false;
 const lowPower = type => '에너지 부족 · 필요 ' + energyCost[type];
-import { trainLength, capacity, load, wagonCost, safeLength, wagonsBeyondSafe, speedFactor, carFill, wagonOffsets, pointsBack, wagonMeltSeconds, wagonRadius, wagonLookRadius } from './train.js';
+import { trainLength, capacity, load, wagonCost, safeLength, wagonsInReset, speedFactor, carFill, wagonOffsets, pointsBack, wagonMeltSeconds, wagonRadius, wagonLookRadius } from './train.js';
 import { mineralIds, mineralName, variantName, mineralPiece } from './minerals.js';
 import { craftRecipes, craftCost, affords, owned, hullRepairBelow, hullRepairFor, held } from './craft.js';
 import { elementSymbols } from './elements.js';
@@ -240,8 +240,9 @@ let hull = 100;
 let hazardVisible = false;
 let discoveryNoticeUntil = 0;
 let laserJob = null;
-// Chunk the machine was last in, and whether a long-train crossing awaits saving.
-let lastChunk = '', crossPending = false;
+// Wagons caught in a chunk that just reset, awaiting saving, and the point
+// their cargo bursts out from.
+let crossLost = [], crossAt = null;
 // The path the wagons follow (newest first) and how long each has sat in lava.
 let trail = [], wagonHeat = [];
 const cellsPerMetre = 2;
@@ -257,8 +258,8 @@ function newSeed(trips) {
 }
 function loadWorld() {
   // A new or reloaded world starts a fresh chunk reference; arriving is not a crossing.
-  lastChunk = '';
-  crossPending = false;
+  crossLost = [];
+  crossAt = null;
   trail = [];
   wagonHeat = [];
   const session = save?.session;
@@ -1113,12 +1114,16 @@ function closeEnding() {
 // The wagons as drawn: each on the machine's path, front first, sized by the
 // cargo-hold upgrade and tinted by how full it is. Past the path's end (just
 // after a reload) they line up straight behind the heading.
-function wagonPoses() {
-  if (!save?.front || !save.wagons?.length) return [];
+// Each wagon's centre as drawn, front first.
+function wagonSpots() {
   const offsets = wagonOffsets(save).map(d => d * cellsPerMetre);
   const path = [pos, ...trail], tail = path[path.length - 1], back = forward(yaw, pitch);
   path.push(tail.map((v, i) => v - back[i] * (offsets[offsets.length - 1] + 1)));
-  const spots = pointsBack(path, offsets), fills = carFill(save).slice(1), radius = wagonLookRadius(save);
+  return pointsBack(path, offsets);
+}
+function wagonPoses() {
+  if (!save?.front || !save.wagons?.length) return [];
+  const spots = wagonSpots(), fills = carFill(save).slice(1), radius = wagonLookRadius(save);
   return spots.map((point, i) => point && {point, radius, fill: fills[i] ?? 0, heat: Math.min(1, (wagonHeat[i] ?? 0) / wagonMeltSeconds)}).filter(Boolean);
 }
 // Cargo train: length against the 16 m chunk side, cargo room and wagons.
@@ -1323,7 +1328,7 @@ function showTrain() {
   el('train-status').classList.toggle('risk', risk);
   el('train-status').textContent = '화물칸 ' + save.wagons.length + '량 · 열차 ' + length + ' m / 안전 ' + safeLength + ' m · 광물 ' +
     load(save) + ' / ' + capacity(save) + ' · 전진 속도 ' + pace + '%' + (save.leftBehind ? ' · 튕겨낸 광물 ' + save.leftBehind + '개' : '') +
-    (risk ? '\n16 m를 넘었습니다. 청크 경계를 지날 때 뒤쪽 화물칸 ' + wagonsBeyondSafe(save).length + '량과 그 화물을 잃을 수 있습니다.' : '');
+    (risk ? '\n16 m를 넘었습니다. 청크가 초기화될 때 그 청크 안에 있는 화물칸은 화물과 함께 잃습니다.' : '');
   const short = (save.minerals.iron ?? 0) < wagonCost.iron || save.rocks < wagonCost.rock;
   el('add-wagon').disabled = short;
   el('add-wagon').textContent = confirmLong ? '위험 확인 · ' + next + ' m로 연결' :
@@ -2314,7 +2319,7 @@ async function write(op, after) {
   hud();
   const type = op?.type ?? op;
   try {
-    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','take-stored','repair-hull','patch-hull','resonate','bounce','plant-seed','new-world'].includes(type)
+    let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','take-stored','repair-hull','patch-hull','resonate','bounce','plant-seed','new-world','cross-chunk'].includes(type)
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
     if (op?.type === 'transit') {
@@ -2361,7 +2366,7 @@ async function write(op, after) {
     }
     // Wagons gone without being uncoupled stayed behind in a collapsed chunk or a small portal.
     if ((save.wagons?.length ?? 0) < (before.wagons?.length ?? 0) && type !== 'remove-wagon') {
-      const text = '화물칸 ' + (before.wagons.length - save.wagons.length) + '량 소실 · 광물 ' + (load(before) - load(save)) + (type === 'melt-wagon' ? '개와 함께 용암에 녹음' : '개와 함께 남겨짐');
+      const text = '화물칸 ' + (before.wagons.length - save.wagons.length) + '량 소실 · 광물 ' + (load(before) - load(save)) + (type === 'melt-wagon' ? '개와 함께 용암에 녹음' : type === 'cross-chunk' ? '개 · 화물이 사방으로 튕겨 나감' : '개와 함께 남겨짐');
       message(text);
       // Mining messages follow quickly, so the loss also stays at the top for a while.
       discoveryNoticeUntil = age + 4;
@@ -3074,13 +3079,20 @@ function move(dt, speed = velocity) {
     if (crossesOpening(portal, pos, next, bodyRadius(save), world.portalRadius(portal))) entered = portal;
   }
   pos = next;
-  // Crossing into another chunk lets the far one collapse; a train over 16 m
-  // loses the wagons left in it.
-  const chunkKey = pos.map(v => Math.floor((Math.floor(v) + 15) / 32)).join();
-  world.stream(pos);
-  if (chunkKey !== lastChunk) {
-    if (lastChunk && save?.wagons?.length && trainLength(save) > safeLength) crossPending = true;
-    lastChunk = chunkKey;
+  // Crossing into another chunk resets the far ones; only the wagons that
+  // sit in a reset chunk are lost with it, wherever they are in the train.
+  const reset = world.stream(pos);
+  if (reset.length && save?.front && save.wagons?.length) {
+    const spots = wagonSpots(), lost = wagonsInReset(save, spots, reset, world.chunkKey);
+    if (lost.length) {
+      // The cargo flies out where the path leaves the kept chunks: the dug
+      // tunnel point nearest the first lost wagon that is still loaded.
+      const gone = new Set(reset), first = spots[save.wagons.indexOf(lost[0])];
+      const away = p => Math.hypot(...p.map((v, i) => v - first[i]));
+      if (!crossAt || gone.has(world.chunkKey(crossAt)))
+        crossAt = [pos, ...trail].filter(p => !gone.has(world.chunkKey(p))).reduce((best, p) => away(p) < away(best) ? p : best, pos);
+      crossLost = [...new Set([...crossLost, ...lost])];
+    }
   }
   if (entered && portalSide(entered, pos) < 0) entered = false;
   if (entered && portalSide(entered, pos) >= bodyRadius(save) && !busy) {
@@ -3470,9 +3482,13 @@ function tick(dt) {
     if (!move(dt,drift)) drift = [0,0,0];
     if (busy) return;
   }
-  if (crossPending) {
-    crossPending = false;
-    write({type: 'cross-chunk'});
+  if (crossLost.length && !busy) {
+    const wagons = crossLost, at = crossAt && [...crossAt];
+    crossLost = [];
+    crossAt = null;
+    // On the 2D map the cargo spreads over the map's own plane.
+    const plane = render.flat?.()?.axis;
+    write({type: 'cross-chunk', wagons, ...(at ? {at} : {}), ...([0, 1, 2].includes(plane) ? {plane} : {})});
     return;
   }
   // Researched automations press their buttons, twice a second.

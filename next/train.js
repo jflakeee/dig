@@ -6,7 +6,7 @@ import { level, bodyRadius } from './upgrades.js';
 // drone hold and storage and do not count. All numbers are trial values.
 export const machineLength = 2;      // metres
 export const wagonLength = 3;
-export const safeLength = 16;        // one chunk side
+export const safeLength = 16;        // one chunk side: a train this short never reaches a reset chunk
 // Holds are ten times the first trial values (2026-11-29).
 export const baseCapacity = 1200;    // mineral pieces the machine carries
 export const wagonCapacity = 1200;   // a wagon holds as much as the machine (2026-11-29)
@@ -32,21 +32,14 @@ export function carFill(s) {
     return used / room;
   });
 }
-// Wagons whose rear end lies more than 16 m behind the machine's front.
-export function wagonsBeyondSafe(s) {
-  return (s?.wagons ?? []).filter((_, i) => machineLength + wagonLength * (i + 1) > safeLength);
-}
-// Each car's state while the train crosses a chunk boundary, front first:
-// 'passed' once its rear end is over, 'lost' when it lies past the 16 m safe
-// length (left in the collapsing chunk), otherwise 'pending'. `traveled` is
-// metres driven since the machine's front crossed.
-export function crossingCars(s, traveled) {
-  const wagons = s?.wagons?.length ?? 0;
-  return Array.from({length: wagons + 1}, (_, i) => {
-    const rear = machineLength + wagonLength * i;
-    if (i && rear > safeLength) return 'lost';
-    return traveled >= rear ? 'passed' : 'pending';
-  });
+// Wagons whose centre lies in a chunk that was just reset (collapsed) are
+// lost with it, wherever they sit in the train. `spots` are the wagons'
+// centres front first (null when unknown), `reset` the reset chunks' keys and
+// `keyOf` maps a point to its chunk key.
+export function wagonsInReset(s, spots, reset, keyOf) {
+  if (!reset?.length) return [];
+  const gone = new Set(reset);
+  return (s?.wagons ?? []).filter((_, i) => spots[i] && gone.has(keyOf(spots[i])));
 }
 // Wagons in lava (docs/dig-portal-gravity-lava.md §4): each wagon follows the
 // machine's path; one that stays in molten rock this long melts with its cargo.

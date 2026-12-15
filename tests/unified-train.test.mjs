@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { trainLength, capacity, load, wagonsBeyondSafe, baseCapacity, wagonCapacity, wagonOffsets, pointsBack, wagonLoad, wagonLookRadius } from '../next/train.js';
+import { trainLength, capacity, load, wagonsInReset, baseCapacity, wagonCapacity, wagonOffsets, pointsBack, wagonLoad, wagonLookRadius } from '../next/train.js';
 import { commit, readSave, saveKey, saveVersion } from '../next/save.js';
 import { createWorld } from '../next/world.js';
 import { bodyRadius } from '../next/upgrades.js';
@@ -22,7 +22,6 @@ test('the train is 2 m plus 3 m a wagon and carries 120 plus 80 a wagon', () => 
   assert.deepEqual([0, 4, 5].map(n => trainLength({wagons: wagons(n)})), [2, 14, 17]);
   assert.deepEqual([0, 2].map(n => capacity({wagons: wagons(n)})), [baseCapacity, baseCapacity + 2 * wagonCapacity]);
   assert.equal(load({rocks: 3, minerals: {iron: 2, gold: 1}}), 6);
-  assert.deepEqual(wagonsBeyondSafe({wagons: wagons(6)}), ['wagon-5', 'wagon-6']);
 });
 
 test('a full machine leaves mined pieces where they lie', async t => {
@@ -55,17 +54,59 @@ test('wagons need only materials, and past 16 m need confirmation', async t => {
   await assert.rejects(commit(s.revision, {type: 'add-wagon', confirm: true}), /재료가 부족/);
 });
 
-test('crossing a chunk with a train over 16 m loses the far wagons and the cargo that no longer fits', async t => {
+test('crossing a chunk loses only the wagons named as left in a reset chunk, with the cargo that no longer fits', async t => {
   const data = mockStorage(t);
   const full = baseCapacity + 6 * wagonCapacity;
   data.set(saveKey, JSON.stringify(drilling({wagons: wagons(6), wagonCount: 6,
     rocks: full - 50, minerals: {gold: 50}})));
-  let s = await commit(0, {type: 'cross-chunk'});
-  assert.deepEqual(s.wagons, wagons(4));
+  // No wagon in a reset chunk: even a 20 m train keeps every wagon.
+  let s = await commit(0, {type: 'cross-chunk', wagons: []});
+  assert.deepEqual(s.wagons, wagons(6));
+  s = await commit(s.revision, {type: 'cross-chunk', wagons: ['wagon-6', 'wagon-9']});
+  assert.deepEqual(s.wagons, wagons(5));
   assert.equal(load(s), capacity(s));
   assert.deepEqual([s.rocks, s.minerals.gold], [capacity(s) - 50, 50]);
-  s = await commit(s.revision, {type: 'cross-chunk'});
-  assert.deepEqual(s.wagons, wagons(4));
+  await assert.rejects(commit(s.revision, {type: 'cross-chunk'}), /화물칸 정보/);
+});
+
+test('a lost wagon\'s cargo bursts out in every direction, to be collected again', async t => {
+  const data = mockStorage(t);
+  const world = createWorld(false, undefined, undefined, undefined, undefined, undefined, 7);
+  const session = () => ({hull: 100, pos: [0.5, 0.5, 0.5], velocity: [0, 0, 0], drift: [0, 0, 0], yaw: 0, pitch: 0, sensor: false, entered: -1, world: world.snapshot()});
+  const start = JSON.stringify(drilling({wagons: wagons(2), wagonCount: 2, rocks: baseCapacity + 2 * wagonCapacity - 10, minerals: {gold: 10}}));
+  data.set(saveKey, start);
+  const at = [0.5, 0.5, 0.5];
+  const s = await commit(0, {type: 'cross-chunk', wagons: ['wagon-2'], at}, session());
+  assert.deepEqual(s.wagons, wagons(1));
+  const flung = s.session.world.chunks.flatMap(c => c.ejected ?? []).filter(e => e.id.startsWith('wagon:'));
+  // A full wagon's worth (rocks first) is lost; up to 64 of those pieces fly out.
+  assert.equal(flung.length, 64);
+  assert.ok(flung.every(e => e.mineral === 'rock' && Math.hypot(...e.speed) >= 2 && e.point.join() === at.join()));
+  // Every way: some go up, some down, some each side.
+  for (const k of [0, 1, 2]) assert.ok(flung.some(e => e.speed[k] > 1) && flung.some(e => e.speed[k] < -1), 'axis ' + k);
+  // On the 2D map they spread over the plane only.
+  data.set(saveKey, start);
+  const flat = await commit(0, {type: 'cross-chunk', wagons: ['wagon-2'], at, plane: 2}, session());
+  assert.ok(flat.session.world.chunks.flatMap(c => c.ejected ?? []).filter(e => e.id.startsWith('wagon:')).every(e => e.speed[2] === 0));
+});
+
+test('a wagon is lost only when its centre lies in a reset chunk, wherever it is in the train', () => {
+  const world = createWorld(false, undefined, undefined, undefined, undefined, undefined, 7);
+  const s = {wagons: wagons(9)};
+  // A straight run along x; wagon offsets are metres, two cells a metre.
+  const at = x => [x, 0.5, 0.5];
+  const spots = wagonOffsets(s).map(d => at(60 - d * 2));
+  // Into chunk x=2 (cells 49..80): chunk x=0 (cells -15..16) resets.
+  const reset = world.stream(at(60));
+  assert.deepEqual(reset, ['0,0,0']);
+  // Only wagons 8 and 9 (cells 13 and 7) sit in it; the rest of the 29 m train stays.
+  assert.deepEqual(wagonsInReset(s, spots, reset, world.chunkKey), ['wagon-8', 'wagon-9']);
+  // The same train folded back over itself stays in kept chunks: nothing is lost.
+  const folded = spots.map(([x]) => at(Math.max(x, 20)));
+  assert.deepEqual(wagonsInReset(s, folded, reset, world.chunkKey), []);
+  // Unknown positions and moves without a reset lose nothing.
+  assert.deepEqual(wagonsInReset(s, [null], reset, world.chunkKey), []);
+  assert.deepEqual(wagonsInReset(s, spots, [], world.chunkKey), []);
 });
 
 test('a portal too small for wagons leaves every wagon behind', async t => {
@@ -100,15 +141,6 @@ test('driving slows with a fuller hold and more wagons, never below 60%', async 
   assert.equal(speedFactor({rocks: 10000, minerals: {}, wagons: wagons(8)}), 0.6);
   assert.deepEqual(carFill({rocks: baseCapacity + wagonCapacity / 2, minerals: {}, wagons: wagons(2)}), [1, 0.5, 0]);
   assert.deepEqual(carFill({rocks: baseCapacity / 2, minerals: {}, wagons: []}), [0.5]);
-});
-
-test('cars pass a chunk boundary in turn and cars past 16 m are left behind', async () => {
-  const { crossingCars } = await import('../next/train.js');
-  const s = {wagons: wagons(5)};
-  assert.deepEqual(crossingCars(s, 0), ['pending', 'pending', 'pending', 'pending', 'pending', 'lost']);
-  assert.deepEqual(crossingCars(s, 5), ['passed', 'passed', 'pending', 'pending', 'pending', 'lost']);
-  assert.deepEqual(crossingCars(s, 14), ['passed', 'passed', 'passed', 'passed', 'passed', 'lost']);
-  assert.deepEqual(crossingCars({wagons: []}, 2), ['passed']);
 });
 
 test('a nearly full hold grows a wagon by itself, for its materials, without confirmation', async t => {
