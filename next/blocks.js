@@ -13,35 +13,89 @@ export const sizeLadder = [1, 2, 3, 4, 6];
 export const sizeOptions = scale => scale < 1.5 ? [1, 2, 3] : scale < 2.25 ? [2, 3, 4] : [3, 4, 6];
 // The largest cut one save takes: a 6×6×6 block.
 export const maxCut = 256;
-// `options` is the size list, or a function of the region's lowest corner
-// giving it: each chunk keeps the sizes of the body that first exposed it
-// (docs/dig-genre-mechanics.md §5), so growing never resizes what is in view.
-export function blockSize(seed, cell, options) {
-  const region = cell.map(v => Math.floor(v / regionSide));
-  if (typeof options === 'function') options = options(region.map(v => v * regionSide));
-  const sample = roll(seed ?? 0, 'block-size:' + region.join(','));
+// Grain (2026-12-15): a chunk made while the body is large is a scaled-up
+// chunk. Its base block is `grain` cells a side and its chunk is `grain`
+// chunks a side (world.js), so a large body meets the same world as a small
+// one, only larger. The grain is the largest ladder step at or under the
+// body's scale rounded, so it starts at 2 where the old sizes did (1.5).
+// Capped at 6 (a 216-cell block, within one save's 256).
+export const grainLadder = [1, 2, 3, 4, 6];
+export const grainFor = scale => grainLadder.filter(g => g <= Math.round(scale)).at(-1) ?? 1;
+// Cells a chunk has on a side, in blocks: a grain chunk has as many grain blocks.
+export const chunkBlocks = 32;
+// A grain chunk's sizes, in base blocks: 1·2·3 as at the start, as far as the
+// block stays within 6 cells a side.
+export const grainSizes = g => [1, 2, 3].filter(m => m * g <= 6);
+const pick = (sample, options) => {
   let edge = 0;
   for (let i = 0; i < options.length; i++) {
     edge += shares[i];
     if (sample < edge) return options[i];
   }
   return options.at(-1);
+};
+// The block frame of a cell: its size `k` and lowest corner `anchor`, and the
+// base block under it (`base` cells a side from `baseAnchor`; 1 and the cell
+// itself outside a grain chunk).
+// `options` is the size list, or a function of the region's lowest corner
+// (and the cell) giving it: each chunk keeps the sizes of the body that first
+// exposed it (docs/dig-genre-mechanics.md §5), so growing never resizes what
+// is in view. The function may instead give a grain frame {grain, origin}:
+// the cell's chunk is a grain chunk whose blocks are aligned to `origin`, its
+// lowest cell; sizes are then rolled per 12-block region of that chunk.
+export function blockFrame(seed, cell, options) {
+  const region = cell.map(v => Math.floor(v / regionSide));
+  if (typeof options === 'function') options = options(region.map(v => v * regionSide), cell);
+  if (Array.isArray(options)) {
+    const k = pick(roll(seed ?? 0, 'block-size:' + region.join(',')), options);
+    return {k, anchor: cell.map(v => Math.floor(v / k) * k), base: 1, baseAnchor: cell.slice()};
+  }
+  const {grain: g, origin} = options;
+  const at = cell.map((v, i) => Math.floor((v - origin[i]) / g));
+  const zone = at.map(v => Math.floor(v / regionSide));
+  let m = pick(roll(seed ?? 0, 'block-size:' + g + ':' + origin.join(',') + ':' + zone.join(',')), grainSizes(g));
+  let low = at.map(v => Math.floor(v / m) * m);
+  // A group that would run past the chunk's far side stays base blocks.
+  if (low.some(v => v < 0 || v + m > chunkBlocks)) { m = 1; low = at; }
+  const place = l => l.map((v, i) => origin[i] + v * g);
+  return {k: m * g, anchor: place(low), base: g, baseAnchor: place(at)};
 }
-// The aligned group of size k that holds `cell`, anchor (lowest corner) first.
-export function groupOf(cell, k) {
-  const anchor = cell.map(v => Math.floor(v / k) * k), out = [];
+export function blockSize(seed, cell, options) {
+  return blockFrame(seed, cell, options).k;
+}
+// The k×k×k cells from `anchor`, anchor first.
+export function cube(anchor, k) {
+  const out = [];
   for (let x = 0; x < k; x++)
     for (let y = 0; y < k; y++)
       for (let z = 0; z < k; z++) out.push([anchor[0] + x, anchor[1] + y, anchor[2] + z]);
   return out;
 }
-// The large block holding `cell`: its cells when the group is wholly solid
-// and larger than one cell, else null.
+// The aligned group of size k that holds `cell`, anchor (lowest corner) first.
+export function groupOf(cell, k) {
+  return cube(cell.map(v => Math.floor(v / k) * k), k);
+}
+// The whole block drawn at `cell`: its large block when wholly solid, else
+// its base block when wholly solid and more than one cell, else null.
+export function wholeBlock(solid, seed, cell, options) {
+  const f = blockFrame(seed, cell, options);
+  for (const [k, anchor] of [[f.k, f.anchor], [f.base, f.baseAnchor]]) {
+    if (k <= 1) continue;
+    const cells = cube(anchor, k);
+    if (cells.every(c => solid(...c))) return {k, cells, anchor};
+  }
+  return null;
+}
+// The block a cut of `cell` takes: the whole block, or what is left solid of
+// a grain chunk's base block (a cell cut alone, by lava or debris, never
+// leaves a base block in pieces to cut one at a time); null for one cell.
 export function bigBlock(solid, seed, cell, options) {
-  const k = blockSize(seed, cell, options);
-  if (k <= 1) return null;
-  const cells = groupOf(cell, k);
-  return cells.every(c => solid(...c)) ? {k, cells} : null;
+  const whole = wholeBlock(solid, seed, cell, options);
+  if (whole) return whole;
+  const f = blockFrame(seed, cell, options);
+  if (f.base <= 1) return null;
+  const cells = cube(f.baseAnchor, f.base).filter(c => solid(...c));
+  return cells.length ? {k: f.base, cells, anchor: f.baseAnchor} : null;
 }
 // Cells a cut takes: each chosen cell, or its whole large block; at most `cap`.
 export function expandCut(solid, seed, cells, options, cap = maxCut) {

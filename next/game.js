@@ -65,9 +65,10 @@ import { zoomMax, viewAngle, zoomTo, nextMode, modeOf, viewLabels } from './view
 for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, e => e.preventDefault(), {passive: false});
 // Block sizes per region: the scale its chunk was first seen with, else the
 // body's scale now (a chunk not loaded yet will take it when it appears).
+// A scaled chunk gives its grain frame instead (blocks.js blockFrame).
 const blockOptions = () => {
   const now = bodyRadius(save) / baseRadius;
-  return corner => sizeOptions(world.scaleAt(corner) ?? now);
+  return (corner, cell) => world.grainAt(cell) ?? sizeOptions(world.scaleAt(corner) ?? now);
 };
 const el = (id) => document.getElementById(id);
 // The three.js renderer by default; the Canvas 2D ray tracer with ?renderer=2d
@@ -274,6 +275,8 @@ function loadWorld() {
   laserJob = null;
   hull = session?.hull ?? 100;
   world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer, save?.arrivalBeyond, save?.era ?? 'now', formScale(save), save?.universe);
+  // Chunks made before the first frame take the body's size too.
+  if (save) world.setBody(bodyRadius(save));
   pos = session?.pos ?? [0.5, 0.5, 0.5];
   velocity = session?.velocity ?? [0, 0, 0];
   drift = session?.drift ?? [0,0,0];
@@ -3240,7 +3243,7 @@ function strokeTargets(cells) {
   const seen = new Set(), out = [];
   for (const cell of cells) {
     const whole = bigBlock(world.solid, world.seed, cell, blockOptions());
-    const corner = whole ? whole.cells[0] : cell, key = corner.join() + ':' + (whole?.k ?? 1);
+    const corner = whole ? whole.anchor : cell, key = corner.join() + ':' + (whole?.k ?? 1);
     if (seen.has(key)) continue;
     seen.add(key);
     if (!(whole ? whole.cells : [cell]).some(exposed)) continue;
@@ -3308,7 +3311,7 @@ function fireDevices(dt) {
     if (!target) continue;
     // A weapon locks on first: the target is outlined for a moment, then hit.
     const whole = bigBlock(world.solid, world.seed, target, blockOptions());
-    aims.push({kind: piece.kind, mount: slot, target, corner: whole ? whole.cells[0] : target, size: whole?.k ?? 1, start: age, at: age + aimSeconds});
+    aims.push({kind: piece.kind, mount: slot, target, corner: whole ? whole.anchor : target, size: whole?.k ?? 1, start: age, at: age + aimSeconds});
   }
   for (const aim of aims.filter(a => age >= a.at && !busy)) {
     aims.splice(aims.indexOf(aim), 1);
