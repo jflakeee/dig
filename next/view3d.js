@@ -19,7 +19,7 @@ import { stoneCount, stoneVariant, stonePlanes } from './rock-shapes.js';
 import { mineralTint } from './minerals.js';
 import { isSeam, seamReach } from './pure.js';
 import { forward, portalFrame } from './world.js';
-import { blockSize, groupOf } from './blocks.js';
+import { blockFrame, cube } from './blocks.js';
 import { createDust } from './dust.js';
 import { roll } from './roll.js';
 import { alpha0, perspectiveLimit, lensK, lensRadius, cornerAngle, facesNeeded, faceSize, lensPixelsPer90, panes } from './viewmode.js';
@@ -228,7 +228,8 @@ export function portalPull(pos, portals, chunkOf, inside = false, scale = 1) {
   if (inside) return 1;
   let pull = 0;
   for (const p of portals) {
-    if (p.exit || !p.chunk.every((n, i) => chunkOf(Math.floor(pos[i])) === n)) continue;
+    const at = pos.map(v => chunkOf(Math.floor(v)));
+    if (p.exit || !p.chunk.every((n, i) => at[i] >= n && at[i] < n + (p.span ?? 1))) continue;
     const distance = Math.hypot(...p.point.map((v, i) => v - pos[i]));
     pull = Math.max(pull, 1 - distance / (8 * Math.max(1, scale)));
   }
@@ -533,15 +534,21 @@ export function createView3d(canvas) {
     // Large blocks are drawn once, as one stone k times the size, in the
     // colour of their anchor cell; their other cells are skipped.
     // Each group is judged once per rebuild: whole (drawn big, once) or not.
-    const groups = new Map();
+    // A scaled chunk's base block that is not part of a whole large one is
+    // drawn the same way, at its own size.
+    const groups = new Map(), drawn = new Set();
     const big = (x, y, z) => {
-      const k = blockSize(world.seed, [x, y, z], options);
-      if (k <= 1) return null;
-      const key = k + ':' + [x, y, z].map(v => Math.floor(v / k) * k).join();
-      if (groups.has(key)) return groups.get(key) && {done: true};
-      const cells = groupOf([x, y, z], k), whole = cells.every(c => world.solid(...c));
-      groups.set(key, whole);
-      return whole ? {k, cells} : null;
+      const f = blockFrame(world.seed, [x, y, z], options);
+      for (const [k, anchor] of [[f.k, f.anchor], [f.base, f.baseAnchor]]) {
+        if (k <= 1) continue;
+        const key = k + ':' + anchor.join();
+        if (!groups.has(key)) groups.set(key, cube(anchor, k).every(c => world.solid(...c)));
+        if (!groups.get(key)) continue;
+        if (drawn.has(key)) return {done: true};
+        drawn.add(key);
+        return {k, cells: [anchor]};
+      }
+      return null;
     };
     for (let i = 0; i < cells.length; i += 3) {
       let x = cells[i], y = cells[i + 1], z = cells[i + 2];

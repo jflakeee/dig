@@ -1,4 +1,4 @@
-import { maxCut } from './blocks.js';
+import { maxCut, grainLadder } from './blocks.js';
 import { yieldAt, pureStore, storedPiece } from './pure.js';
 import { roll } from './roll.js';
 import { cellOwner, savedAir, seenYield } from './world.js';
@@ -838,7 +838,7 @@ function validPiece(p) {
     (p.kind === 'capsule' ? specimenUnits('capsule', null, p.element) !== null && (p.form === undefined || !!capsuleForms[p.form])
       : specimenUnits(p.kind, p.variant) !== null);
 }
-function validSession(s) {
+export function validSession(s) {
   const w = s?.world;
   return (s?.hull === undefined || (Number.isFinite(s.hull) && s.hull > 0 && s.hull <= 100)) && vector(s?.pos) && vector(s.velocity) && (s.drift === undefined || vector(s.drift)) && Number.isFinite(s.yaw) && Number.isFinite(s.pitch) &&
     typeof s.sensor === 'boolean' && Number.isInteger(s.entered) && s.entered >= -1 &&
@@ -863,6 +863,13 @@ function validSession(s) {
       (c.surface === undefined || (c.surface === true && c.y === 0)) &&
       (c.rained === undefined || (Number.isInteger(c.rained) && c.rained > 0 && c.rained <= rainMax && !c.x && !c.y && !c.z)) &&
       (c.scale === undefined || (Number.isFinite(c.scale) && c.scale >= 0.5 && c.scale <= 100)) &&
+      // A scaled chunk (world.js makeGrain): its grain, the aligned lowest
+      // chunk it grows from, and the chunk that rolled it, all within it.
+      (c.grain === undefined ? c.macro === undefined && c.lead === undefined : grainLadder.includes(c.grain) && c.grain > 1 &&
+        vector(c.macro, Number.isSafeInteger) && vector(c.lead, Number.isSafeInteger) &&
+        (c.base === undefined || ['rock','cave','empty','warehouse','loose','lava'].includes(c.base)) &&
+        [c.x, c.y, c.z].every((n, i) => c.macro[i] % c.grain === 0 && n >= c.macro[i] && n < c.macro[i] + c.grain &&
+          c.lead[i] >= c.macro[i] && c.lead[i] < c.macro[i] + c.grain)) &&
       (c.ejected === undefined || (Array.isArray(c.ejected) && c.ejected.every(validEjected))) &&
       // Kinds the 2D map rolled when it first saw a block (world.js seenYield).
       (c.seen === undefined || (c.seen && typeof c.seen === 'object' && !Array.isArray(c.seen) &&
@@ -894,7 +901,7 @@ function validSession(s) {
       Array.isArray(c.remaining) && c.remaining.length === 6 && c.remaining.every(n => Number.isInteger(n) && n >= 0 && n <= 1024) &&
       Array.isArray(c.faces) && c.faces.length <= 6 && c.faces.every(f =>
         f && vector(f.chunk, Number.isSafeInteger) && vector(f.point) && [0,1,2].includes(f.axis) &&
-        [-1,1].includes(f.sign) && (f.normal === undefined || (vector(f.normal) && Math.abs(Math.hypot(...f.normal) - 1) < 1e-6)) && f.exit === false && Number.isFinite(f.ready) && Number.isFinite(f.cleared) &&
+        [-1,1].includes(f.sign) && (f.span === undefined || grainLadder.includes(f.span)) && (f.normal === undefined || (vector(f.normal) && Math.abs(Math.hypot(...f.normal) - 1) < 1e-6)) && f.exit === false && Number.isFinite(f.ready) && Number.isFinite(f.cleared) &&
         (f.cause === undefined || ['initial','mined','debris','random'].includes(f.cause)) &&
         Number.isFinite(f.radius) && f.radius > 0 && Number.isFinite(f.strength) && f.strength >= 0 &&
         beyondKinds.includes(f.beyond)));

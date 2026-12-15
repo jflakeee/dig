@@ -203,13 +203,15 @@ export function createView2d(canvas) {
     return false;
   }
   // One cell's colour, or null when open. `glows` gets [r, g, b] emissive.
-  function cellColor(world, x, y, z, minerals, out) {
+  // `h` is the cell that sets its shade: a scaled chunk's base block shades
+  // all its cells alike, from its anchor, so it reads as one block.
+  function cellColor(world, x, y, z, minerals, out, h = [x, y, z]) {
     if (!world.solid(x, y, z)) {
       // Molten core is not solid to the hull but still lava.
       if (world.lavaAt?.(x, y, z)) { out.glow = [1, 0.36, 0.1]; out.rgb = [0.85, 0.3, 0.08]; out.lava = true; out.mineral = null; return true; }
       return false;
     }
-    const g = 0.82 + 0.36 * hash(x, y, z);
+    const g = 0.82 + 0.36 * hash(h[0], h[1], h[2]);
     out.glow = null;
     out.mineral = null;
     out.lava = false;
@@ -226,7 +228,7 @@ export function createView2d(canvas) {
     }
     const found = minerals ? world.mineralAt(x, y, z) : null;
     const tint = found ? mineralTint(found.base) : [1, 1, 1];
-    const k = found?.ore ? 0.55 + 0.25 * hash(x + 7, y, z) : 1;
+    const k = found?.ore ? 0.55 + 0.25 * hash(h[0] + 7, h[1], h[2]) : 1;
     out.rgb = [stone[0] * g * k * 1.12 * tint[0], stone[1] * g * k * 1.01 * tint[1], stone[2] * g * k * 0.86 * tint[2]];
     if (found) {
       out.mineral = found.companion ? mineralTint(found.companion) : null;
@@ -278,22 +280,32 @@ export function createView2d(canvas) {
         // depth 0: rock; −1: open; −2: not made yet. Past the play view's
         // reach only chunks already made are read, so a wide view never
         // makes new ones (their portals and timers).
-        let depth = -1, color = null, g = null, m = null, at = null, lava = false;
+        let depth = -1, color = null, g = null, m = null, at = null, lava = false, block = null;
         cell(c, r);
         if (Math.hypot(p[0] + 0.5 - origin[0], p[1] + 0.5 - origin[1], p[2] + 0.5 - origin[2]) > maxDrawn &&
             !world.hasChunk(chunkOf(p[0]), chunkOf(p[1]), chunkOf(p[2]))) depth = -2;
         // Never seen by the machine (look()): nothing of it is shown, not even
         // whether it is open, however wide the view (2026-12-14).
         else if (!isKnown(world, p[0], p[1], p[2])) depth = -3;
-        else if (cellColor(world, p[0], p[1], p[2], minerals, out)) {
-          depth = 0; color = out.rgb; g = out.glow; m = out.mineral; at = p.slice(); lava = out.lava;
+        else {
+          // A scaled chunk's base block (world.baseBlock): its anchor, and
+          // where this cell sits in it on screen, so its grain runs on across
+          // the block's cells.
+          const base = world.baseBlock?.(p[0], p[1], p[2]);
+          if (cellColor(world, p[0], p[1], p[2], minerals, out, base?.anchor)) {
+            depth = 0; color = out.rgb; g = out.glow; m = out.mineral; at = p.slice(); lava = out.lava;
+            if (base) {
+              const da = p[ai] - base.anchor[ai], db = p[bi] - base.anchor[bi], n = base.grain - 1;
+              block = {key: base.anchor.join(), seed: base.anchor, col: as > 0 ? da : n - da, row: bs > 0 ? n - db : db};
+            }
+          }
         }
         // Open: the sky above a planet's surface.
         const open = depth === -1 && sky && p[1] >= 0;
         const i = c + r * cols;
         if (depth === 0 || depth <= -2) front[i] = 1;
         if (lava) hasGlow = true;
-        info[i] = {depth, color, glow: g, mineral: m, at, lava, open};
+        info[i] = {depth, color, glow: g, mineral: m, at, lava, open, block};
         const sig = open ? -9 : depth < 0 ? depth : depth + 8 * Math.round((color[0] * 7 + color[1] * 13 + color[2] * 17) * 4096) +
           (m ? 0.25 : 0) + (g ? 0.5 : 0) + (lava ? 0.125 : 0);
         if (!(sig === sigs[i])) {
@@ -321,8 +333,18 @@ export function createView2d(canvas) {
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < cols; c++) {
         if (redraw && !redraw[c + r * cols]) continue;
-        const {depth, color, glow: g, mineral, at, lava, open} = info[c + r * cols];
-        const seed = at ? at[0] * 31 + at[1] * 17 + at[2] * 7 : c * 13 + r * 29;
+        const {depth, color, glow: g, mineral, at, lava, open, block} = info[c + r * cols];
+        const from = block?.seed ?? at;
+        const seed = from ? from[0] * 31 + from[1] * 17 + from[2] * 7 : c * 13 + r * 29;
+        // Texel offsets inside a base block, and a faint seam where it meets
+        // another solid block (not between its own cells).
+        const bi0 = block ? block.col * T : 0, bj0 = block ? block.row * T : 0;
+        const other = (cc, rr) => {
+          if (!block || cc < 0 || rr < 0 || cc >= cols || rr >= rows) return false;
+          const o = info[cc + rr * cols];
+          return o?.depth === 0 && o.block?.key !== block.key;
+        };
+        const seamUp = other(c, r - 1), seamDown = other(c, r + 1), seamLeft = other(c - 1, r), seamRight = other(c + 1, r);
         const openUp = depth === 0 && !solidAt(c, r - 1), openDown = depth === 0 && !solidAt(c, r + 1);
         const openLeft = depth === 0 && !solidAt(c - 1, r), openRight = depth === 0 && !solidAt(c + 1, r);
         for (let j = 0; j < T; j++)
@@ -352,7 +374,7 @@ export function createView2d(canvas) {
               continue;
             }
             // Grain: two scales of noise and a faint stratum.
-            const n1 = hash(i >> 1, j >> 1, seed), n2 = hash(i, j, seed + 1);
+            const n1 = hash((i + bi0) >> 1, (j + bj0) >> 1, seed), n2 = hash(i + bi0, j + bj0, seed + 1);
             const strata = Math.sin((at[1] * T + j) * 0.9 + n1 * 0.8) * 0.05;
             let lum = 0.78 + 0.22 * n1 + 0.14 * n2 + strata;
             // Bevel: lit top-left edges, shadowed bottom-right edges facing open cells.
@@ -360,6 +382,8 @@ export function createView2d(canvas) {
             if (openLeft && i < e) lum *= 1.2;
             if (openDown && j >= T - e) lum *= 0.55;
             if (openRight && i >= T - e) lum *= 0.7;
+            if ((seamUp && j === 0) || (seamLeft && i === 0)) lum *= 0.8;
+            if ((seamDown && j === T - 1) || (seamRight && i === T - 1)) lum *= 0.88;
             let [cr, cg, cb] = color;
             // A companion mineral shows as grains.
             if (mineral && n2 > 0.8) [cr, cg, cb] = [stone[0] * 1.2 * mineral[0], stone[1] * 1.1 * mineral[1], stone[2] * mineral[2]];

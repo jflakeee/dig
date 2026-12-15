@@ -9,6 +9,7 @@ import { tableLayer } from './era.js';
 import { rollBeyond, arrivalKind, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainHeavy, rainStart, rainEvery, rainMax } from './beyond.js';
 import { layerEnv } from './layers.js';
 import { mineralIds, variants } from './minerals.js';
+import { grainFor } from './blocks.js';
 // One cell is half a metre. Coordinates name a voxel by its lower corner.
 export const radius = 0.92;
 export const exitMouth = [0.5, 0.5, -0.98];
@@ -66,6 +67,9 @@ export function portalRayDistance(portal, pos, ray, limit) {
 const side = 32;
 const chunkOf = (cell) => Math.floor((cell + 15) / side);
 export const microgravityChance = 0.25;
+// Whether a portal pulls in the chunk at chunk coordinates `at`: its own
+// chunk, or any chunk of the scaled chunk it opened in (`span` a side).
+export const portalHolds = (portal, at) => portal.chunk.every((n, i) => at[i] >= n && at[i] < n + (portal.span ?? 1));
 // Portals no longer wait for a cleared face: a new chunk rolls once whether a
 // portal will open on one of its faces, and when. For the last minute before
 // it opens the forming portal reads on the sensor as microgravity and pulls
@@ -148,41 +152,102 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     const key = [cx, cy, cz].join(',');
     cached = chunks.get(key);
     if (!cached && create) {
-      const epoch = generations.get(key) ?? 0;
-      const id = key + ':' + epoch;
-      // A fresh arrival lands in the terrain its portal reached (docs/dig-portal-gravity-lava.md §2).
-      const arriving = !tutorial && beyond && !saved && !cx && !cy && !cz && !epoch;
-      // Lava keeps off the origin; a portal onto lava lands beside it (docs §3).
-      const beside = !!lavaSide && !epoch && [cx, cy, cz].every((n, i) => n === lavaSide[i]);
-      let kind = arriving ? arrivalKind(beyond) : beside ? 'lava' : terrainKind(terrainRandom(id + ':kind'), era);
-      if (kind === 'lava' && !cx && !cy && !cz) kind = 'rock';
-      // An ice moon has no melt: open space instead.
-      if (kind === 'lava' && !layerEnv(layer).lava) kind = 'empty';
-      // The singularity is solid, all one pure substance (docs/dig-black-hole.md §4).
-      if (isVoid(layer) && voidDepth(seed, [cx, cy, cz]) >= singularity) kind = 'rock';
-      // A planet's ground ends at y = 0: the chunks above are open sky
-      // (docs/dig-exoplanets.md §5).
-      const planet = layerEnv(layer).body === 'planet';
-      if (planet && cy >= 1) kind = 'sky';
-      cached = makeChunk(cx, cy, cz, kind, kind === 'rock' ? 0 : Math.floor(terrainRandom(id + ':seed') * 0x100000000),
-        kind === 'warehouse' ? pureStore(seed, [cx, cy, cz], epoch, era) : null);
-      cached.epoch = epoch;
-      // The ground layer's chunks are open above the surface.
-      if (planet && cy === 0) cached.surface = true;
-      if (kind === 'loose') cached.ejected = looseLumps(seed, [cx, cy, cz], epoch, tableLayer(layer, era));
-      // A fresh arrival on a planet finds things lying on the surface.
-      if (planet && !tutorial && !saved && !cx && !cy && !cz && !epoch)
-        cached.ejected = [...(cached.ejected ?? []), ...surfaceFinds(seed, layer)];
-      // The body's scale when this chunk first appeared fixes its block sizes.
-      cached.scale = Math.round(body / radius * 100) / 100;
-      // The guaranteed tutorial entrance stands alone in its chunk.
-      if (!(tutorial && !cx && !cy && !cz) && kind !== 'lava' && kind !== 'sky') schedulePortal(cached, [cx, cy, cz], id + ':portal:');
-      let draw = 0;
-      if (!tutorial && hasMouth && cx===0 && cy===0 && cz===0 && !saved)
-        cached.hazard = arrivalHazard(() => terrainRandom(id + ':hazard:' + draw++));
+      const at = [cx, cy, cz], g = grainHere(at);
+      cached = scaledOf(at) ?? (g > 1 ? makeGrain(at, g) : makeOne(cx, cy, cz));
       chunks.set(key, cached);
+      if (cached.grain > 1) scaled.set(cached.grain + ':' + cached.macro.join(','), cached);
     }
     return cached;
+  }
+  // The grain a chunk made now takes (next/blocks.js grainFor): from the
+  // body's scale, but 1 in the tutorial and wherever the scaled chunk would
+  // reach the arrival chunk or its neighbours, which keep their own rules.
+  function grainHere(at) {
+    const g = tutorial ? 1 : grainFor(body / radius);
+    if (g <= 1) return 1;
+    const low = at.map(n => Math.floor(n / g) * g);
+    return low.every(n => n <= 1 && n + g - 1 >= -1) ? 1 : g;
+  }
+  // Scaled chunks (docs/dig-genre-mechanics.md §5-1): a chunk made while the
+  // body is large is one of g×g×g chunks from the aligned lowest one, all one
+  // chunk g times larger: one kind and shape, one portal roll, goods spread
+  // through it. Its chunks are made as they are reached, each from one
+  // already there (`scaled` holds one per scaled chunk still loaded); chunks
+  // made before it keep what they are. All of them are kept and dropped
+  // together (stream).
+  const scaled = new Map();
+  function scaledOf(at) {
+    for (const g of [2, 3, 4, 6]) {
+      const kin = scaled.get(g + ':' + at.map(n => Math.floor(n / g) * g).join(','));
+      if (kin) return makeGrain(at, g, kin);
+    }
+    return null;
+  }
+  function makeGrain(at, g, kin = null) {
+    const [cx, cy, cz] = at, key = at.join(','), epoch = generations.get(key) ?? 0;
+    const macro = kin?.macro ?? at.map(n => Math.floor(n / g) * g), lead = kin?.lead ?? at;
+    const isLead = !kin, id = key + ':' + epoch;
+    // The scaled chunk's kind and seed come from the chunk made first; a
+    // planet's sky and the singularity still hold in each of its chunks.
+    let whole = kin ? kin.base ?? kin.kind : terrainKind(terrainRandom(id + ':kind'), era);
+    if (whole === 'lava' && !layerEnv(layer).lava) whole = 'empty';
+    const chunkSeed = kin ? kin.seed : whole === 'rock' ? 0 : Math.floor(terrainRandom(id + ':seed') * 0x100000000);
+    const planet = layerEnv(layer).body === 'planet';
+    let kind = whole;
+    if (isVoid(layer) && voidDepth(seed, at) >= singularity) kind = 'rock';
+    if (planet && cy >= 1) kind = 'sky';
+    const store = kind === 'warehouse' && isLead ? pureStore(seed, at, epoch, era) : null;
+    const chunk = makeChunk(cx, cy, cz, kind, chunkSeed, store, g, macro);
+    chunk.epoch = epoch;
+    chunk.grain = g;
+    chunk.macro = macro;
+    chunk.lead = lead;
+    // What the scaled chunk is, for chunks made from this one later.
+    if (whole !== kind) chunk.base = whole;
+    // The goods float once, in the first chunk made.
+    if (kind === 'warehouse' && !isLead) chunk.items = [];
+    if (planet && cy === 0) chunk.surface = true;
+    if (kind === 'loose') chunk.ejected = looseLumps(seed, at, epoch, tableLayer(layer, era));
+    chunk.scale = Math.round(body / radius * 100) / 100;
+    if (isLead && kind !== 'lava' && kind !== 'sky') schedulePortal(chunk, macro, id + ':portal:', g);
+    return chunk;
+  }
+  function makeOne(cx, cy, cz) {
+    const key = [cx, cy, cz].join(',');
+    let made;
+    const epoch = generations.get(key) ?? 0;
+    const id = key + ':' + epoch;
+    // A fresh arrival lands in the terrain its portal reached (docs/dig-portal-gravity-lava.md §2).
+    const arriving = !tutorial && beyond && !saved && !cx && !cy && !cz && !epoch;
+    // Lava keeps off the origin; a portal onto lava lands beside it (docs §3).
+    const beside = !!lavaSide && !epoch && [cx, cy, cz].every((n, i) => n === lavaSide[i]);
+    let kind = arriving ? arrivalKind(beyond) : beside ? 'lava' : terrainKind(terrainRandom(id + ':kind'), era);
+    if (kind === 'lava' && !cx && !cy && !cz) kind = 'rock';
+    // An ice moon has no melt: open space instead.
+    if (kind === 'lava' && !layerEnv(layer).lava) kind = 'empty';
+    // The singularity is solid, all one pure substance (docs/dig-black-hole.md §4).
+    if (isVoid(layer) && voidDepth(seed, [cx, cy, cz]) >= singularity) kind = 'rock';
+    // A planet's ground ends at y = 0: the chunks above are open sky
+    // (docs/dig-exoplanets.md §5).
+    const planet = layerEnv(layer).body === 'planet';
+    if (planet && cy >= 1) kind = 'sky';
+    made = makeChunk(cx, cy, cz, kind, kind === 'rock' ? 0 : Math.floor(terrainRandom(id + ':seed') * 0x100000000),
+      kind === 'warehouse' ? pureStore(seed, [cx, cy, cz], epoch, era) : null);
+    made.epoch = epoch;
+    // The ground layer's chunks are open above the surface.
+    if (planet && cy === 0) made.surface = true;
+    if (kind === 'loose') made.ejected = looseLumps(seed, [cx, cy, cz], epoch, tableLayer(layer, era));
+    // A fresh arrival on a planet finds things lying on the surface.
+    if (planet && !tutorial && !saved && !cx && !cy && !cz && !epoch)
+      made.ejected = [...(made.ejected ?? []), ...surfaceFinds(seed, layer)];
+    // The body's scale when this chunk first appeared fixes its block sizes.
+    made.scale = Math.round(body / radius * 100) / 100;
+    // The guaranteed tutorial entrance stands alone in its chunk.
+    if (!(tutorial && !cx && !cy && !cz) && kind !== 'lava' && kind !== 'sky') schedulePortal(made, [cx, cy, cz], id + ':portal:');
+    let draw = 0;
+    if (!tutorial && hasMouth && cx===0 && cy===0 && cz===0 && !saved)
+      made.hazard = arrivalHazard(() => terrainRandom(id + ':hazard:' + draw++));
+    return made;
   }
   function localIndex(x, y, z) {
     return (((x + 15) & 31) * side + ((y + 15) & 31)) * side + ((z + 15) & 31);
@@ -190,26 +255,30 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   // A chunk's one random portal: whether, which way it faces, where and when
   // it opens. It may open anywhere inside the chunk, not only on a face
   // (docs/dig-world-expansion.md §3-1).
-  function schedulePortal(chunk, owner, id) {
+  // A scaled chunk rolls once, for all its `span` chunks a side.
+  function schedulePortal(chunk, owner, id, span = 1) {
     if (random(id + 'chance') >= portalChance * law.portal) return;
     // No portal opens past the event horizon (docs/dig-black-hole.md §4).
     if (isVoid(layer) && voidDepth(seed, owner) >= horizon) return;
     const face = Math.floor(random(id + 'face') * 6);
     // The kept phase board opens them sooner (docs/dig-time-travel.md §4).
     const ready = elapsed + (portalDelay[0] + random(id + 'delay') * (portalDelay[1] - portalDelay[0])) * formScale;
-    scheduleFace(chunk, owner, Math.floor(face / 2), face % 2 ? 1 : -1, 'random', ready, random(id + 'depth'));
+    scheduleFace(chunk, owner, Math.floor(face / 2), face % 2 ? 1 : -1, 'random', ready, random(id + 'depth'), span);
   }
   // A portal's opening: size, place, strength. `depth` in [0, 1) sets its
   // plane between the chunk's two faces on its axis (0.5 and up past the
   // middle toward `sign`); without it the portal sits on the face.
   // `ready` is when it opens.
-  function scheduleFace(chunk, owner, axis, sign, cause, ready, depth = null) {
+  function scheduleFace(chunk, owner, axis, sign, cause, ready, depth = null, span = 1) {
       const id = owner.join(',') + ':' + (chunk.epoch ?? 0) + ':face' + (axis * 2 + Number(sign > 0)) + ':';
-      const point = owner.map(n => n * side + 1);
-      point[axis] += depth === null ? sign * side / 2 : Math.round((depth - 0.5) * (side - 4));
+      // A scaled chunk's portal may open anywhere in it; its opening keeps
+      // the usual sizes (portalRadius already grows them with the body).
+      const across = side * span;
+      const point = owner.map(n => n * side + 1 + (across - side) / 2);
+      point[axis] += depth === null ? sign * across / 2 : Math.round((depth - 0.5) * (across - 4));
       const width = 1 + Math.floor(random(id + 'width') * side);
       for (let i = 0; i < 3; i++)
-        if (i !== axis) point[i] += Math.floor(random(id + 'offset' + i) * (side - width + 1)) - (side - width) / 2;
+        if (i !== axis) point[i] += Math.floor(random(id + 'offset' + i) * (across - width + 1)) - (across - width) / 2;
       // The terrain beyond sets the pull; a loose cluster has none.
       const far = rollBeyond(random(id + 'beyond'), random(id + 'strength'), random(id + 'beyond-split'));
       if (far.beyond === 'lava' && !layerEnv(layer).lava) far.beyond = 'empty';
@@ -223,7 +292,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
         axis = normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
         sign = normal[axis] < 0 ? -1 : 1;
       }
-      chunk.faces.push({point, axis, sign, ...(normal ? {normal} : {}), chunk: owner, exit: false,
+      chunk.faces.push({point, axis, sign, ...(normal ? {normal} : {}), chunk: owner, ...(span > 1 ? {span} : {}), exit: false,
         radius: width / 2, strength: far.strength, beyond: far.beyond,
         ready, cleared: elapsed, cause});
   }
@@ -379,7 +448,9 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   // where it will open, and a pull that grows to a fifth of its strength.
   function forming(p) {
     const key = p.map(v => chunkOf(Math.floor(v))).join(',');
-    const chunk = chunks.get(key);
+    let chunk = chunks.get(key);
+    // A scaled chunk's portal is kept on the chunk that rolled it.
+    if (chunk?.lead) chunk = chunks.get(chunk.lead.join(',')) ?? chunk;
     // A portal onto a loose cluster has no pull, forming or open.
     const face = chunk?.faces.find(f => f.strength > 0 && elapsed < f.ready && elapsed >= f.ready - formingSeconds);
     if (!face) return null;
@@ -406,7 +477,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     const micro = microgravity(p), shaping = micro && !micro.forming ? forming(p) : null;
     for (const f of [micro, shaping]) if (f) for (let i = 0; i < 3; i++) pull[i] += f.dir[i] * f.strength;
     for (const portal of active) {
-      if (!portal.chunk.every((n, i) => chunkOf(Math.floor(p[i])) === n)) continue;
+      if (!portalHolds(portal, p.map(v => chunkOf(Math.floor(v))))) continue;
       const gap = portal.point.map((v, i) => v - p[i]);
       const distance = Math.hypot(...gap);
       const strength = (portal.exit ? -portal.strength : portal.strength) / ((1 + distance * distance / 16) * Math.max(0.1, distance));
@@ -592,15 +663,13 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     if (isVoid(layer)) deepest = Math.max(deepest, voidDepth(seed, center));
     enter(chunkAt(...pos.map(Math.floor), true));
     for (const [key, chunk] of chunks) {
-      if (
-        Math.max(
-          Math.abs(chunk.x - next[0]),
-          Math.abs(chunk.y - next[1]),
-          Math.abs(chunk.z - next[2]),
-        ) <= 1
-      )
-        continue;
+      // A chunk stays while the machine is in it or a neighbour of its size:
+      // a scaled chunk (`grain` a side) is kept and dropped whole, so it
+      // stays as far out as it is large.
+      const g = chunk.grain ?? 1, low = chunk.macro ?? [chunk.x, chunk.y, chunk.z];
+      if (next.every((n, i) => n >= low[i] - g && n < low[i] + 2 * g)) continue;
       chunks.delete(key);
+      if (chunk.grain > 1) scaled.delete(chunk.grain + ':' + chunk.macro.join(','));
       reset.push(key);
       version++;
       generations.set(key, (chunk.epoch ?? 0) + 1);
@@ -635,6 +704,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
             if (bytes.charCodeAt(i) & (1 << bit)) air.add(i * 8 + bit);
       }
       chunks.set([state.x, state.y, state.z].join(','), {...state, air});
+      if (state.grain > 1) scaled.set(state.grain + ':' + state.macro.join(','), chunks.get([state.x, state.y, state.z].join(',')));
     }
   } else {
     for (let x = -1; x <= 1; x++)
@@ -834,7 +904,11 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   // Portal trips so far: pure veins grow more common with them (next/pure.js).
   let trips = 0;
   // A core cell the exchanger swallowed is a hole until run-out lava fills it.
-  function molten(c, x, y, z) { return lavaCore(c, x, y, z) && !c.air.has(localIndex(x, y, z)); }
+  function molten(c, x, y, z) {
+    // The cell's own chunk: in a scaled lava chunk the core runs on past its 16 m chunks.
+    const home = chunkAt(x, y, z, false) ?? c;
+    return lavaCore(home, x, y, z) && !home.air.has(localIndex(x, y, z));
+  }
   let swallowLava = false;
   function setSwallow(on) { swallowLava = !!on; }
   function setTrips(n) {
@@ -847,13 +921,35 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function scaleAt(cell) {
     return chunkAt(...cell, false)?.scale ?? null;
   }
+  // The grain frame of a scaled chunk holding a cell (next/blocks.js
+  // blockFrame): its grain and lowest cell; null for an ordinary chunk or one
+  // not loaded.
+  function grainAt(cell) {
+    const c = chunkAt(...(flat ? onPlane(...cell) : cell), false);
+    return c?.grain > 1 ? {grain: c.grain, origin: c.macro.map(n => n * side - 15)} : null;
+  }
+  // The base block holding a cell: its grain and lowest corner (on a flat
+  // world, moved onto the plane), or null for a one-cell block.
+  function baseBlock(x, y, z) {
+    if (flat) [x, y, z] = onPlane(x, y, z);
+    const c = chunkAt(x, y, z, false);
+    if (!(c?.grain > 1)) return null;
+    const g = c.grain, anchor = [x, y, z].map((v, i) => { const o = c.macro[i] * side - 15; return o + Math.floor((v - o) / g) * g; });
+    if (flat) anchor[flat.axis] = flat.cell;
+    return {grain: g, anchor};
+  }
+  // The cell that speaks for a cell's base block: its anchor in a scaled
+  // chunk, so a base block shows one mineral and is seen at once.
+  const speaker = (x, y, z) => baseBlock(x, y, z)?.anchor ?? [x, y, z];
   function pureAt(p) {
     const chunk = chunkAt(...p.map(Math.floor), false);
     return chunk ? pureVein(seed, [chunk.x, chunk.y, chunk.z], chunk.epoch ?? 0, trips, layer, era, law.pure) : null;
   }
   // The single-substance store of the chunk holding a point, or null.
   function storeAt(p) {
-    return chunkAt(...p.map(Math.floor), false)?.store ?? null;
+    const c = chunkAt(...p.map(Math.floor), false);
+    // A scaled chunk's store is kept on the chunk that rolled it.
+    return (c?.lead ? chunks.get(c.lead.join(',')) : c)?.store ?? null;
   }
   // A molten cell of a lava chunk.
   function lavaAt(x, y, z) {
@@ -894,6 +990,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   }
   function mineralAt(x, y, z) {
     if (flat) [x, y, z] = onPlane(x, y, z);
+    [x, y, z] = speaker(x, y, z);
     const chunk = chunkAt(x, y, z, false);
     if (!chunk) return null;
     // Ore blocks are not cached: they come and go.
@@ -917,6 +1014,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function reveal(x, y, z) {
     if (flat) [x, y, z] = onPlane(x, y, z);
     if (!Number.isSafeInteger(seed) || !solid(x, y, z)) return false;
+    [x, y, z] = speaker(x, y, z);
     const chunk = chunkAt(x, y, z, false);
     if (!chunk || lavaCore(chunk, x, y, z)) return false;
     const index = localIndex(x, y, z);
@@ -942,10 +1040,12 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     const chunk = chunkAt(x, y, z, false);
     if (!chunk) return false;
     const index = localIndex(x, y, z);
-    return !!chunk.seen?.[index] || chunk.air.has(index);
+    if (chunk.air.has(index)) return true;
+    const [ax, ay, az] = speaker(x, y, z), home = chunkAt(ax, ay, az, false);
+    return !!home?.seen?.[localIndex(ax, ay, az)];
   }
   return {
-    mineralAt, reveal, seenAt, epochAt, setTrips, setSwallow, emit, steamNear, rainLeft, pureAt, storeAt, scaleAt,
+    mineralAt, reveal, seenAt, epochAt, setTrips, setSwallow, emit, steamNear, rainLeft, pureAt, storeAt, scaleAt, grainAt, baseBlock,
     seed,
     get elapsed() { return elapsed; },
     // Chunks inward now and at most so far, in the black hole only.
