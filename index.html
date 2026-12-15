@@ -157,11 +157,10 @@
         </details>
         <details id="research" data-tab="research" hidden>
           <summary>연구 <span id="research-status"></span></summary>
-          <p class="picker-label" id="research-source-label">분석 대상</p>
-          <select id="research-source" class="picker-store" hidden aria-hidden="true" tabindex="-1"></select>
-          <div class="picker" id="research-source-picker" role="radiogroup" aria-labelledby="research-source-label"></div>
-          <output id="research-preview" for="research-source" aria-live="off"></output>
-          <button id="research-start">분석 시작</button>
+          <p id="study-title">분석 대상</p>
+          <output id="research-preview" aria-live="off"></output>
+          <!-- One row per unknown material: its name, needs and 분석 button. -->
+          <ul id="study-list"></ul>
           <button id="read-film" hidden>기억막 판독</button>
           <p>연구 주제 <span id="topic-status"></span></p>
           <ul id="topic-list"></ul>
@@ -242,14 +241,15 @@
           <select id="sell-source" class="picker-store" hidden aria-hidden="true" tabindex="-1"></select>
           <div class="picker" id="sell-source-picker" role="radiogroup" aria-labelledby="sell-source-label"></div>
           <button id="sell">판매</button>
-          <div id="buy-list"></div>
+          <!-- Cargo to get, one line each: 구매 from the market, 경매구매 on
+               another machine's lot. Kinds not held come first. -->
+          <p id="want-title">구매 · 경매구매</p>
+          <ul id="want-list"></ul>
           <p class="picker-label" id="auction-source-label">경매 등록</p>
           <select id="auction-source" class="picker-store" hidden aria-hidden="true" tabindex="-1"></select>
           <div class="picker" id="auction-source-picker" role="radiogroup" aria-labelledby="auction-source-label"></div>
           <button id="auction">경매 등록</button>
           <ul id="auction-list"></ul>
-          <p id="lots-title">다른 기계의 경매</p>
-          <ul id="lot-list"></ul>
           <ul id="trade-log"></ul>
         </details>
         <details id="gamble" data-tab="trade" hidden>
