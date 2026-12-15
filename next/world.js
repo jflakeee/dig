@@ -582,9 +582,12 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     while (steam.length && (elapsed - steam[0].at > 2 || steam.length > 64)) steam.shift();
     return steam;
   }
+  // Moves the loaded 3x3x3 window to the chunk at `pos`; chunks left outside
+  // it are reset. Returns the reset chunks' keys ('x,y,z').
   function stream(pos) {
     const next = pos.map(chunkOf);
-    if (next.every((n, i) => n === center[i])) return;
+    const reset = [];
+    if (next.every((n, i) => n === center[i])) return reset;
     center = next;
     if (isVoid(layer)) deepest = Math.max(deepest, voidDepth(seed, center));
     enter(chunkAt(...pos.map(Math.floor), true));
@@ -598,11 +601,13 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       )
         continue;
       chunks.delete(key);
+      reset.push(key);
       version++;
       generations.set(key, (chunk.epoch ?? 0) + 1);
       if (chunk === cached) cached = undefined;
       if (chunk.x === 0 && chunk.y === 0 && chunk.z === 0) hasMouth = false;
     }
+    return reset;
   }
   function snapshot() {
     return {seed, layer, era, generations: Array.from(generations), elapsed, center, hasMouth, cargoTime, ...(isVoid(layer) ? {deepest} : {}), chunks: Array.from(chunks.values(), chunk => {
@@ -972,6 +977,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     solid,
     dig, cut, lavaAt, lavaHeat, lavaTouch, lavaDistance, planetPull,
     stream,
+    // The key of the chunk holding point `p` (cells), as `stream` reports it.
+    chunkKey: p => p.map(v => chunkOf(Math.floor(v))).join(','),
     blockers,
     trace,
     get mouth() {
