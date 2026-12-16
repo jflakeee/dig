@@ -773,10 +773,10 @@ function showMaintain() {
     syncChips(li.children[1], chips);
     const parts = partCount(save, mechanical), byParts = parts >= partsPerMaintain && powered('maintain');
     li.className = ok || byParts ? 'ready' : '';
-    setAction(li.children[2], ok ? 'ready' : 'short', ok ? '정비' : missing(chips).join(', ') + ' 부족', '부족 · ' + missing(chips).join(', '));
+    setAction(li.children[2], ok ? 'ready' : 'short', ok ? '정비' : '부족', '부족 · ' + missing(chips).join(', '));
     const alt = li.lastChild;
     alt.hidden = !parts;
-    setAction(alt, byParts ? 'ready' : 'short', '기계 부품 ' + Math.min(parts, partsPerMaintain) + '/' + partsPerMaintain + '개로 정비',
+    setAction(alt, byParts ? 'ready' : 'short', '부품 ' + Math.min(parts, partsPerMaintain) + '/' + partsPerMaintain,
       parts < partsPerMaintain ? '기계 부품 ' + (partsPerMaintain - parts) + '개 부족' : '에너지 부족');
   });
 }
@@ -1617,7 +1617,7 @@ function showCraft() {
     li.className = ok ? 'ready' : '';
     setText(li.firstChild, slots[key].label === findById(key).name ? slots[key].label : slots[key].label + ' · ' + findById(key).name);
     syncChips(li.children[1], chips);
-    setAction(li.lastChild, ok ? 'ready' : 'short', ok ? '제작' : missing(chips).join(', ') + ' 부족', '부족 · ' + missing(chips).join(', '));
+    setAction(li.lastChild, ok ? 'ready' : 'short', ok ? '제작' : '부족', '부족 · ' + missing(chips).join(', '));
   });
   showUpgrades();
   showLayout();
@@ -1736,7 +1736,8 @@ function showUpgrades() {
     };
     return li;
   }, (li, {key: id}) => {
-    const cost = upgradeCost(save, id), chips = cost ? mineralChips(cost) : [];
+    const cost = upgradeCost(save, id), limit = !cost && upgradeLimit(save, id);
+    const chips = cost ? mineralChips(cost) : limit ? [{label: limit}] : [];
     const ok = !!cost && affords(save, cost);
     li.className = ok ? 'ready' : '';
     // Milestone upgrades show the next milestone and how many are reached.
@@ -1746,7 +1747,7 @@ function showUpgrades() {
       id === 'exchanger_link' ? ' · 지금 연결 ' + linkSeconds(save) + '초' : '';
     setText(li.firstChild, upgrades[id].label + ' ' + level(save, id) + '단계' + (Number.isFinite(upgrades[id].max) ? ' / ' + upgrades[id].max : '') + ' · ' + upgrades[id].effect + now + mark);
     syncChips(li.children[1], chips);
-    setAction(li.lastChild, !cost ? 'done' : ok ? 'ready' : 'short', !cost ? upgradeLimit(save, id) ?? '최대 단계' : ok ? '강화' : missing(chips).join(', ') + ' 부족',
+    setAction(li.lastChild, !cost ? 'done' : ok ? 'ready' : 'short', !cost ? (limit ? '잠김' : '최대') : ok ? '강화' : '부족',
       '부족 · ' + missing(chips).join(', '));
   });
 }
