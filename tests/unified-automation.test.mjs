@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { commit, readSave, saveKey } from '../next/save.js';
-import { automations, isOn } from '../next/automation.js';
+import { automations, isOn, repairDue } from '../next/automation.js';
 
 function mockStorage(t) {
   const data = new Map();
@@ -67,4 +67,16 @@ test('the repair threshold cycles once the study is done; old saves start at 50%
   assert.deepEqual([readSave().version, readSave().repairBelow], [saveVersion, 50]);
   data.set(saveKey, JSON.stringify({...readSave(), repairBelow: 40}));
   assert.throws(() => readSave(), /읽을 수 없습니다/);
+});
+
+test('auto repair waits while the drill sits at a worn maximum under the threshold', () => {
+  const at = (drillCondition, drillMax, repairBelow = 50) => repairDue({drillCondition, drillMax, repairBelow});
+  assert.ok(at(40, 100));
+  assert.ok(!at(60, 100));
+  // Worn to 40: a full 40 cannot be mended, so the repair (which would fail) is not tried.
+  assert.ok(!at(40, 40));
+  assert.ok(at(39, 40));
+  // Worn out: rebuilt.
+  assert.ok(at(0, 0));
+  assert.ok(at(20, 100, 30) && !at(40, 100, 30));
 });
