@@ -9,7 +9,7 @@ import { tableLayer } from './era.js';
 import { rollBeyond, arrivalKind, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainHeavy, rainStart, rainEvery, rainMax } from './beyond.js';
 import { layerEnv } from './layers.js';
 import { mineralIds, variants } from './minerals.js';
-import { grainFor } from './blocks.js';
+import { grainFor, savedGrains } from './blocks.js';
 // One cell is half a metre. Coordinates name a voxel by its lower corner.
 export const radius = 0.92;
 export const exitMouth = [0.5, 0.5, -0.98];
@@ -165,8 +165,12 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   function grainHere(at) {
     const g = tutorial ? 1 : grainFor(body / radius);
     if (g <= 1) return 1;
-    const low = at.map(n => Math.floor(n / g) * g);
-    return low.every(n => n <= 1 && n + g - 1 >= -1) ? 1 : g;
+    return nearArrival(at, g) ? 1 : g;
+  }
+  // Whether the scaled chunk of grain g holding chunk `at` would reach the
+  // arrival chunk or its neighbours.
+  function nearArrival(at, g) {
+    return at.map(n => Math.floor(n / g) * g).every(n => n <= 1 && n + g - 1 >= -1);
   }
   // Scaled chunks (docs/dig-genre-mechanics.md §5-1): a chunk made while the
   // body is large is one of g×g×g chunks from the aligned lowest one, all one
@@ -177,7 +181,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   // together (stream).
   const scaled = new Map();
   function scaledOf(at) {
-    for (const g of [2, 3, 4, 6]) {
+    for (const g of savedGrains) {
       const kin = scaled.get(g + ':' + at.map(n => Math.floor(n / g) * g).join(','));
       if (kin) return makeGrain(at, g, kin);
     }
@@ -242,6 +246,9 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       made.ejected = [...(made.ejected ?? []), ...surfaceFinds(seed, layer)];
     // The body's scale when this chunk first appeared fixes its block sizes.
     made.scale = Math.round(body / radius * 100) / 100;
+    // Where a scaled chunk could stand, blocks stay one cell until the body
+    // has doubled (it is a scaled chunk from then on): sizes of scale 1.
+    if (!tutorial && !nearArrival([cx, cy, cz], 2)) made.scale = Math.min(made.scale, 1);
     // The guaranteed tutorial entrance stands alone in its chunk.
     if (!(tutorial && !cx && !cy && !cz) && kind !== 'lava' && kind !== 'sky') schedulePortal(made, [cx, cy, cz], id + ':portal:');
     let draw = 0;

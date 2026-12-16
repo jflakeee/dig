@@ -11,21 +11,24 @@ const shares = [0.5, 0.3, 0.2];
 // so a group never straddles two regions. A bigger body meets bigger blocks.
 export const sizeLadder = [1, 2, 3, 4, 6];
 export const sizeOptions = scale => scale < 1.5 ? [1, 2, 3] : scale < 2.25 ? [2, 3, 4] : [3, 4, 6];
-// The largest cut one save takes: a 6×6×6 block.
-export const maxCut = 256;
+// The largest cut one save takes: an 8×8×8 block (a grain-8 chunk's base block).
+export const maxCut = 512;
 // Grain (2026-12-15): a chunk made while the body is large is a scaled-up
 // chunk. Its base block is `grain` cells a side and its chunk is `grain`
 // chunks a side (world.js), so a large body meets the same world as a small
-// one, only larger. The grain is the largest ladder step at or under the
-// body's scale rounded, so it starts at 2 where the old sizes did (1.5).
-// Capped at 6 (a 216-cell block, within one save's 256).
-export const grainLadder = [1, 2, 3, 4, 6];
-export const grainFor = scale => grainLadder.filter(g => g <= Math.round(scale)).at(-1) ?? 1;
+// one, only larger. The grain doubles each time the body doubles against
+// its first size (2026-12-16): ×2 → 2, ×4 → 4, ×8 → 8. Capped at 8 (a
+// 512-cell block, one save's limit).
+export const grainLadder = [1, 2, 4, 8];
+export const grainFor = scale => grainLadder.filter(g => g <= scale + 1e-9).at(-1) ?? 1;
+// Grains a saved scaled chunk may hold: the ladder, and the steps of
+// 2026-12-15 (3, 5, 6) that early saves still carry.
+export const savedGrains = [2, 3, 4, 5, 6, 8];
 // Cells a chunk has on a side, in blocks: a grain chunk has as many grain blocks.
 export const chunkBlocks = 32;
 // A grain chunk's sizes, in base blocks: 1·2·3 as at the start, as far as the
-// block stays within 6 cells a side.
-export const grainSizes = g => [1, 2, 3].filter(m => m * g <= 6);
+// block stays within 8 cells a side.
+export const grainSizes = g => [1, 2, 3].filter(m => m * g <= 8);
 const pick = (sample, options) => {
   let edge = 0;
   for (let i = 0; i < options.length; i++) {
