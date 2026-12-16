@@ -1,5 +1,6 @@
 import { artifacts, settingWeight } from './artifacts.js';
 import { fractionsFromParts, fractionsFromUnits } from './composition.js';
+import { sizeOf, sizedDefinition } from './tiers.js';
 // Equipment, unknown materials and everyday items from docs/dig-nonmineral-finds.md,
 // followed by the Earth objects of docs/dig-earth-artifacts-elements.md.
 // They fill the share of the extra discovery roll that specimens and capsules
@@ -64,7 +65,9 @@ finds.push(...[['mining_laser', '채굴 레이저'], ['micro_missile', '소형 �
 finds.push(...[['proto_coil', '시제품 포탈 코일'], ['phase_board', '위상 동기 회로'], ['lab_journal', '실험 일지'], ['spare_cell', '예비 전원 셀']]
   .map(([id, name]) => ({id, name, category: 'cause', weight: 0, grams: null, sensitive: null,
     variants: [{variant: 'standard', label: name, share: 1, units: null, fractions: null}]})));
-export const findById = id => finds.find(f => f.id === id);
+const plainFind = id => finds.find(f => f.id === id), sizedFinds = new Map();
+// A sized kind (tiers.js) resolves to its base made larger.
+export const findById = id => sizeOf(id) ? sizedDefinition(id, plainFind, sizedFinds) : plainFind(id);
 // What one piece puts into the decomposer: its grams and element mass fractions.
 // Equipment and unknown materials stay whole and have none.
 export function findPiece(kind, variant) {

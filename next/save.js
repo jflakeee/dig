@@ -6,6 +6,7 @@ import { mineralIds, variants, defaultVariant, rockVariantAt, mineralPiece } fro
 import { elementSymbols } from './elements.js';
 import { blockDiscovery, capsuleGuarantee, capsuleElement, specimenById, specimenUnits, specimenPiece, captureSeconds, capsuleForms } from './specimens.js';
 import { findById, findPiece } from './finds.js';
+import { sizeOf, baseOf, sized } from './tiers.js';
 import { decompose, decompositionFee } from './composition.js';
 import { marketCycle, sellQuote, marketStock, auctionEstimate, auctionOutcome, auctionSeconds, lotById, lotsFor, minimumBid, cycleSeconds as cycleSecondsOf, volumeFactor } from './trade.js';
 import { slotOf, mountSeconds, working, fitted, freeMount, fitMounts } from './equipment.js';
@@ -41,7 +42,7 @@ import { portalCost, researchProgress } from './portal.js';
 import { energyCap, energyCapOf, energyCost, energyGain, addEnergy, validEnergy } from './energy.js';
 import { topics, freshTopics, validTopics, studied, ceramicRocks, maintainCost, maintainGain, topicShown, exchangerTopics } from './research.js';
 export { ceramicRocks };
-import { parts, partsOf, partPiece, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, validParts, partCount, takeParts } from './parts.js';
+import { parts, partsOf, partsEach, partPiece, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, validParts, partCount, takeParts } from './parts.js';
 export const rocksPerCeramic = 3;
 export const ceramicPerRepair = 1;
 // A drill whose maximum has worn to 0 is rebuilt to 100% by repair, at this price.
@@ -476,8 +477,12 @@ function decomposeOne(s, operation) {
   s.decomposeCount++;
   return true;
 }
+// What a find or specimen drops as at a stage: its kind of that size (tiers.js).
+// Equipment and the causes of the accident stay as they are.
+export const dropKind = (kind, stage) => (findById(kind) ? !['equipment', 'cause'].includes(findById(kind).category) : specimenById(kind))
+  ? sized(kind, stage) : kind;
 // The storage key of a kind: m:mineral, f:find kind, s:specimen kind, p:part.
-export const keepKey = key => /^(m|f|s|p):[a-z_]+$/.test(key);
+export const keepKey = key => /^(m|f|s|p):[a-z_]+$/.test(key) || /^(f|s):[a-z_]+@[1-9]\d?$/.test(key) && sizeOf(key.slice(2)) > 0;
 export const keyOf = {mineral: id => 'm:' + id, find: kind => 'f:' + kind, specimen: kind => 's:' + kind, part: id => 'p:' + id};
 // What "decompose everything" would take, one operation a piece, kept kinds left out.
 // Decomposing to cover a shortfall of element grams (`need`: symbol → grams
@@ -600,7 +605,7 @@ function addSpecimen(s, piece) {
   if (findById(piece.kind)) {
     s.finds.push(piece);
     if (!s.findLog.includes(piece.kind)) s.findLog.push(piece.kind);
-    if (piece.kind === 'desk_clock') s.clockLog.push(piece.stoppedAt);
+    if (baseOf(piece.kind) === 'desk_clock') s.clockLog.push(piece.stoppedAt);
     return;
   }
   s.specimens.push(piece);
@@ -839,7 +844,7 @@ function validFind(p) {
     (p.maxDurability === undefined || (Number.isInteger(p.maxDurability) && p.maxDurability >= 0 && p.maxDurability <= 100)) &&
     (p.readyAt === undefined || (Number.isFinite(p.readyAt) && p.readyAt >= 0)) &&
     (p.intact === undefined || (p.intact === true && ['household', 'artifact'].includes(f.category))) &&
-    (p.kind !== 'desk_clock' || (Number.isInteger(p.stoppedAt) && p.stoppedAt >= 0 && p.stoppedAt < 720));
+    (baseOf(p.kind) !== 'desk_clock' || (Number.isInteger(p.stoppedAt) && p.stoppedAt >= 0 && p.stoppedAt < 720));
 }
 function validPiece(p) {
   return p && typeof p.id === 'string' && p.id.length <= 80 &&
@@ -1573,7 +1578,7 @@ function step(s, operation, session) {
         }
         const t = s.front && tradeTarget(s, operation);
         // An unknown material can be listed only once its kind has been analysed.
-        if (t?.piece && studies[t.piece.kind] && !s.research.includes(t.piece.kind)) throw Error('분석을 마친 물질만 경매에 올릴 수 있습니다.');
+        if (t?.piece && studies[baseOf(t.piece.kind)] && !s.research.includes(baseOf(t.piece.kind))) throw Error('분석을 마친 물질만 경매에 올릴 수 있습니다.');
         const estimate = t?.piece && auctionEstimate(t.piece);
         if (!estimate) throw Error('경매에 올릴 수 없습니다.');
         t.take();
@@ -1591,7 +1596,7 @@ function step(s, operation, session) {
         // The element cost is spent when the analysis starts; one analysis runs at a time.
         const study = studies[operation?.kind];
         if (!s.front || !study || s.research.includes(study.kind) || s.researchJob ||
-          !s.finds.some(p => p.kind === study.kind)) throw Error('분석할 수 없습니다.');
+          !s.finds.some(p => baseOf(p.kind) === study.kind)) throw Error('분석할 수 없습니다.');
         const studyCost = researchCost(s, study.cost);
         for (const [e, g] of Object.entries(studyCost)) if ((s.elements[e] ?? 0) < g) throw Error('분석에 필요한 원소가 부족합니다.');
         for (const [e, g] of Object.entries(studyCost)) {
@@ -1688,7 +1693,7 @@ function step(s, operation, session) {
         const got = at >= 0 ? partsOf(operation.find, operation.variant) : [];
         if (!s.front || !got.length) throw Error('부품으로 나눌 물품이 없습니다.');
         s.finds.splice(at, 1);
-        for (const id of got) s.parts[id] = (s.parts[id] ?? 0) + 1;
+        for (const id of got) s.parts[id] = (s.parts[id] ?? 0) + partsEach(operation.find);
         break;
       }
       case 'refire-shards':
@@ -1745,7 +1750,7 @@ function step(s, operation, session) {
       }
       case 'read-film': {
         // Reading uses the film up and leaves the next fragment in the observation log.
-        const at = s.finds.findIndex(p => p.kind === 'memory_film');
+        const at = s.finds.findIndex(p => baseOf(p.kind) === 'memory_film');
         if (!s.front || at < 0 || !s.research.includes('memory_film') || s.memoryLog.length >= fragments.length)
           throw Error('판독할 기억막이 없습니다.');
         s.finds.splice(at, 1);
@@ -2095,7 +2100,9 @@ function step(s, operation, session) {
       else if (load(s) >= capacity(s)) eject(session, found.where, piece.id, {piece});
       else addSpecimen(s, piece);
     } else if (d) {
+      // Past the first stage only finds of the machine's size drop (tiers.js).
       const piece = d.find ? {id: found.id, ...d.find} : {id: found.id, kind: d.kind, variant: d.variant};
+      piece.kind = dropKind(piece.kind, stageOf(s));
       const rule = captureRule(piece);
       if (rule) s.captures.push({...piece, seconds: rule.seconds, expiresAt: null});
       else if (far) eject(session, found.where, piece.id, {piece}, false);

@@ -2,6 +2,7 @@ import { roll } from './roll.js';
 import { specimenById, capsuleOnly } from './specimens.js';
 import { findById } from './finds.js';
 import { parts } from './parts.js';
+import { baseOf, sizeFactor } from './tiers.js';
 // Drone trade with mining machines of other times (docs/dig-4d-trade-implementation-detail-20261125.md).
 // Every price, rate and duration here is a trial value.
 export const currency = '크레딧';
@@ -55,25 +56,31 @@ export function traderOf(seed, cycle) {
 }
 // What a sellable thing is: its value class and base value, or null when it
 // has no price and can only go to auction.
+// A sized find (tiers.js) is worth its base times 8 per size.
 export function valueOf(thing) {
+  const v = plainValue(thing), k = thing.kind ? sizeFactor(thing.kind) : 1;
+  return v && k > 1 ? {...v, base: v.base * k} : v;
+}
+function plainValue(thing) {
   if (thing.mineral) return {group: 'mineral', base: mineralValue[thing.mineral] * (thing.count ?? 1)};
   if (thing.ceramic) return {group: 'equipment', base: 12};
   // A salvaged part is worth its share of the item it came from.
   if (thing.part) return parts[thing.part] ? {group: 'household', base: Math.max(1, Math.round(householdValue[parts[thing.part].item] * parts[thing.part].share))} : null;
   // Capsules and unknown materials sell at a little over a third of their auction estimate.
   if (thing.kind === 'capsule') return {group: 'specimen', base: Math.round(auctionEstimate(thing) * 0.35)};
+  const id = baseOf(thing.kind);
   if (specimenById(thing.kind)) return {group: 'specimen', base: tierValue[specimenById(thing.kind).tier]};
   const f = findById(thing.kind);
   if (!f) return null;
-  if (f.category === 'unknown') return {group: 'artifact', base: Math.round(unknownEstimate[f.id] * 0.35)};
+  if (f.category === 'unknown') return {group: 'artifact', base: Math.round(unknownEstimate[id] * 0.35)};
   // A cause of the accident has no price (docs/dig-time-travel.md §4).
   if (f.category === 'cause') return null;
-  if (f.category === 'equipment') return {group: 'equipment', base: equipmentValue[f.id] * (thing.durability ?? 100) / 100};
+  if (f.category === 'equipment') return {group: 'equipment', base: equipmentValue[id] * (thing.durability ?? 100) / 100};
   // An intact original from before the accident sells for twice as much (docs/dig-time-travel.md §2).
   const whole = thing.intact ? 2 : 1;
-  if (f.category === 'household') return {group: 'household', base: householdValue[f.id] * whole};
-  if (f.category === 'alien') return {group: 'specimen', base: alienValue[f.id]};
-  return {group: 'artifact', base: (f.id === 'superheavy_vessel' ? 300 : settingValue[f.setting]) * whole};
+  if (f.category === 'household') return {group: 'household', base: householdValue[id] * whole};
+  if (f.category === 'alien') return {group: 'specimen', base: alienValue[id]};
+  return {group: 'artifact', base: (id === 'superheavy_vessel' ? 300 : settingValue[f.setting]) * whole};
 }
 // The offer the answering machine makes this cycle for selling one piece.
 // Selling much of one mineral in a market cycle lowers its price: units past
@@ -100,7 +107,7 @@ export function marketStock(seed, cycle, mineralIds = Object.keys(mineralValue),
 // everything else (mineral bundles included) at its base value.
 export function auctionEstimate(piece) {
   if (piece.kind === 'capsule') return capsuleOnly.includes(piece.element) ? 150 : 40;
-  if (unknownEstimate[piece.kind]) return unknownEstimate[piece.kind];
+  if (unknownEstimate[baseOf(piece.kind)]) return unknownEstimate[baseOf(piece.kind)] * sizeFactor(piece.kind);
   const v = valueOf(piece);
   return v?.base ? Math.max(1, Math.round(v.base)) : null;
 }

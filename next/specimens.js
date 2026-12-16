@@ -2,6 +2,7 @@ import { roll } from './roll.js';
 import { elementSymbols } from './elements.js';
 import { rollFind } from './finds.js';
 import { fractionsFromUnits } from './composition.js';
+import { sizeOf, baseOf, sizeFactor, sizedDefinition } from './tiers.js';
 import { selfShare } from './self.js';
 // Mineral specimens and future-element capsules from
 // docs/dig-element-coverage-plan.md sections 2-4. All rates are trial values.
@@ -86,9 +87,11 @@ export function capsuleForm(sample) {
   if (point < pressure + energy) return 'energy';
   return null;
 }
-export const specimenById = id => specimens.find(s => s.id === id);
+const plainSpecimen = id => specimens.find(s => s.id === id), sizedSpecimens = new Map();
+// A sized kind (tiers.js) resolves to its base made larger.
+export const specimenById = id => sizeOf(id) ? sizedDefinition(id, plainSpecimen, sizedSpecimens) : plainSpecimen(id);
 // Grams per piece: inclusions hold little gas, capsules a milligram sample.
-const specimenGrams = kind => ({hydrogen: 0.5, noble_gas: 0.5, mercury: 5, capsule: 0.001})[kind] ?? 50;
+const specimenGrams = kind => (({hydrogen: 0.5, noble_gas: 0.5, mercury: 5, capsule: 0.001})[baseOf(kind)] ?? 50) * sizeFactor(kind);
 export function specimenPiece(kind, variant, element) {
   const units = specimenUnits(kind, variant, element);
   return units && {grams: specimenGrams(kind), fractions: fractionsFromUnits(units)};

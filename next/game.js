@@ -40,7 +40,7 @@ import { energyCap, energyCapOf, energyCost, autoReserve, spare, reserveChoices 
 import { turn, upright, edgeRate, edge, turnKeys } from './look.js';
 import { periodicCell } from './periodic.js';
 import { setText, syncRows, syncLines, actionRow, syncOptions, syncChips, costRow, setAction, blocked } from './rows.js';
-import { parts, partIds, partsOf, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, partCount } from './parts.js';
+import { parts, partIds, partsOf, partsEach, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, partCount } from './parts.js';
 // Whether the buffer covers an operation's energy, and a short reason when not.
 // A held or ready exchanger link carries a decomposition (docs/dig-exchanger.md §2).
 const powered = type => (type === 'decompose' && linkReady(save)) || (save?.energy ?? energyCap) >= (energyCost[type] ?? 0);
@@ -55,6 +55,8 @@ import { craftRecipes, craftCost, affords, owned, hullRepairBelow, hullRepairFor
 import { elementSymbols } from './elements.js';
 import { specimenById, specimenLabel } from './specimens.js';
 import { findById, findLabel, findPiece, clockText, alienNotes } from './finds.js';
+import { baseOf, pieceWord } from './tiers.js';
+const times = n => n > 1 ? ' ×' + n : '';
 import { createView, portalMarker } from './view.js';
 import { createView3d, portalPull, exposedCells } from './view3d.js';
 import { devices, pickTarget, laserCells, blastCells } from './devices.js';
@@ -893,7 +895,7 @@ function automate() {
     if (p) { write({type: 'decompose', find: p.kind, variant: p.variant}, () => message('자동 분해 · ' + pieceName(p))); return true; }
   }
   if (isOn(save, 'analyze') && allowed('research') && !save.researchJob && autoPowered('research')) {
-    const kind = save.finds.map(p => p.kind).find(k => studies[k] && !save.research.includes(k) &&
+    const kind = save.finds.map(p => baseOf(p.kind)).find(k => studies[k] && !save.research.includes(k) &&
       Object.entries(studies[k].cost).every(([e, g]) => (save.elements[e] ?? 0) >= g));
     if (kind) { write({type: 'research', kind}, () => message('자동 분석 시작 · ' + findById(kind).name)); return true; }
     if (!el('read-film').hidden) { el('read-film').click(); return true; }
@@ -1021,7 +1023,7 @@ function showStory(dt) {
 }
 function showResearch() {
   const box = el('research');
-  const owned = [...new Set(save?.finds?.filter(p => studies[p.kind]).map(p => p.kind) ?? [])];
+  const owned = [...new Set(save?.finds?.filter(p => studies[baseOf(p.kind)]).map(p => baseOf(p.kind)) ?? [])];
   box.hidden = !save?.front;
   if (!panel || box.hidden) return;
   showTopics();
@@ -1058,7 +1060,7 @@ function showResearch() {
     setAction(act, state, job?.kind === kind ? '분석 중' : job ? '대기' : short.length ? (onlyElements ? '분해 후 분석' : '부족') : '분석',
       job ? '다른 분석이 진행 중입니다' : short.join(', ') + ' 부족' + (onlyElements ? ' · 분해로 채우기' : ''));
   });
-  const films = save.finds.filter(p => p.kind === 'memory_film').length;
+  const films = save.finds.filter(p => baseOf(p.kind) === 'memory_film').length;
   el('read-film').hidden = !save.research.includes('memory_film') || !films || save.memoryLog.length >= fragments.length;
   el('read-film').textContent = '기억막 판독 · ' + films + '장';
   el('read-film').disabled = false;
@@ -1273,7 +1275,11 @@ function showRecent() {
   recentAt = stamp;
   noteRecent();
   const {counts, label} = cargoCounts(save);
-  const rows = recentKeys.slice(0, 3).map(key => ({key, count: counts.get(key) ?? 0, text: label.get(key) + ' ' + num(counts.get(key) ?? 0)}));
+  // Past the first stage minerals count in pieces of the machine's size (tiers.js pieceWord).
+  const stage = stageOf(save), unit = 8 ** stage;
+  const text = key => key.startsWith('m:') && stage ? label.get(key) + ' ' + pieceWord(stage) + ' ' + num(Math.floor((counts.get(key) ?? 0) / unit))
+    : label.get(key) + ' ' + num(counts.get(key) ?? 0);
+  const rows = recentKeys.slice(0, 3).map(key => ({key, count: counts.get(key) ?? 0, text: text(key)}));
   syncRows(el('recent'), rows, () => {
     const li = document.createElement('li');
     const name = document.createElement('span'), split = document.createElement('button'), keep = document.createElement('button');
@@ -1544,7 +1550,7 @@ function showItemDetail(list, keepKey) {
     // An everyday item can instead be taken apart into reusable parts, losing nothing.
     salvage.onclick = () => {
       const [, find, variant] = (li.row.decompose ?? '').split(':');
-      write({type: 'salvage', find, variant}, () => message('부품 회수 · ' + partsOf(find, variant).map(id => parts[id].name).join(' · ')));
+      write({type: 'salvage', find, variant}, () => message('부품 회수 · ' + partsOf(find, variant).map(id => parts[id].name + times(partsEach(find))).join(' · ')));
     };
     sell.onclick = () => {
       if (blocked(sell, message)) return;
@@ -1571,7 +1577,7 @@ function showItemDetail(list, keepKey) {
     const [src, kind, variant] = (r.decompose ?? '').split(':');
     const got = src === 'f' ? partsOf(kind, variant) : [];
     salvage.hidden = !got.length;
-    if (got.length) setText(salvage, '부품으로 회수 · ' + got.map(id => parts[id].name).join(' + '));
+    if (got.length) setText(salvage, '부품으로 회수 · ' + got.map(id => parts[id].name + times(partsEach(kind))).join(' + '));
   });
 }
 // Crafting: equipment from collected minerals, craftable recipes first.
@@ -2514,14 +2520,14 @@ async function write(op, after) {
     if (freshFinds.length && type !== 'capture') {
       message(freshFinds.map(p => '발견 · ' + findLabel(p) + (findById(p.kind).setting ? ' (' + findById(p.kind).setting + ')' : '') +
         (p.durability !== undefined ? ' · 내구도 ' + p.durability + '%' : '') +
-        (p.kind === 'desk_clock' ? ' · ' + clockText(p.stoppedAt) + '에 멈춤' : '')).join(' · '));
+        (baseOf(p.kind) === 'desk_clock' ? ' · ' + clockText(p.stoppedAt) + '에 멈춤' : '')).join(' · '));
       const first = freshFinds.find(p => !before.findLog?.includes(p.kind));
       if (first) {
         discoveryNoticeUntil = age + 2;
         el('discovery-notice').textContent = '발견 도감에 기록됨 · ' + findById(first.kind).name;
         // A first alien piece shows how it was put together, and that the maker is unknown.
-        if (alienNotes[first.kind]) {
-          el('memory-line').textContent = alienNotes[first.kind];
+        if (alienNotes[baseOf(first.kind)]) {
+          el('memory-line').textContent = alienNotes[baseOf(first.kind)];
           memoryUntil = age + 10;
         }
       }
