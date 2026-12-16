@@ -12,8 +12,9 @@ function grown(scale, seed = 7) {
 }
 
 test('the grain follows the body: proportional steps, capped at 6', () => {
-  assert.deepEqual([1, 1.4, 1.5, 2.4, 2.5, 3.6, 4.4, 5.5, 9].map(grainFor), [1, 1, 2, 2, 3, 4, 4, 6, 6]);
-  for (let g of [1, 2, 3, 4, 6]) {
+  // Each doubling of the body doubles the grain, up to 8.
+  assert.deepEqual([1, 1.5, 1.99, 2, 0.92 * 2 / 0.92, 3.9, 4, 7.9, 8, 20].map(grainFor), [1, 1, 1, 2, 2, 2, 4, 4, 8, 8]);
+  for (let g of [1, 2, 3, 4, 5, 6, 8]) {
     assert.ok(grainSizes(g).length >= 1);
     assert.ok(grainSizes(g).every(m => (m * g) ** 3 <= maxCut));
   }
@@ -48,12 +49,12 @@ test('chunks already made keep their size; only new ones scale', () => {
   const world = grown(1);
   world.stream([5 * 32 + 0.5, 0.5, 0.5]);
   assert.equal(world.grainAt([5 * 32, 0, 0]), null);
-  world.setBody(radius * 3);
+  world.setBody(radius * 4);
   // The chunk the machine is in stays as it was, its new neighbour scales.
   assert.equal(world.solid(5 * 32, 0, 0) !== undefined, true);
   assert.equal(world.grainAt([5 * 32, 0, 0]), null);
   world.solid(7 * 32, 0, 0);
-  assert.equal(world.grainAt([7 * 32, 0, 0]).grain, 3);
+  assert.equal(world.grainAt([7 * 32, 0, 0]).grain, 4);
   // The scaled chunk grew around the chunks already there, not over them.
   assert.equal(world.grainAt([5 * 32, 0, 0]), null);
 });
@@ -93,13 +94,13 @@ test('a scaled chunk cuts in base blocks, whatever cell is asked for', () => {
 });
 
 test('a base block shows one mineral', () => {
-  const world = grown(3);
+  const world = grown(4);
   const at = [9 * 32, 9 * 32, 9 * 32];
   world.stream(at.map(v => v + 0.5));
   const base = world.baseBlock(...at);
-  assert.equal(base.grain, 3);
+  assert.equal(base.grain, 4);
   const kinds = new Set();
-  for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) for (let z = 0; z < 3; z++)
+  for (let x = 0; x < 4; x++) for (let y = 0; y < 4; y++) for (let z = 0; z < 4; z++)
     kinds.add(JSON.stringify(world.mineralAt(base.anchor[0] + x, base.anchor[1] + y, base.anchor[2] + z)));
   assert.equal(kinds.size, 1);
 });
@@ -144,4 +145,24 @@ test('a scaled chunk is saved and read back, and passes the save check', async (
   const again = createWorld(false, undefined, undefined, undefined, snap, undefined, 7);
   assert.deepEqual(again.grainAt(cell), world.grainAt(cell));
   assert.equal(again.solid(...cell), world.solid(...cell));
+});
+
+test('each doubling of the body doubles new chunks and blocks; under twice, blocks stay one cell', async () => {
+  const { bodyRadius, baseRadius } = await import('../next/upgrades.js');
+  // Body level 5 is +100%: the body has doubled.
+  const scale = bodyRadius({upgrades: {body: 5}}) / baseRadius;
+  assert.equal(grainFor(scale), 2);
+  const world = grown(scale);
+  world.solid(5 * 32, 5 * 32, 5 * 32);
+  assert.equal(world.grainAt([5 * 32, 5 * 32, 5 * 32]).grain, 2);
+  // Just under twice: an ordinary chunk with the first block sizes.
+  const under = grown(1.9);
+  under.solid(5 * 32, 5 * 32, 5 * 32);
+  assert.equal(under.grainAt([5 * 32, 5 * 32, 5 * 32]), null);
+  assert.equal(under.scaleAt([5 * 32, 5 * 32, 5 * 32]), 1);
+  for (const [s, g] of [[3, 2], [4, 4], [6, 4], [8, 8]]) {
+    const w = grown(s);
+    w.solid(-9 * 32, 0, 0);
+    assert.equal(w.grainAt([-9 * 32, 0, 0]).grain, g);
+  }
 });

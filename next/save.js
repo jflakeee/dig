@@ -1,4 +1,4 @@
-import { maxCut, grainLadder } from './blocks.js';
+import { maxCut, savedGrains } from './blocks.js';
 import { yieldAt, pureStore, storedPiece } from './pure.js';
 import { roll } from './roll.js';
 import { cellOwner, savedAir, seenYield } from './world.js';
@@ -865,7 +865,7 @@ export function validSession(s) {
       (c.scale === undefined || (Number.isFinite(c.scale) && c.scale >= 0.5 && c.scale <= 100)) &&
       // A scaled chunk (world.js makeGrain): its grain, the aligned lowest
       // chunk it grows from, and the chunk that rolled it, all within it.
-      (c.grain === undefined ? c.macro === undefined && c.lead === undefined : grainLadder.includes(c.grain) && c.grain > 1 &&
+      (c.grain === undefined ? c.macro === undefined && c.lead === undefined : savedGrains.includes(c.grain) && c.grain > 1 &&
         vector(c.macro, Number.isSafeInteger) && vector(c.lead, Number.isSafeInteger) &&
         (c.base === undefined || ['rock','cave','empty','warehouse','loose','lava'].includes(c.base)) &&
         [c.x, c.y, c.z].every((n, i) => c.macro[i] % c.grain === 0 && n >= c.macro[i] && n < c.macro[i] + c.grain &&
@@ -901,7 +901,7 @@ export function validSession(s) {
       Array.isArray(c.remaining) && c.remaining.length === 6 && c.remaining.every(n => Number.isInteger(n) && n >= 0 && n <= 1024) &&
       Array.isArray(c.faces) && c.faces.length <= 6 && c.faces.every(f =>
         f && vector(f.chunk, Number.isSafeInteger) && vector(f.point) && [0,1,2].includes(f.axis) &&
-        [-1,1].includes(f.sign) && (f.span === undefined || grainLadder.includes(f.span)) && (f.normal === undefined || (vector(f.normal) && Math.abs(Math.hypot(...f.normal) - 1) < 1e-6)) && f.exit === false && Number.isFinite(f.ready) && Number.isFinite(f.cleared) &&
+        [-1,1].includes(f.sign) && (f.span === undefined || savedGrains.includes(f.span)) && (f.normal === undefined || (vector(f.normal) && Math.abs(Math.hypot(...f.normal) - 1) < 1e-6)) && f.exit === false && Number.isFinite(f.ready) && Number.isFinite(f.cleared) &&
         (f.cause === undefined || ['initial','mined','debris','random'].includes(f.cause)) &&
         Number.isFinite(f.radius) && f.radius > 0 && Number.isFinite(f.strength) && f.strength >= 0 &&
         beyondKinds.includes(f.beyond)));

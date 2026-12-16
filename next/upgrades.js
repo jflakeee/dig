@@ -73,7 +73,7 @@ export const bodyScale = s => bodyRadius(s) / baseRadius;
 export const rawCut = s => Math.max(1, Math.round(drillCount(s) * (1 + level(s, 'bore')) * 2 ** milestonesReached(s, 'bore') * bodyScale(s) ** 2 * universeCut(s?.universe)));
 // A visible soft cap (reports/인크리멘털 게임 설계 원칙.md, 2순위): past the
 // start t the cut grows as t·(x/t)^p. Two research topics move it (t 64 →
-// 128, p 0.8 → 0.85). A save still takes at most 256 cells (blocks.js maxCut).
+// 128, p 0.8 → 0.85). A save still takes at most 512 cells (blocks.js maxCut).
 const topicDone = (s, id) => !!s?.topics?.done?.includes(id);
 export const cutCap = s => ({start: topicDone(s, 'cut_balance') ? 128 : 64, power: topicDone(s, 'cut_damping') ? 0.85 : 0.8});
 export const softCap = (x, start, power) => x <= start ? x : Math.round(start * (x / start) ** power);
