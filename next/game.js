@@ -26,7 +26,7 @@ import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, fit
 import { mountCount, mountDirections, toWorld } from './mounts.js';
 import { flightSeconds } from './turret.js';
 import { studies, fragments, topics, topicIds, studied, ceramicRocks, impactShare, maintainCost, maintainGain, topicShown, exchangerTopics } from './research.js';
-import { automations, automationIds, isOn, nextThreshold } from './automation.js';
+import { automations, automationIds, isOn, nextThreshold, repairDue } from './automation.js';
 import { eras, eraTopic, dialEras, causes, causeIds, historyTouched, collapseLine, formScale } from './era.js';
 import { arrivalReading } from './arrival.js';
 import { valueCollapse, collapseNotes, showsEndless } from './value.js';
@@ -883,7 +883,7 @@ const allowed = (type, op) => !(save && banned(save, counterFor(type, op), type,
 const sellKeep = 20;
 function automate() {
   if (isOn(save, 'capture') && save.captures?.length && !el('capture').hidden) { el('capture').click(); return true; }
-  if (isOn(save, 'repair') && allowed('repair') && (save.drillCondition ?? 100) < (save.repairBelow ?? 50)) {
+  if (isOn(save, 'repair') && allowed('repair') && repairDue(save)) {
     if ((save.ceramic ?? 0) >= repairCost(save)) { write('repair', () => message('자동 드릴 수리')); return true; }
     if (save.rocks >= ceramicRocks(save) && powered('fire-ceramic')) { write('fire-ceramic', () => message('자동 세라믹 가열')); return true; }
   }

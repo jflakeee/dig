@@ -17,6 +17,13 @@ export const fresh = () => ({unlocked: [], off: [], job: null});
 // Drill condition below which the repair automation acts, chosen in the menu.
 export const repairThresholds = [30, 50, 70, 90];
 export const defaultRepairBelow = 50;
+// Whether the repair automation should act: below its threshold and a repair
+// can mend something. A drill worn to a maximum under the threshold waits
+// until it falls below that maximum (a worn-out drill, maximum 0, is rebuilt).
+export const repairDue = s => {
+  const condition = s.drillCondition ?? 100, max = s.drillMax ?? 100;
+  return condition < (s.repairBelow ?? defaultRepairBelow) && (condition < max || max <= 0);
+};
 export const nextThreshold = at => repairThresholds[(repairThresholds.indexOf(at) + 1) % repairThresholds.length];
 // Off for the whole of a by-hand challenge (docs/dig-challenges.md).
 export const isOn = (s, id) => !!s?.automation?.unlocked.includes(id) && !s.automation.off.includes(id) && s.challenge?.active !== 'by_hand';
