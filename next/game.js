@@ -544,13 +544,25 @@ function showTrade() {
   syncLines(el('insight-list'), guesses);
   const traced = t => save.insight.traces.includes(traceKey(t)) ? ' · 내 판매 흔적' : '';
   const sells = sellChoices();
-  fillSelect(el('sell-source'), sells.map(([value, label, price]) => [value, label + ' → ' + credit(price)]));
-  const sell = sells.find(([value]) => value === el('sell-source').value);
-  // A mineral sells at full price for its first 50 in a market cycle (next/trade.js).
-  const soldId = sell?.[0].startsWith('m|') && sell[0].split('|')[1];
-  const fullLeft = soldId ? Math.max(0, volumeFree - soldThisCycle(save, soldId)) : null;
-  el('sell').textContent = sell ? '1개 판매 · ' + credit(sell[2]) + (soldId ? ' · 이번 주기 정가 남은 ' + num(fullLeft) + '개' : '') : '판매할 물품 없음';
-  el('sell').disabled = !sell;
+  // One line per held kind with its own 판매 (one piece at this cycle's price).
+  const sellRows = sells.length ? sells.map(([value, label, price]) => ({key: value, label, price}))
+    : [{key: '', label: '판매할 물품 없음'}];
+  syncRows(el('sell-list'), sellRows, () => {
+    const sell = Object.assign(document.createElement('button'), {type: 'button', className: 'sell'});
+    const li = actionRow(sell);
+    sell.onclick = () => { if (li.row.key) sellValue(li.row.key, li.row.label); };
+    return li;
+  }, (li, r) => {
+    setText(li.firstChild, r.label);
+    li.firstChild.title = r.label;
+    const sell = li.querySelector('button');
+    sell.hidden = !r.key;
+    if (!r.key) return;
+    // A mineral sells at full price for its first 50 in a market cycle (next/trade.js).
+    const soldId = r.key.startsWith('m|') && r.key.split('|')[1];
+    setText(sell, '판매 ' + num(r.price));
+    sell.title = '1개 판매 · ' + credit(r.price) + (soldId ? ' · 이번 주기 정가 남은 ' + num(Math.max(0, volumeFree - soldThisCycle(save, soldId))) + '개' : '');
+  });
   // One row per kind of cargo on offer: the market's price (구매) and the
   // cheapest open lot of the same kind (경매구매), kinds not held first.
   const stock = marketStock(save.marketSeed, cycle, mineralIds, mineralName);
@@ -2686,7 +2698,6 @@ el('new-cycle').onclick = () => {
     message('새 회차 · 작업 기록은 남아 있다');
   });
 };
-el('sell-source').onchange = () => hud(true);
 function startStudy(kind) {
   write({type: 'research', kind}, () => message('분석 시작 · ' + findById(kind).name));
 }
@@ -2695,13 +2706,6 @@ el('read-film').onclick = () => write({type: 'read-film'}, () => {
   el('memory-line').textContent = fragments[save.memoryLog.at(-1)];
   memoryUntil = age + 8;
 });
-el('sell').onclick = () => {
-  const value = el('sell-source').value;
-  const price = value && sellPrice(save, tradeOperation(value));
-  if (!price) return;
-  const label = el('sell-source').selectedOptions[0]?.textContent.replace(/ · \d+개 → .*$/, '');
-  write({type: 'sell', ...tradeOperation(value), price}, () => message(label + ' 판매 · ' + credit(price)));
-};
 el('gamble-category').onchange = el('gamble-target').onchange = el('gamble-multiple').oninput = () => hud(true);
 el('auction-source').onchange = () => hud(true);
 // The multiple: a stepper for small changes, presets for the big jumps.
