@@ -482,7 +482,7 @@ function decomposeOne(s, operation) {
 export const dropKind = (kind, stage) => (findById(kind) ? !['equipment', 'cause'].includes(findById(kind).category) : specimenById(kind))
   ? sized(kind, stage) : kind;
 // The storage key of a kind: m:mineral, f:find kind, s:specimen kind, p:part.
-export const keepKey = key => /^(m|f|s|p):[a-z_]+$/.test(key) || /^(f|s):[a-z_]+@[1-9]\d?$/.test(key) && sizeOf(key.slice(2)) > 0;
+export const keepKey = key => /^(m|f|s|p):[a-z0-9_]+$/.test(key) || /^(f|s):[a-z0-9_]+@[1-9]\d?$/.test(key) && sizeOf(key.slice(2)) > 0;
 export const keyOf = {mineral: id => 'm:' + id, find: kind => 'f:' + kind, specimen: kind => 's:' + kind, part: id => 'p:' + id};
 // What "decompose everything" would take, one operation a piece, kept kinds left out.
 // Decomposing to cover a shortfall of element grams (`need`: symbol → grams
@@ -930,7 +930,19 @@ function migrate(s) {
     if (!migrations[s.version]) throw Error(unreadable);
     s = {...migrations[s.version](s), version: s.version + 1};
   }
-  return s;
+  return refile(s);
+}
+// A sized find whose id holds a digit (krs5_window@1) was once not known as a
+// find and went to the specimens: it goes back to the finds.
+function refile(s) {
+  if (Array.isArray(s?.auctions) && s.auctions.some(a => a?.origin === 'specimens' && findById(a.piece?.kind)))
+    s = {...s, auctions: s.auctions.map(a => a?.origin === 'specimens' && findById(a.piece?.kind) ? {...a, origin: 'finds'} : a)};
+  if (!Array.isArray(s?.specimens) || !Array.isArray(s.finds) || !s.specimens.some(p => findById(p?.kind))) return s;
+  const moved = s.specimens.filter(p => findById(p?.kind));
+  const kinds = new Set(moved.map(p => p.kind));
+  return {...s, specimens: s.specimens.filter(p => !findById(p?.kind)), finds: [...s.finds, ...moved],
+    specimenLog: Array.isArray(s.specimenLog) ? s.specimenLog.filter(k => !kinds.has(k)) : s.specimenLog,
+    findLog: Array.isArray(s.findLog) ? [...s.findLog, ...[...kinds].filter(k => !s.findLog.includes(k))] : s.findLog};
 }
 // Whether a migrated save holds together.
 function invalid(s) {

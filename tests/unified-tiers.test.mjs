@@ -83,3 +83,31 @@ test('drops past the first stage come only at the machine size; a save keeps and
   assert.equal(s.parts.brass_gear, 8);
   assert.equal(s.parts.steel_spring, 8);
 });
+
+test('every find and specimen kind grows, digits in its id included', async () => {
+  const { finds } = await import('../next/finds.js');
+  const { specimens } = await import('../next/specimens.js');
+  for (const f of finds.filter(f => !['equipment', 'cause'].includes(f.category))) assert.ok(findById(f.id + '@1'), f.id);
+  for (const s of specimens) assert.ok(specimenById(s.id + '@1'), s.id);
+  assert.equal(findById('krs5_window@1').category, 'artifact');
+});
+
+test('a save that filed a sized krs5_window as a specimen reads again, the piece among the finds', async t => {
+  const data = new Map();
+  const original = ['navigator', 'localStorage'].map(k => Object.getOwnPropertyDescriptor(globalThis, k));
+  t.after(() => ['navigator', 'localStorage'].forEach((k, i) => {
+    if (original[i]) Object.defineProperty(globalThis, k, original[i]); else delete globalThis[k];
+  }));
+  Object.defineProperty(globalThis, 'localStorage', {configurable: true, value: {getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v)}});
+  const { readSave, saveKey, keepKey } = await import('../next/save.js');
+  assert.ok(keepKey('f:krs5_window'));
+  assert.ok(keepKey('f:krs5_window@1'));
+  const piece = {id: '0,0,0:0:8299@1854~1', kind: 'krs5_window@1', variant: 'standard'};
+  data.set(saveKey, JSON.stringify({...readSave(), specimens: [{id: 'x', kind: 'ice@1', variant: 'ice'}, piece],
+    specimenLog: ['ice@1', 'krs5_window@1'], findLog: []}));
+  const s = readSave();
+  assert.deepEqual(s.specimens.map(p => p.kind), ['ice@1']);
+  assert.deepEqual(s.finds.map(p => p.kind), ['krs5_window@1']);
+  assert.deepEqual(s.specimenLog, ['ice@1']);
+  assert.deepEqual(s.findLog, ['krs5_window@1']);
+});

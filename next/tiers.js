@@ -4,7 +4,7 @@
 // replaces the small one. A sized kind is `kind@n`; kinds without @ are size 0,
 // which keeps old saves as they were. Small kinds no longer drop past stage 0.
 export const maxSize = 40;
-const pattern = /^([a-z_]+)@([1-9]\d?)$/;
+const pattern = /^([a-z0-9_]+)@([1-9]\d?)$/;
 export const sizeOf = id => {
   const m = typeof id === 'string' && pattern.exec(id);
   return m && +m[2] <= maxSize ? +m[2] : 0;
