@@ -66,6 +66,8 @@
       <div id="ask" class="action-card" role="alertdialog" aria-labelledby="ask-text" hidden>
         <p id="ask-text"></p>
         <div><button id="ask-no">취소</button> <button id="ask-yes">분해 후 진행</button></div>
+        <!-- Only on an unreadable save: start over, the record kept as a backup. -->
+        <button id="ask-reset" class="warn" hidden>기록 버리고 다시 시작</button>
       </div>
       <!-- Broken drill, no repair automation: repair from the middle of the screen. -->
       <div id="drill-down" class="action-card warn" role="alert" hidden>

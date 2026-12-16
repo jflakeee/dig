@@ -115,3 +115,27 @@ test('a save takes a rescaled world, moves its kept cells, and pays 8 times a st
   s = await commit(s.revision, {type: 'drill', cell: target, cells: [target]}, {...halved, world: next.snapshot()});
   assert.equal(s.rocks - rocks, 8);
 });
+
+test('a new game starts at the first stage; a save reset at stage 3 reads again', async t => {
+  const data = new Map();
+  const original = ['navigator', 'localStorage'].map(k => Object.getOwnPropertyDescriptor(globalThis, k));
+  t.after(() => ['navigator', 'localStorage'].forEach((k, i) => {
+    if (original[i]) Object.defineProperty(globalThis, k, original[i]); else delete globalThis[k];
+  }));
+  Object.defineProperty(globalThis, 'localStorage', {configurable: true, value: {getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v)}});
+  Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {locks: {request: async (k, f) => f()}}});
+  const { commit, readSave, saveKey } = await import('../next/save.js');
+  // Reset at stage 3: the stage goes with everything else.
+  data.set(saveKey, JSON.stringify({...readSave(), stage: 3, upgrades: {...readSave().upgrades, body: 35}}));
+  const s = await commit(readSave().revision, {type: 'reset'});
+  assert.equal(s.stage, undefined);
+  // A save made before this fix: reset at stage 3, its world built 1/8 size.
+  const tiny = {hull: 100, pos: [0.5, 0.5, 1.8], velocity: [0, 0, 0], drift: [0, 0, 0], yaw: 0, pitch: 0, sensor: true, entered: -1,
+    world: {seed: 807206862, layer: 'dump', era: 'now', stage: 3, generations: [], elapsed: 2, center: [0, 0, 0], hasMouth: true,
+      cargoTime: 0.02, chunks: [{x: 0, y: 0, z: 1, kind: 'rock', seed: 0, remaining: Array(6).fill(1024), faces: [], epoch: 0, scale: 0.13, air: []}]}};
+  data.set(saveKey, JSON.stringify({...readSave(), front: 'drill-1', drills: ['drill-1'], transited: false, minerals: {coal: 512}, stage: 3, session: tiny}));
+  const back = readSave();
+  assert.equal(back.stage, 0);
+  assert.equal(back.session, null);
+  assert.equal(back.minerals.coal, 512);
+});
