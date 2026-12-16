@@ -9,7 +9,7 @@ import { maxLamps, glowMax } from './lamps.js';
 export const upgrades = {
   body: {label: '기체 확장', max: Infinity, cost: {iron: 4, copper_ore: 2, rock: 10}, effect: '기체 반지름 +20% · 기체 적재 +600 · 한 번에 깎는 블록이 단면적만큼 늘어남'},
   wagon: {label: '화물칸 확장', max: Infinity, cost: {iron: 3, rock: 8}, effect: '화물칸 한 량 적재 +400'},
-  bore: {label: '드릴 확대', max: Infinity, cost: {iron: 3, graphite: 2, rock: 6}, effect: '드릴 크기 +35% · 드릴당 블록 +1'},
+  bore: {label: '드릴 확대', max: Infinity, cost: {iron: 3, graphite: 2, rock: 6}, effect: '드릴 길이 조금 늘어남(최대 1.5배) · 드릴당 블록 +1'},
   collector: {label: '흡입기 강화', max: Infinity, cost: {copper_ore: 3, nickel_ore: 1, rock: 8}, effect: '드롭 흡입 거리 +1 m'},
   glow: {label: '조명 밝기', max: glowMax, cost: {quartz: 3, copper_ore: 2, coal: 4}, effect: '조명 밝기·거리 +5 m · 먼지 옅어짐 (' + glowMax + '단계면 청크 전체가 밝음)'},
   reach: {label: '채굴 사거리', max: Infinity, cost: {iron: 4, graphite: 1, rock: 8}, effect: '드릴이 닿는 거리 +0.5 m · 전진 중에도 앞 블록 채굴'},
@@ -75,7 +75,11 @@ export const lampCount = s => Math.min(maxLamps, fittedCount(s, 'mount_lamp'));
 // Thrusters: ×1.08 speed and ×1.1 turning each, at most ×2.
 export const thrust = s => Math.min(2, 1.08 ** fittedCount(s, 'thruster'));
 export const turnBoost = s => Math.min(2, 1.1 ** fittedCount(s, 'thruster'));
-export const drillSize = s => 1 + 0.35 * level(s, 'bore');
+// The drill as drawn, in this stage's cells: in step with the body (so it
+// halves with the world at a stage and grows with the hull), and the bore
+// lengthens it only up to half again, so it never outgrows the machine.
+// Drawing only: the cut reads the bore level itself (rawCut).
+export const drillSize = s => bodyScale(s) * (1 + 0.5 * (1 - 0.9 ** level(s, 'bore')));
 // Blocks cut in one stroke: every drill takes one, plus one more per bore level,
 // times the body's cross-section against the base body. A bigger body has a
 // wider tunnel to clear for each step forward (radius squared), so the cut
