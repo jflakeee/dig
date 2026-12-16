@@ -283,6 +283,7 @@ section {
   font-size: 0.9em;
   color: #b9c4c2;
 }
+#sell-title,
 #want-title,
 #study-title {
   margin: 10px 0 2px;
@@ -1613,6 +1614,7 @@ section #cargo-list li.cargo-row button.row-open {
 }
 #cargo-list li.cargo-row > button:not(.row-open),
 #want-list li > button,
+#sell-list li > button,
 #study-list li > button,
 #topic-list li > button,
 #automation-list li > button {
@@ -1629,12 +1631,14 @@ section #cargo-list li.cargo-row button.row-open {
   grid-column: 1 / -1;
 }
 #want-list,
+#sell-list,
 #study-list {
   margin: 4px 0 12px;
   padding-left: 0;
   list-style: none;
 }
 #want-list li,
+#sell-list li,
 #study-list li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) repeat(2, auto);
@@ -1643,7 +1647,8 @@ section #cargo-list li.cargo-row button.row-open {
   padding: 2px 0;
   border-bottom: 1px solid #ffffff0d;
 }
-#want-list li > span {
+#want-list li > span,
+#sell-list li > span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1696,4 +1701,7 @@ section #cargo-list li.cargo-row button.row-open {
 }
 #want-list li > button.bid {
   min-width: 96px;
+}
+#sell-list li > button.sell {
+  min-width: 76px;
 }

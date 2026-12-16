@@ -237,10 +237,9 @@
           <summary>거래 <span id="credits"></span></summary>
           <p id="trader"></p>
           <ul id="insight-list"></ul>
-          <p class="picker-label" id="sell-source-label">판매</p>
-          <select id="sell-source" class="picker-store" hidden aria-hidden="true" tabindex="-1"></select>
-          <div class="picker" id="sell-source-picker" role="radiogroup" aria-labelledby="sell-source-label"></div>
-          <button id="sell">판매</button>
+          <!-- Cargo held, one line each with its own 판매 button. -->
+          <p id="sell-title">판매</p>
+          <ul id="sell-list"></ul>
           <!-- Cargo to get, one line each: 구매 from the market, 경매구매 on
                another machine's lot. Kinds not held come first. -->
           <p id="want-title">구매 · 경매구매</p>
