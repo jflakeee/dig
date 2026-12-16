@@ -1617,7 +1617,10 @@ section #cargo-list li.cargo-row button.row-open {
 #sell-list li > button,
 #study-list li > button,
 #topic-list li > button,
-#automation-list li > button {
+#automation-list li > button,
+#craft-list li > button,
+#upgrade-list li > button,
+#maintain-list li > button {
   display: inline-block;
   width: auto;
   min-width: 48px;
@@ -1660,7 +1663,10 @@ section #cargo-list li.cargo-row button.row-open {
    button beside them on the same row. */
 #topic-list li,
 #automation-list li,
-#study-list li {
+#study-list li,
+#craft-list li,
+#upgrade-list li,
+#maintain-list li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas: "name thr act" "chips thr act";
@@ -1668,29 +1674,43 @@ section #cargo-list li.cargo-row button.row-open {
   align-items: center;
 }
 #topic-list,
-#automation-list {
+#automation-list,
+#craft-list,
+#upgrade-list,
+#maintain-list {
   padding-left: 0;
   list-style: none;
 }
 #topic-list li,
-#automation-list li {
+#automation-list li,
+#craft-list li,
+#upgrade-list li,
+#maintain-list li {
   padding: 4px 0;
   border-bottom: 1px solid #ffffff0d;
 }
 #topic-list li > span:first-child,
 #automation-list li > span:first-child,
-#study-list li > span:first-child {
+#study-list li > span:first-child,
+#craft-list li > span:first-child,
+#upgrade-list li > span:first-child,
+#maintain-list li > span:first-child {
   grid-area: name;
 }
 #topic-list li > .chips,
 #automation-list li > .chips,
-#study-list li > .chips {
+#study-list li > .chips,
+#craft-list li > .chips,
+#upgrade-list li > .chips,
+#maintain-list li > .chips {
   grid-area: chips;
   margin: 2px 0 0;
 }
 #topic-list li > button:last-child,
 #automation-list li > button:last-child,
-#study-list li > button:last-child {
+#study-list li > button:last-child,
+#craft-list li > button:last-child,
+#upgrade-list li > button:last-child {
   grid-area: act;
 }
 #automation-list li > button.threshold {
@@ -1704,4 +1724,10 @@ section #cargo-list li.cargo-row button.row-open {
 }
 #sell-list li > button.sell {
   min-width: 76px;
+}
+#maintain-list li > button:nth-of-type(1) {
+  grid-area: act;
+}
+#maintain-list li > button:nth-of-type(2) {
+  grid-area: thr;
 }
