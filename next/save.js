@@ -1,4 +1,4 @@
-import { maxCut, savedGrains } from './blocks.js';
+import { maxCut } from './blocks.js';
 import { yieldAt, pureStore, storedPiece } from './pure.js';
 import { roll } from './roll.js';
 import { cellOwner, savedAir, seenYield } from './world.js';
@@ -6,6 +6,7 @@ import { mineralIds, variants, defaultVariant, rockVariantAt, mineralPiece } fro
 import { elementSymbols } from './elements.js';
 import { blockDiscovery, capsuleGuarantee, capsuleElement, specimenById, specimenUnits, specimenPiece, captureSeconds, capsuleForms } from './specimens.js';
 import { findById, findPiece } from './finds.js';
+import { sizeOf, baseOf, sized } from './tiers.js';
 import { decompose, decompositionFee } from './composition.js';
 import { marketCycle, sellQuote, marketStock, auctionEstimate, auctionOutcome, auctionSeconds, lotById, lotsFor, minimumBid, cycleSeconds as cycleSecondsOf, volumeFactor } from './trade.js';
 import { slotOf, mountSeconds, working, fitted, freeMount, fitMounts } from './equipment.js';
@@ -16,7 +17,7 @@ import { selfParts, nextPart } from './self.js';
 import { chooseEnding, endingCounters, counterFor, endingById, eternalDeaths } from './endings.js';
 import { trainLength, capacity, load, wagonCost, wagonRoom, safeLength, wagonClearance, wagonLoad } from './train.js';
 import { craftRecipes, craftCost, affords, hullRepairFor } from './craft.js';
-import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount } from './upgrades.js';
+import { upgrades, upgradeCost, validUpgrades, collectorRange, cellsPerStroke, upgradeLimit, exchangerBatch, linkSeconds, lossFloor, feeCut, fittedCount, drillCount, stageYield, stageOf, stageFor } from './upgrades.js';
 import { maxLamps } from './lamps.js';
 import { seedElements, harvestYield, growth, grownCount, lifeSeeds, validSeeds, maxSeeds } from './life.js';
 import { freshUniverse, validUniverse, lawsOf, lawOffer, pickCount, universeSale, keptOk, universeLeft, laws, raiseMax } from './universe.js';
@@ -24,6 +25,9 @@ import { validDeepest, isVoid, voidDepth, timeScale, capsuleChance, horizon, sin
 import { layers, validLayer, layerOpen, isPlanet, timeless, heatWear } from './layers.js';
 import { beyondKinds, inferBeyond, looseLumps, shellYield, surfaceFinds, oreYield, rainPiece, rainMax } from './beyond.js';
 import { lavaCore } from './chunk-terrain.js';
+import { yieldKey, downscale, upscale, downCell } from './rescale.js';
+// A stage's cells are other cells than the last stage's: their work keys say so.
+const stageTag = w => w?.stage ? '~' + w.stage : '';
 import { validEra, eraTopic, dialEras, goodsShare, intactEra, tableLayer, causeIds, causeChance, freshHistory, validHistory, goodsCut, wearScale, filmBonus } from './era.js';
 import { freshVault, validVault, routes, inVault, vaultFee } from './vault.js';
 import { freshResonance, validResonance, resonanceSecondsOf, resonanceGap, resonanceNear, resonanceFar, lumpSize, lumpMineral, resonantNow } from './resonance.js';
@@ -38,7 +42,7 @@ import { portalCost, researchProgress } from './portal.js';
 import { energyCap, energyCapOf, energyCost, energyGain, addEnergy, validEnergy } from './energy.js';
 import { topics, freshTopics, validTopics, studied, ceramicRocks, maintainCost, maintainGain, topicShown, exchangerTopics } from './research.js';
 export { ceramicRocks };
-import { parts, partsOf, partPiece, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, validParts, partCount, takeParts } from './parts.js';
+import { parts, partsOf, partsEach, partPiece, mechanical, shardsPerCeramic, plateHull, partsPerMaintain, validParts, partCount, takeParts } from './parts.js';
 export const rocksPerCeramic = 3;
 export const ceramicPerRepair = 1;
 // A drill whose maximum has worn to 0 is rebuilt to 100% by repair, at this price.
@@ -242,6 +246,7 @@ function eject(session, where, id, what, fling = true) {
 function validEjected(e) {
   return e && typeof e.id === 'string' && e.id.length <= 120 && vector(e.point) && vector(e.speed) &&
     (e.cooldown === undefined || (Number.isFinite(e.cooldown) && e.cooldown >= 0)) &&
+    (e.count === undefined || (Number.isSafeInteger(e.count) && e.count > 1 && !e.piece)) &&
     (e.piece ? (validPiece(e.piece) || validFind(e.piece)) && e.mineral === undefined
       : variants[e.mineral]?.some(v => v[0] === e.variant));
 }
@@ -472,8 +477,12 @@ function decomposeOne(s, operation) {
   s.decomposeCount++;
   return true;
 }
+// What a find or specimen drops as at a stage: its kind of that size (tiers.js).
+// Equipment and the causes of the accident stay as they are.
+export const dropKind = (kind, stage) => (findById(kind) ? !['equipment', 'cause'].includes(findById(kind).category) : specimenById(kind))
+  ? sized(kind, stage) : kind;
 // The storage key of a kind: m:mineral, f:find kind, s:specimen kind, p:part.
-export const keepKey = key => /^(m|f|s|p):[a-z_]+$/.test(key);
+export const keepKey = key => /^(m|f|s|p):[a-z_]+$/.test(key) || /^(f|s):[a-z_]+@[1-9]\d?$/.test(key) && sizeOf(key.slice(2)) > 0;
 export const keyOf = {mineral: id => 'm:' + id, find: kind => 'f:' + kind, specimen: kind => 's:' + kind, part: id => 'p:' + id};
 // What "decompose everything" would take, one operation a piece, kept kinds left out.
 // Decomposing to cover a shortfall of element grams (`need`: symbol → grams
@@ -596,7 +605,7 @@ function addSpecimen(s, piece) {
   if (findById(piece.kind)) {
     s.finds.push(piece);
     if (!s.findLog.includes(piece.kind)) s.findLog.push(piece.kind);
-    if (piece.kind === 'desk_clock') s.clockLog.push(piece.stoppedAt);
+    if (baseOf(piece.kind) === 'desk_clock') s.clockLog.push(piece.stoppedAt);
     return;
   }
   s.specimens.push(piece);
@@ -610,10 +619,11 @@ export function variantCounts(s, id) {
   counts[defaultVariant(id)] = total(s, id) - variants[id].slice(1).reduce((n, [v]) => n + counts[v], 0);
   return counts;
 }
-function grant(s, id, variant) {
-  if (id === 'rock') s.rocks++;
-  else s.minerals[id] = (s.minerals[id] ?? 0) + 1;
-  if (variant && variant !== defaultVariant(id)) s.variants[id + ':' + variant] = (s.variants[id + ':' + variant] ?? 0) + 1;
+// `n` pieces: a block of a later stage holds 8 times as much a stage (upgrades.js stageYield).
+function grant(s, id, variant, n = 1) {
+  if (id === 'rock') s.rocks += n;
+  else s.minerals[id] = (s.minerals[id] ?? 0) + n;
+  if (variant && variant !== defaultVariant(id)) s.variants[id + ':' + variant] = (s.variants[id + ':' + variant] ?? 0) + n;
 }
 // Removes one piece of a given sub-species.
 function spendVariant(s, id, variant) {
@@ -638,9 +648,9 @@ function spendMineral(s, id, n) {
   for (let i = 0; i < fromHold; i++) spendVariant(s, id, variants[id].map(e => e[0]).find(v => variantCounts(s, id)[v] > 0));
 }
 // A mined piece of a sorted kind goes to the store; every hundredth is the fee.
-function sortAway(s, id) {
+function sortAway(s, id, n = 1) {
   s.vault.moved++;
-  if (s.vault.moved % vaultFee) s.vault.minerals[id] = (s.vault.minerals[id] ?? 0) + 1;
+  if (s.vault.moved % vaultFee) s.vault.minerals[id] = (s.vault.minerals[id] ?? 0) + n;
 }
 // Spends rocks from the default sub-species first, then in table order.
 function spendRocks(s, n) {
@@ -744,6 +754,9 @@ function validMinerals(s) {
     Array.isArray(s.mineralLog) && s.mineralLog.every(id => mineralIds.includes(id)) &&
     new Set(s.mineralLog).size === s.mineralLog.length &&
     Number.isSafeInteger(s.blocksMined) && s.blocksMined >= 0 &&
+    // The stage (upgrades.js stageOf): its world is the session's.
+    (s.stage === undefined || (Number.isSafeInteger(s.stage) && s.stage >= 0 && s.stage <= 40)) &&
+    (s.session == null || (s.session.world?.stage ?? 0) === stageOf(s)) &&
     s.variants && typeof s.variants === 'object' && !Array.isArray(s.variants) &&
     Object.entries(s.variants).every(([key, n]) => {
       const [id, v] = key.split(':');
@@ -831,7 +844,7 @@ function validFind(p) {
     (p.maxDurability === undefined || (Number.isInteger(p.maxDurability) && p.maxDurability >= 0 && p.maxDurability <= 100)) &&
     (p.readyAt === undefined || (Number.isFinite(p.readyAt) && p.readyAt >= 0)) &&
     (p.intact === undefined || (p.intact === true && ['household', 'artifact'].includes(f.category))) &&
-    (p.kind !== 'desk_clock' || (Number.isInteger(p.stoppedAt) && p.stoppedAt >= 0 && p.stoppedAt < 720));
+    (baseOf(p.kind) !== 'desk_clock' || (Number.isInteger(p.stoppedAt) && p.stoppedAt >= 0 && p.stoppedAt < 720));
 }
 function validPiece(p) {
   return p && typeof p.id === 'string' && p.id.length <= 80 &&
@@ -843,6 +856,7 @@ export function validSession(s) {
   return (s?.hull === undefined || (Number.isFinite(s.hull) && s.hull > 0 && s.hull <= 100)) && vector(s?.pos) && vector(s.velocity) && (s.drift === undefined || vector(s.drift)) && Number.isFinite(s.yaw) && Number.isFinite(s.pitch) &&
     typeof s.sensor === 'boolean' && Number.isInteger(s.entered) && s.entered >= -1 &&
     Number.isFinite(w?.elapsed) && w.elapsed >= 0 && vector(w.center, Number.isSafeInteger) &&
+    (w.stage === undefined || (Number.isSafeInteger(w.stage) && w.stage >= 0 && w.stage <= 40)) &&
     (w.cargoTime === undefined || (Number.isFinite(w.cargoTime) && w.cargoTime >= 0 && w.cargoTime < 0.05)) &&
     (w.seed === undefined || (Number.isSafeInteger(w.seed) && w.seed >= 0 && w.seed <= 0xffffffff)) &&
     (w.generations === undefined || (Array.isArray(w.generations) && w.generations.every(g =>
@@ -865,7 +879,9 @@ export function validSession(s) {
       (c.scale === undefined || (Number.isFinite(c.scale) && c.scale >= 0.5 && c.scale <= 100)) &&
       // A scaled chunk (world.js makeGrain): its grain, the aligned lowest
       // chunk it grows from, and the chunk that rolled it, all within it.
-      (c.grain === undefined ? c.macro === undefined && c.lead === undefined : savedGrains.includes(c.grain) && c.grain > 1 &&
+      // Minerals read from the cells a stage back (rescale.js yieldKey).
+      (c.prior === undefined || (Array.isArray(c.prior) && c.prior.length === 8 && c.prior.every(e => Number.isSafeInteger(e) && e >= -1))) &&
+      (c.grain === undefined ? c.macro === undefined && c.lead === undefined : Number.isSafeInteger(c.grain) && c.grain > 1 && c.grain <= 64 &&
         vector(c.macro, Number.isSafeInteger) && vector(c.lead, Number.isSafeInteger) &&
         (c.base === undefined || ['rock','cave','empty','warehouse','loose','lava'].includes(c.base)) &&
         [c.x, c.y, c.z].every((n, i) => c.macro[i] % c.grain === 0 && n >= c.macro[i] && n < c.macro[i] + c.grain &&
@@ -901,7 +917,7 @@ export function validSession(s) {
       Array.isArray(c.remaining) && c.remaining.length === 6 && c.remaining.every(n => Number.isInteger(n) && n >= 0 && n <= 1024) &&
       Array.isArray(c.faces) && c.faces.length <= 6 && c.faces.every(f =>
         f && vector(f.chunk, Number.isSafeInteger) && vector(f.point) && [0,1,2].includes(f.axis) &&
-        [-1,1].includes(f.sign) && (f.span === undefined || savedGrains.includes(f.span)) && (f.normal === undefined || (vector(f.normal) && Math.abs(Math.hypot(...f.normal) - 1) < 1e-6)) && f.exit === false && Number.isFinite(f.ready) && Number.isFinite(f.cleared) &&
+        [-1,1].includes(f.sign) && (f.span === undefined || (Number.isSafeInteger(f.span) && f.span > 1 && f.span <= 64)) && (f.normal === undefined || (vector(f.normal) && Math.abs(Math.hypot(...f.normal) - 1) < 1e-6)) && f.exit === false && Number.isFinite(f.ready) && Number.isFinite(f.cleared) &&
         (f.cause === undefined || ['initial','mined','debris','random'].includes(f.cause)) &&
         Number.isFinite(f.radius) && f.radius > 0 && Number.isFinite(f.strength) && f.strength >= 0 &&
         beyondKinds.includes(f.beyond)));
@@ -1093,9 +1109,11 @@ function step(s, operation, session) {
       if (!ore && prior && (prior.epoch ?? 0) === (next.epoch ?? 0) && savedAir(prior, index)) return false;
       // Before the first drill the laser only gathers ordinary rock.
       const seed = session.world.seed, epoch = next.epoch ?? 0;
+      // A chunk carried down a stage reads its old cells' minerals (rescale.js yieldKey).
+      const from = yieldKey(next, index);
       found = !Number.isSafeInteger(seed) ? {base: 'rock', companion: null}
-        : s.front ? yieldAt(seed, chunk, epoch, index, s.trips ?? 0, s.layer, s.era, lawsOf(s.universe))
-        : {base: 'rock', baseVariant: rockVariantAt(seed, chunk, epoch, index), companion: null};
+        : s.front ? yieldAt(seed, from.at, from.epoch, from.index, s.trips ?? 0, s.layer, s.era, lawsOf(s.universe))
+        : {base: 'rock', baseVariant: rockVariantAt(seed, from.at, from.epoch, from.index), companion: null};
       // A block the 2D map has seen keeps the kind rolled then; the committed
       // world's roll wins over a newer one (world.js seenYield).
       const seen = s.front && Number.isSafeInteger(seed) &&
@@ -1108,7 +1126,7 @@ function step(s, operation, session) {
       // A lava chunk's molten core cannot be drilled; its basalt shell pays heat minerals half again.
       if (ore) {
         found = Number.isSafeInteger(seed) ? oreYield(seed, s.layer, chunk, index) : {base: 'rock', companion: null};
-        found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0) + ':ore' + s.blocksMined;
+        found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0) + stageTag(session.world) + ':ore' + s.blocksMined;
         found.where = {chunk, epoch, cell: operation.cell, seed: seed ?? 0};
       } else if (next.kind === 'lava' && lavaCore(next, ...operation.cell)) {
         // Only the exchanger takes the molten core: a unit of lava, nothing mined.
@@ -1134,7 +1152,7 @@ function step(s, operation, session) {
         if (s.front && Number.isSafeInteger(seed) && !found.pure && isVoid(s.layer) &&
           roll(seed, chunk.join(',') + ':' + epoch + ':cell' + index + ':void-capsule') < capsuleChance(voidDepth(seed, chunk)))
           found.discovery = {kind: 'capsule', sample: roll(seed, chunk.join(',') + ':' + epoch + ':cell' + index + ':void-sample'), rare: true};
-        found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0);
+        found.id = chunk.join(',') + ':' + epoch + ':' + index + '@' + (seed ?? 0) + stageTag(session.world);
         found.where = {chunk, epoch, cell: operation.cell, seed: seed ?? 0};
       }
     }
@@ -1560,7 +1578,7 @@ function step(s, operation, session) {
         }
         const t = s.front && tradeTarget(s, operation);
         // An unknown material can be listed only once its kind has been analysed.
-        if (t?.piece && studies[t.piece.kind] && !s.research.includes(t.piece.kind)) throw Error('분석을 마친 물질만 경매에 올릴 수 있습니다.');
+        if (t?.piece && studies[baseOf(t.piece.kind)] && !s.research.includes(baseOf(t.piece.kind))) throw Error('분석을 마친 물질만 경매에 올릴 수 있습니다.');
         const estimate = t?.piece && auctionEstimate(t.piece);
         if (!estimate) throw Error('경매에 올릴 수 없습니다.');
         t.take();
@@ -1578,7 +1596,7 @@ function step(s, operation, session) {
         // The element cost is spent when the analysis starts; one analysis runs at a time.
         const study = studies[operation?.kind];
         if (!s.front || !study || s.research.includes(study.kind) || s.researchJob ||
-          !s.finds.some(p => p.kind === study.kind)) throw Error('분석할 수 없습니다.');
+          !s.finds.some(p => baseOf(p.kind) === study.kind)) throw Error('분석할 수 없습니다.');
         const studyCost = researchCost(s, study.cost);
         for (const [e, g] of Object.entries(studyCost)) if ((s.elements[e] ?? 0) < g) throw Error('분석에 필요한 원소가 부족합니다.');
         for (const [e, g] of Object.entries(studyCost)) {
@@ -1675,7 +1693,7 @@ function step(s, operation, session) {
         const got = at >= 0 ? partsOf(operation.find, operation.variant) : [];
         if (!s.front || !got.length) throw Error('부품으로 나눌 물품이 없습니다.');
         s.finds.splice(at, 1);
-        for (const id of got) s.parts[id] = (s.parts[id] ?? 0) + 1;
+        for (const id of got) s.parts[id] = (s.parts[id] ?? 0) + partsEach(operation.find);
         break;
       }
       case 'refire-shards':
@@ -1732,7 +1750,7 @@ function step(s, operation, session) {
       }
       case 'read-film': {
         // Reading uses the film up and leaves the next fragment in the observation log.
-        const at = s.finds.findIndex(p => p.kind === 'memory_film');
+        const at = s.finds.findIndex(p => baseOf(p.kind) === 'memory_film');
         if (!s.front || at < 0 || !s.research.includes('memory_film') || s.memoryLog.length >= fragments.length)
           throw Error('판독할 기억막이 없습니다.');
         s.finds.splice(at, 1);
@@ -1989,7 +2007,7 @@ function step(s, operation, session) {
         if (load(s) >= capacity(s)) throw Error('화물칸이 가득 찼습니다.');
         if (prior.piece) addSpecimen(s, prior.piece);
         else {
-          grant(s, prior.mineral, prior.variant);
+          grant(s, prior.mineral, prior.variant, prior.count ?? 1);
           if (!s.mineralLog.includes(prior.mineral)) s.mineralLog.push(prior.mineral);
         }
         break;
@@ -1997,6 +2015,20 @@ function step(s, operation, session) {
       case 'reset':
         Object.assign(s, fresh(), { revision: s.revision });
         break;
+      case 'rescale': {
+        // The body doubled (or shrank back): the world was halved (or
+        // doubled) around it, one stage (docs/dig-genre-mechanics.md §5-2).
+        // What the save keeps as cells follows the world.
+        const to = operation?.stage, from = stageOf(s);
+        if (!session || !Number.isSafeInteger(to) || Math.abs(to - from) !== 1 || (session.world?.stage ?? 0) !== to ||
+          Math.sign(stageFor(s) - from) !== to - from) throw Error('단계 전환 기록이 바뀌었습니다.');
+        const move = to > from ? downCell : c => c.map(v => 2 * v + 15);
+        if (s.resonance?.cell) s.resonance.cell = move(s.resonance.cell);
+        for (const seed of s.seeds ?? [])
+          if (seed.at && seed.at.world === session.world.seed) seed.at = {...seed.at, pos: move(seed.at.pos)};
+        s.stage = to;
+        break;
+      }
       default:
         throw Error('알 수 없는 저장 요청입니다.');
     }
@@ -2008,7 +2040,7 @@ function step(s, operation, session) {
     if (found && r.cell && found.where.cell.every((v, i) => v === r.cell[i])) {
       if (resonantNow(s)) {
         const id = lumpMineral(found.base);
-        s.minerals[id] = (s.minerals[id] ?? 0) + lumpSize(cellsPerStroke(s), s);
+        s.minerals[id] = (s.minerals[id] ?? 0) + lumpSize(cellsPerStroke(s), s) * stageYield(s);
         if (!s.mineralLog.includes(id)) s.mineralLog.push(id);
         r.caught++;
       }
@@ -2021,16 +2053,18 @@ function step(s, operation, session) {
     // drops where the block was. Drills cut what they touch, so they always collect.
     const far = remoteTypes.has(type) && !!(found?.where && session?.pos &&
       Math.hypot(...found.where.cell.map((v, i) => v + 0.5 - session.pos[i])) > collectorRange(s));
+    // A cell of a later stage pays 8 times as much a stage.
+    const many = stageYield(s), heap = many > 1 ? {count: many} : {};
     for (const [id, variant, tag = ''] of found ? [[found.base, found.baseVariant], [found.companion, found.companionVariant], [found.bonus, null, ':heat']] : []) {
       if (!id) continue;
       if (far) {
-        eject(session, found.where, found.id + ':' + id + tag, {mineral: id, variant: variant ?? defaultVariant(id)}, false);
+        eject(session, found.where, found.id + ':' + id + tag, {mineral: id, variant: variant ?? defaultVariant(id), ...heap}, false);
         continue;
       }
       // A sorted kind goes through the small portal into the store, hold or not;
       // a swallowed block goes there whole.
       if (swallowed || routes(s, id)) {
-        sortAway(s, id);
+        sortAway(s, id, many);
         if (!s.mineralLog.includes(id)) s.mineralLog.push(id);
         continue;
       }
@@ -2038,10 +2072,10 @@ function step(s, operation, session) {
       // A full sealed train takes nothing more: the piece is flung out of the machine.
       if (load(s) >= capacity(s)) {
         s.leftBehind++;
-        eject(session, found.where, found.id + ':' + id + tag, {mineral: id, variant: variant ?? defaultVariant(id)});
+        eject(session, found.where, found.id + ':' + id + tag, {mineral: id, variant: variant ?? defaultVariant(id), ...heap});
         continue;
       }
-      grant(s, id, variant);
+      grant(s, id, variant, many);
       if (!s.mineralLog.includes(id)) s.mineralLog.push(id);
     }
     const d = found?.discovery;
@@ -2066,7 +2100,9 @@ function step(s, operation, session) {
       else if (load(s) >= capacity(s)) eject(session, found.where, piece.id, {piece});
       else addSpecimen(s, piece);
     } else if (d) {
+      // Past the first stage only finds of the machine's size drop (tiers.js).
       const piece = d.find ? {id: found.id, ...d.find} : {id: found.id, kind: d.kind, variant: d.variant};
+      piece.kind = dropKind(piece.kind, stageOf(s));
       const rule = captureRule(piece);
       if (rule) s.captures.push({...piece, seconds: rule.seconds, expiresAt: null});
       else if (far) eject(session, found.where, piece.id, {piece}, false);

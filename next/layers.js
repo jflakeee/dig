@@ -45,7 +45,7 @@ export const isPlanet = id => layers[id]?.body === 'planet';
 // Planets and the black hole keep no era: always "now".
 export const timeless = id => !!layers[id] && layers[id].body !== 'earth';
 // Unknown materials registered in the find log.
-export const unknownsSeen = s => (s?.findLog ?? []).filter(id => findById(id)?.category === 'unknown').length;
+export const unknownsSeen = s => (s?.findLog ?? []).filter(id => findById(id)?.category === 'unknown' && !findById(id).size).length;
 // Layers the save may aim at: the heap, and those its research has opened.
 // The strange world is found only after meeting enough of its makers' materials.
 export const layerOpen = (s, id) => validLayer(id) && (!layers[id].topic || !!s?.topics?.done?.includes(layers[id].topic)) &&

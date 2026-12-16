@@ -11,9 +11,10 @@ function grown(scale, seed = 7) {
   return world;
 }
 
-test('the grain follows the body: proportional steps, capped at 6', () => {
+test('the grain follows the body: doubling steps, capped at 8', () => {
   // Each doubling of the body doubles the grain, up to 8.
-  assert.deepEqual([1, 1.5, 1.99, 2, 0.92 * 2 / 0.92, 3.9, 4, 7.9, 8, 20].map(grainFor), [1, 1, 1, 2, 2, 2, 4, 4, 8, 8]);
+  // From 1.5 new chunks are grain 2, ready for the world to be halved at 2.
+  assert.deepEqual([1, 1.49, 1.5, 1.99, 2, 0.92 * 2 / 0.92, 3.9, 4, 7.9, 8, 20].map(grainFor), [1, 1, 2, 2, 2, 2, 2, 4, 4, 8, 8]);
   for (let g of [1, 2, 3, 4, 5, 6, 8]) {
     assert.ok(grainSizes(g).length >= 1);
     assert.ok(grainSizes(g).every(m => (m * g) ** 3 <= maxCut));
@@ -147,7 +148,7 @@ test('a scaled chunk is saved and read back, and passes the save check', async (
   assert.equal(again.solid(...cell), world.solid(...cell));
 });
 
-test('each doubling of the body doubles new chunks and blocks; under twice, blocks stay one cell', async () => {
+test('each doubling of the body doubles new chunks and blocks; under 1.5, blocks stay one cell', async () => {
   const { bodyRadius, baseRadius } = await import('../next/upgrades.js');
   // Body level 5 is +100%: the body has doubled.
   const scale = bodyRadius({upgrades: {body: 5}}) / baseRadius;
@@ -155,8 +156,8 @@ test('each doubling of the body doubles new chunks and blocks; under twice, bloc
   const world = grown(scale);
   world.solid(5 * 32, 5 * 32, 5 * 32);
   assert.equal(world.grainAt([5 * 32, 5 * 32, 5 * 32]).grain, 2);
-  // Just under twice: an ordinary chunk with the first block sizes.
-  const under = grown(1.9);
+  // Under 1.5: an ordinary chunk with the first block sizes.
+  const under = grown(1.4);
   under.solid(5 * 32, 5 * 32, 5 * 32);
   assert.equal(under.grainAt([5 * 32, 5 * 32, 5 * 32]), null);
   assert.equal(under.scaleAt([5 * 32, 5 * 32, 5 * 32]), 1);

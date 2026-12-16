@@ -4,6 +4,7 @@
 // piece. [item key, part id, name, share of the item's grams, element units].
 // Shares, uses and units are trial values.
 import { findById } from './finds.js';
+import { baseOf, sizeFactor } from './tiers.js';
 import { fractionsFromUnits } from './composition.js';
 const table = [
   ['desk_fan', 'motor_coil', '모터 코일', 0.4, {Cu: 1}],
@@ -22,7 +23,9 @@ const table = [
 export const parts = Object.fromEntries(table.map(([item, id, name, share, units]) => [id, {id, name, item: item.split(':')[0], share, units}]));
 export const partIds = Object.keys(parts);
 // The parts one item gives, by kind and variant; none for anything else.
-export const partsOf = (kind, variant) => table.filter(([item]) => item === kind || item === kind + ':' + variant).map(([, id]) => id);
+export const partsOf = (kind, variant) => (kind = baseOf(kind), table.filter(([item]) => item === kind || item === kind + ':' + variant).map(([, id]) => id));
+// How many of each part one item gives: a sized item (tiers.js) gives 8 per size.
+export const partsEach = kind => sizeFactor(kind);
 // What one part puts into the decomposer.
 export function partPiece(id) {
   const p = parts[id];

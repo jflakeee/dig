@@ -422,7 +422,10 @@ export function createView2d(canvas) {
     if (!side || sideWorld !== world) { pickSide(yaw, pos); sideWorld = world; }
     if (plane0 === null) plane0 = Math.floor(pos[sliceAxes(yaw, side).d[0]]) + 0.5;
     const axes = sliceAxes(yaw, side);
-    const span = s.lens?.monitors ? 96 : spanOf(s.lens?.alpha);
+    // The map widens with the body (its size this stage, 1 to 2): the body
+    // keeps its size on screen and the world shrinks around it, so halving
+    // the world at a new stage (next/rescale.js) leaves the picture as it was.
+    const span = (s.lens?.monitors ? 96 : spanOf(s.lens?.alpha)) * Math.min(2, Math.max(1, s.body?.scale ?? 1));
     const cellPx = Math.min(w, h) / span;
     last = {pos: pos.slice(), axes, cellPx, w, h};
     const T = span > 40 ? 4 : 8;
