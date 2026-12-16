@@ -60,7 +60,7 @@ const times = n => n > 1 ? ' ×' + n : '';
 import { createView, portalMarker } from './view.js';
 import { createView3d, portalPull, exposedCells } from './view3d.js';
 import { devices, pickTarget, laserCells, blastCells } from './devices.js';
-import { layoutDirs, layoutShapes, layoutProbes, orderCells } from './layout.js';
+import { layoutDirs, layoutShapes, layoutProbes, orderCells, reachDistance, notBehind } from './layout.js';
 import { looseLumps } from './crumble.js';
 import { sizeOptions, bigBlock, expandCut } from './blocks.js';
 import { zoomMax, viewAngle, zoomTo, nextMode, modeOf, viewLabels } from './viewmode.js';
@@ -3276,7 +3276,7 @@ const deviceClock = {};
 // Weapons outline their target for a moment before they fire.
 const aimSeconds = 0.5;
 const aims = [];
-let reachTimer = 0;
+let reachTimer = 0, reachScanAge = -1, reachCells = [], reachScanAt = [0, 0, 0];
 const bombs = [];
 let strikes = [];
 // Missiles in flight hit when they arrive; the last shot of each slot drives
@@ -3671,8 +3671,15 @@ function tick(dt) {
   const ahead = world.blockers(probe);
   // With reach upgrades the drills also touch blocks further ahead.
   const extra = drillReach(save);
-  const reachProbe = extra ? offset(pos, d, 0.7 * bodyRadius(save) / baseRadius + extra) : null;
-  const farther = reachProbe ? world.blockers(reachProbe, bodyRadius(save) * 0.8) : [];
+  // The drills reach as far to the sides as ahead, so blocks beside the hull
+  // are cut while moving instead of snagging it (the scan is refreshed ten
+  // times a second; cut cells drop out at once).
+  if (extra && (!(age >= reachScanAge && age < reachScanAge + 0.1) || Math.hypot(...pos.map((v, i) => v - reachScanAt[i])) > 0.5)) {
+    reachScanAge = age;
+    reachScanAt = pos.slice();
+    reachCells = notBehind(world.blockers(pos, reachDistance(bodyRadius(save), 0.7 * bodyRadius(save) / baseRadius, extra)), pos, d, bodyRadius(save));
+  }
+  const farther = extra ? reachCells.filter(c => world.solid(...c)) : [];
   const byProbe = (a, b) => Math.hypot(...a.map((v, i) => v + 0.5 - probe[i])) - Math.hypot(...b.map((v, i) => v + 0.5 - probe[i]));
   // The machine stops to drill only for a block its hull touches: one a short
   // step ahead would run into, or the wall a sideways pull pressed it against.

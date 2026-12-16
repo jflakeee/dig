@@ -12,7 +12,7 @@ export const upgrades = {
   bore: {label: '드릴 확대', max: Infinity, cost: {iron: 3, graphite: 2, rock: 6}, effect: '드릴 길이 조금 늘어남(최대 1.5배) · 드릴당 블록 +1'},
   collector: {label: '흡입기 강화', max: Infinity, cost: {copper_ore: 3, nickel_ore: 1, rock: 8}, effect: '드롭 흡입 거리 +1 m'},
   glow: {label: '조명 밝기', max: glowMax, cost: {quartz: 3, copper_ore: 2, coal: 4}, effect: '조명 밝기·거리 +5 m · 먼지 옅어짐 (' + glowMax + '단계면 청크 전체가 밝음)'},
-  reach: {label: '채굴 사거리', max: Infinity, cost: {iron: 4, graphite: 1, rock: 8}, effect: '드릴이 닿는 거리 +0.5 m · 전진 중에도 앞 블록 채굴'},
+  reach: {label: '채굴 사거리', max: Infinity, cost: {iron: 4, graphite: 1, rock: 8}, effect: '드릴이 닿는 거리 +0.5 m · 전진 중에도 같은 거리의 앞·좌우 블록 채굴'},
   // The exchanger is a small portal inside the machine (docs/dig-exchanger.md §2).
   exchanger_size: {label: '교환기 입구 확대', max: Infinity, cost: {copper_ore: 3, quartz: 2, rock: 6}, effect: '입구 +0.2 m · 연결 1초에 분해 +1개 · 분해 손실 −0.5%p (최저 6%) · 입구는 기체 지름까지'},
   exchanger_link: {label: '교환기 연결 연장', max: Infinity, cost: {copper_ore: 2, nickel_ore: 1, quartz: 2}, effect: '연결 +3초 · 연결 중 분해는 개당 에너지 대신 1초에 에너지 1'},
