@@ -19,7 +19,7 @@ import { inferBeyond, beyondNames } from './beyond.js';
 import { inVault, routes, tidiness, tidySteps, sortTopic } from './vault.js';
 import { resonanceNear, resonanceFar, resonantNow, offPath, lumpSize, resonanceSecondsOf } from './resonance.js';
 import { echoGain, echoBoostOf, blocksToNextEcho, recastKit } from './recast.js';
-import { readSave, commit, saveKey, keepKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed, linkReady, swallowing, fluidCap } from './save.js';
+import { readSave, commit, saveKey, keepKey, decomposeQueue, sellAllQuote, maxWear, fabricationMs, repairCost, rebuildCeramic, variantCounts, decompositionPreview, sellPrice, captureRule, reservedCredits, pledge, planDecompose, maxPlanSteps, diagnoseSave, repairSave, discardSave, shareCode, readShareCode, restoreShare, soldThisCycle, sellSeed, linkReady, swallowing, fluidCap } from './save.js';
 import { massText } from './composition.js';
 import { currency, marketCycle, cycleSeconds, auctionSeconds, traderOf, traderVoice, marketStock, auctionEstimate, lotsFor, lotById, visibleRival, minimumBid, volumeFree } from './trade.js';
 import { slots, slotOf, working as fittedAndWorking, mounting, mountSeconds, fitted, drillInterval, sensorRange, anchorMass } from './equipment.js';
@@ -2343,6 +2343,19 @@ function offerRepair() {
     location.reload();
   };
   el('ask-no').onclick = () => found ? copy() : (el('ask').hidden = true);
+  // Starting over: asked twice, the record kept under the backup key first.
+  const reset = el('ask-reset');
+  reset.hidden = false;
+  reset.textContent = '기록 버리고 다시 시작';
+  reset.onclick = () => {
+    if (!reset.dataset.sure) {
+      reset.dataset.sure = '1';
+      reset.textContent = '정말 처음부터 시작할까요? 한 번 더 누르세요';
+      return;
+    }
+    discardSave();
+    location.reload();
+  };
   el('ask').hidden = false;
 }
 // Camera zoom (docs/dig-360-view.md). Mouse wheel on PC, two-finger pinch on

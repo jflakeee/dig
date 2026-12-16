@@ -876,7 +876,7 @@ export function validSession(s) {
       (c.starterRocks === undefined || typeof c.starterRocks === 'boolean') &&
       (c.surface === undefined || (c.surface === true && c.y === 0)) &&
       (c.rained === undefined || (Number.isInteger(c.rained) && c.rained > 0 && c.rained <= rainMax && !c.x && !c.y && !c.z)) &&
-      (c.scale === undefined || (Number.isFinite(c.scale) && c.scale >= 0.5 && c.scale <= 100)) &&
+      (c.scale === undefined || (Number.isFinite(c.scale) && c.scale > 0 && c.scale <= 100)) &&
       // A scaled chunk (world.js makeGrain): its grain, the aligned lowest
       // chunk it grows from, and the chunk that rolled it, all within it.
       // Minerals read from the cells a stage back (rescale.js yieldKey).
@@ -935,6 +935,10 @@ function migrate(s) {
 // A sized find whose id holds a digit (krs5_window@1) was once not known as a
 // find and went to the specimens: it goes back to the finds.
 function refile(s) {
+  // A new game once kept the stage it was reset from: its machine and the
+  // world it was making shrank to 1/2ⁿ. Not yet through a portal, it starts
+  // that world again at the first stage.
+  if (s && typeof s === 'object' && !s.transited && (() => { try { return stageOf(s) > stageFor(s); } catch { return false; } })()) s = {...s, stage: 0, session: null};
   if (Array.isArray(s?.auctions) && s.auctions.some(a => a?.origin === 'specimens' && findById(a.piece?.kind)))
     s = {...s, auctions: s.auctions.map(a => a?.origin === 'specimens' && findById(a.piece?.kind) ? {...a, origin: 'finds'} : a)};
   if (!Array.isArray(s?.specimens) || !Array.isArray(s.finds) || !s.specimens.some(p => findById(p?.kind))) return s;
@@ -1056,6 +1060,11 @@ export function diagnoseSave() {
     try { if (!invalid(repaired)) return {key, name: partNames[key] ?? key, repaired}; } catch { /* keep looking */ }
   }
   return null;
+}
+// Starts over: the unreadable record is kept under the backup key, then removed.
+export function discardSave() {
+  try { localStorage.setItem(saveKey + '-backup', localStorage.getItem(saveKey)); } catch { /* no room for a copy */ }
+  localStorage.removeItem(saveKey);
 }
 // Applies a diagnosis after keeping the original under a backup key.
 export function repairSave(found) {
@@ -2025,7 +2034,9 @@ function step(s, operation, session) {
         break;
       }
       case 'reset':
+        // A new game starts at the first stage: its body is the first size.
         Object.assign(s, fresh(), { revision: s.revision });
+        delete s.stage;
         break;
       case 'rescale': {
         // The body doubled (or shrank back): the world was halved (or
