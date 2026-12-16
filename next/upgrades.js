@@ -50,7 +50,20 @@ export const baseRadius = 0.92;
 // Katamari: the machine grows with everything it has mined, without end but
 // ever slower: ×1.25 at 500 blocks, ×1.5 at 1,500, ×2 at 7,500 (docs/dig-genre-mechanics.md §4).
 export const growth = s => 1 + 0.25 * Math.log2(1 + (s?.blocksMined ?? 0) / 500);
-export const bodyRadius = s => baseRadius * (1 + 0.2 * level(s, 'body')) * growth(s);
+// The body's true size, against its first: what it looks like to the player
+// and what the economy reads (mounts, pressure, the HUD).
+export const fullRadius = s => baseRadius * (1 + 0.2 * level(s, 'body')) * growth(s);
+export const sizeScale = s => fullRadius(s) / baseRadius;
+// Stages (docs/dig-genre-mechanics.md §5-2, 2026-12-16): each time the body
+// doubles, the world is halved around it (next/rescale.js), so the body the
+// game works with stays between its first size and twice that. A cell of
+// stage n holds 8ⁿ first-size cells: so much more is mined from it.
+export const stageOf = s => Number.isSafeInteger(s?.stage) && s.stage > 0 ? s.stage : 0;
+// The stage the body's size calls for.
+export const stageFor = s => Math.max(0, Math.floor(Math.log2(sizeScale(s)) + 1e-9));
+export const stageYield = s => 8 ** stageOf(s);
+// The body as the world holds it: radius in this stage's cells.
+export const bodyRadius = s => fullRadius(s) / 2 ** stageOf(s);
 // Working pieces of a kind on the sphere's mounts: fitted, mounted and not
 // broken (docs/dig-sphere-mounts.md; the same rule as equipment.js working).
 export const fittedCount = (s, kind) => (s?.mounts ?? []).filter(p => p?.kind === kind && p.durability > 0 && !(p.readyAt > (s.marketTime ?? 0))).length;

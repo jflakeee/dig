@@ -10,6 +10,7 @@ import { rollBeyond, arrivalKind, looseLumps, shellYield, surfaceFinds, oreYield
 import { layerEnv } from './layers.js';
 import { mineralIds, variants } from './minerals.js';
 import { grainFor, savedGrains } from './blocks.js';
+import { yieldKey } from './rescale.js';
 // One cell is half a metre. Coordinates name a voxel by its lower corner.
 export const radius = 0.92;
 export const exitMouth = [0.5, 0.5, -0.98];
@@ -686,7 +687,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     return reset;
   }
   function snapshot() {
-    return {seed, layer, era, generations: Array.from(generations), elapsed, center, hasMouth, cargoTime, ...(isVoid(layer) ? {deepest} : {}), chunks: Array.from(chunks.values(), chunk => {
+    return {seed, layer, era, ...(stage ? {stage} : {}), generations: Array.from(generations), elapsed, center, hasMouth, cargoTime, ...(isVoid(layer) ? {deepest} : {}), chunks: Array.from(chunks.values(), chunk => {
       const {air, ...state} = chunk;
       if (air.size < 1024) return {...state, air: Array.from(air)};
       const bytes = new Uint8Array(side ** 3 / 8);
@@ -780,6 +781,9 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   // (declared near the top: new chunks record it).
   const reach = () => 1.3 * body / radius;
   function setBody(r) { body = r; }
+  // The stage this world's cells are (upgrades.js stageOf), kept with it.
+  let stage = saved?.stage ?? 0;
+  function setStage(n) { stage = n; }
   // A portal's working radius grows with the machine (docs/dig-genre-mechanics.md §6).
   const portalRadius = p => p.radius * Math.max(1, body / radius);
   let cargoTime = saved?.cargoTime ?? 0;
@@ -1008,8 +1012,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     let entry = yields.get(key);
     if (!entry || entry.epoch !== (chunk.epoch ?? 0)) {
       if (yields.size > 4096) yields.clear();
-      const at = [chunk.x, chunk.y, chunk.z], index = localIndex(x, y, z);
-      const value = lavaCore(chunk, x, y, z) ? null : yieldAt(seed, at, chunk.epoch ?? 0, index, trips, layer, era, law);
+      const from = yieldKey(chunk, localIndex(x, y, z));
+      const value = lavaCore(chunk, x, y, z) ? null : yieldAt(seed, from.at, from.epoch, from.index, trips, layer, era, law);
       entry = {epoch: chunk.epoch ?? 0, value: chunk.kind === 'lava' && value ? shellYield(value, 1) : value};
       yields.set(key, entry);
     }
@@ -1026,10 +1030,10 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     if (!chunk || lavaCore(chunk, x, y, z)) return false;
     const index = localIndex(x, y, z);
     if (chunk.seen?.[index] || chunk.ore && flowOf(chunk).ore.has(index)) return false;
-    const at = [chunk.x, chunk.y, chunk.z], epoch = chunk.epoch ?? 0;
-    if (yieldAt(seed, at, epoch, index, trips, layer, era, law)?.pure) return false;
+    const {at, epoch, index: from} = yieldKey(chunk, index);
+    if (yieldAt(seed, at, epoch, from, trips, layer, era, law)?.pure) return false;
     const dice = Math.floor(Math.random() * 2 ** 52);
-    const v = yieldAt(dice, at, epoch, index, trips, layer, era, {...law, pure: 0});
+    const v = yieldAt(dice, at, epoch, from, trips, layer, era, {...law, pure: 0});
     if (!v) return false;
     chunk.seen ??= {};
     chunk.seen[index] = [v.base, v.baseVariant ?? null, v.companion ?? null, v.companionVariant ?? null];
@@ -1052,7 +1056,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     return !!home?.seen?.[localIndex(ax, ay, az)];
   }
   return {
-    mineralAt, reveal, seenAt, epochAt, setTrips, setSwallow, emit, steamNear, rainLeft, pureAt, storeAt, scaleAt, grainAt, baseBlock,
+    mineralAt, reveal, seenAt, epochAt, setTrips, setSwallow, emit, steamNear, rainLeft, pureAt, storeAt, scaleAt, grainAt, baseBlock, setStage, get stage() { return stage; },
     seed,
     get elapsed() { return elapsed; },
     // Chunks inward now and at most so far, in the black hole only.

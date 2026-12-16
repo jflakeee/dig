@@ -1,4 +1,4 @@
-import { level, bodyRadius } from './upgrades.js';
+import { level, bodyRadius, stageYield } from './upgrades.js';
 // Cargo train (docs/dig-4d-train-cargo-chunk-transition-detail-20261125.md).
 // Every wagon is a sealed spherical machine like the miner itself: cargo
 // never spills from it; once full, it simply takes nothing more.
@@ -14,8 +14,9 @@ export const wagonCost = {iron: 3, rock: 10};
 export const wagonClearance = 1.2;   // smallest portal radius a wagon passes
 export const trainLength = s => machineLength + wagonLength * (s?.wagons?.length ?? 0);
 // Upgrades widen the machine's hold and every wagon's.
-export const machineRoom = s => baseCapacity + 600 * level(s, 'body');
-export const wagonRoom = s => wagonCapacity + 400 * level(s, 'wagon');
+// Each stage's cells hold 8 times as much: so does every car (upgrades.js stageYield).
+export const machineRoom = s => (baseCapacity + 600 * level(s, 'body')) * stageYield(s);
+export const wagonRoom = s => (wagonCapacity + 400 * level(s, 'wagon')) * stageYield(s);
 export const capacity = s => machineRoom(s) + wagonRoom(s) * (s?.wagons?.length ?? 0);
 export const load = s => (s?.rocks ?? 0) + Object.values(s?.minerals ?? {}).reduce((n, k) => n + k, 0);
 // Driving speed falls with how full the hold is and how many wagons are towed.

@@ -8,6 +8,8 @@ import { cargoLoss } from './hazards.js';
 import { legacyFound, legacyCode, editionHref } from './legacy.js';
 import { cargoNames } from './chunk-terrain.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells, crossesOpening, portalSide } from './world.js';
+import { stageOf, stageFor, sizeScale, stageYield } from './upgrades.js';
+import { downscale, upscale, downPoint, upPoint } from './rescale.js';
 import { upgrades, upgradeIds, upgradeCost, level, nextGoal, bodyRadius, bodyScale, cellsPerStroke, baseRadius, drillCount, drillSize, collectorRange, drillReach, viewReach, growth, lampCount, thrust, turnBoost, fittedCount, milestones, milestonesReached, nextMilestone, mountBonus, rawCut, cutCap, echoBoost, echoStepOf, upgradeLimit, aperture, exchangerBatch, linkSeconds } from './upgrades.js';
 import { singularity, horizon, tide, dilation, voidAxis, isVoid } from './void.js';
 import { laws, lawIds, lawOffer, lawLevel, lawCap, raiseMax, pickCount, universeCut, universeSale, echoPower, universeLeft } from './universe.js';
@@ -257,6 +259,28 @@ const fixedSeed = /^\d{1,10}$/.test(seedParam ?? '') ? Number(seedParam) >>> 0 :
 function newSeed(trips) {
   return fixedSeed === undefined ? undefined : (fixedSeed + trips) >>> 0;
 }
+// Stages (docs/dig-genre-mechanics.md §5-2): once the body has doubled, the
+// world is halved around it (next/rescale.js) and so is everything in it
+// that is kept as a point, the camera following the body's size; the
+// picture stays the same. Back the other way if the body shrinks below its
+// first size (a recast). Not on a planet, in the void or in the tutorial,
+// whose ground and depths are fixed points: there the grain grows instead.
+function rescaleWorld() {
+  if (!save?.front || !save.transited || busy || entered || !save.session?.world) return false;
+  if (isPlanet(save.layer) || isVoid(save.layer)) return false;
+  const from = stageOf(save), to = from + Math.sign(stageFor(save) - from);
+  if (to === from) return false;
+  const down = to > from, move = down ? downPoint : upPoint, k = down ? 0.5 : 2;
+  const session = {hull, pos: move(pos), velocity: velocity.map(v => v * k), drift: drift.map(v => v * k), yaw, pitch, sensor,
+    entered: -1, world: (down ? downscale : upscale)(world.snapshot())};
+  const path = trail.map(move);
+  write({type: 'rescale', stage: to, session}, () => {
+    loadWorld();
+    trail = path;
+    message('기체 ' + sizeScale(save).toFixed(1) + '배 · 채굴량 ×' + stageYield(save).toLocaleString());
+  });
+  return true;
+}
 function loadWorld() {
   // A new or reloaded world starts a fresh chunk reference; arriving is not a crossing.
   crossLost = [];
@@ -277,6 +301,8 @@ function loadWorld() {
   world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer, save?.arrivalBeyond, save?.era ?? 'now', formScale(save), save?.universe);
   // Chunks made before the first frame take the body's size too.
   if (save) world.setBody(bodyRadius(save));
+  // A new world is made in the save's stage (upgrades.js stageOf).
+  if (save && !session?.world) world.setStage(stageOf(save));
   pos = session?.pos ?? [0.5, 0.5, 0.5];
   velocity = session?.velocity ?? [0, 0, 0];
   drift = session?.drift ?? [0,0,0];
@@ -1160,7 +1186,7 @@ function closeEnding() {
 // after a reload) they line up straight behind the heading.
 // Each wagon's centre as drawn, front first.
 function wagonSpots() {
-  const offsets = wagonOffsets(save).map(d => d * cellsPerMetre);
+  const offsets = wagonOffsets(save).map(d => d * cellsPerMetre * bodyScale(save));
   const path = [pos, ...trail], tail = path[path.length - 1], back = forward(yaw, pitch);
   path.push(tail.map((v, i) => v - back[i] * (offsets[offsets.length - 1] + 1)));
   return pointsBack(path, offsets);
@@ -1950,12 +1976,12 @@ function showSelf() {
 // fitted pieces with "해제", then pieces that can be fitted with "장착".
 // Other finds are cargo rows like any other.
 // Empty mounts on the sphere, counting the ones a grown body has added.
-const freeMounts = () => (save?.mounts ?? []).filter(p => !p).length + Math.max(0, mountCount(bodyScale(save), mountBonus(save)) - (save?.mounts?.length ?? 0));
+const freeMounts = () => (save?.mounts ?? []).filter(p => !p).length + Math.max(0, mountCount(sizeScale(save), mountBonus(save)) - (save?.mounts?.length ?? 0));
 function showStored() {
   if (!panel || !save?.front) return;
   const pieces = (save.finds ?? []).filter(p => slotOf(p.kind));
   // How many of the sphere's mounts are taken; more come as the body grows.
-  const total = Math.max(save.mounts?.length ?? 0, mountCount(bodyScale(save), mountBonus(save)));
+  const total = Math.max(save.mounts?.length ?? 0, mountCount(sizeScale(save), mountBonus(save)));
   setText(el('mount-room'), '장착 공간 ' + (total - freeMounts()) + ' / ' + total + ' · 기체가 커지면 늘어남');
   // Fitted pieces first, each with its mount, effect and a button to take it off.
   const fittedRows = fitted(save).map(({at, piece: p}) => [String(at), '칸 ' + (at + 1) + ' · ' + slots[p.kind].label + ' · ' + findLabel(p) + ' · 내구도 ' + p.durability + '% · ' +
@@ -2204,7 +2230,7 @@ function hud(now = false) {
     else if (raining) announce('물품 비 · 출구 주의', true);
     else if (edge) announce('사건의 지평선 1청크 앞', true);
   }
-  const pressing = save?.front ? pressureDamage(save.layer, bodyScale(save)) : 0;
+  const pressing = save?.front ? pressureDamage(save.layer, sizeScale(save)) : 0;
   el('hazard-alert').hidden = !alerted && !molten && !raining && !depth && !pressing;
   el('hazard-alert').textContent = alerted ? (hazard.kind === 'lava' ? '고열 감지 · 방향 전환' :
     hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : molten ? moltenText :
@@ -2212,8 +2238,8 @@ function hud(now = false) {
     depth ? (depth.deepest >= horizon ? '지평선 안 · 특이점까지 ' + (singularity - depth.now) + '청크' :
       depth.now === horizon - 1 ? '사건의 지평선 · 1청크 앞 · 넘으면 돌아올 수 없음' :
       '블랙홀 · 특이점 쪽 깊이 ' + depth.now + ' / ' + singularity + (depth.deepest > depth.now ? ' · 최대 ' + depth.deepest : '')) +
-      ' · 조석 ' + num(Math.round(tide(bodyScale(save), depth.now) * 100) / 100) + '%/초 · 바깥 시간 ×' + dilation :
-    pressing ? '내핵 압력 · 기체 ×' + bodyScale(save).toFixed(2) + ' > 한도 ×' + layers[save.layer].pressure + ' · 손상 ' + pressing.toFixed(1) + '%/초' : '';
+      ' · 조석 ' + num(Math.round(tide(sizeScale(save), depth.now) * 100) / 100) + '%/초 · 바깥 시간 ×' + dilation :
+    pressing ? '내핵 압력 · 기체 ×' + sizeScale(save).toFixed(2) + ' > 한도 ×' + layers[save.layer].pressure + ' · 손상 ' + pressing.toFixed(1) + '%/초' : '';
   el('stabilize').hidden = !(alerted && hazard.kind === 'volatile' && hazard.fuse !== null && Math.hypot(...hazard.point.map((v,i) => v-pos[i])) <= 2.5);
   el('stabilize').disabled = false;
   const marker = el('sensor');
@@ -2410,8 +2436,11 @@ async function write(op, after) {
     let session = ['collect','drill','laser','strike','crumble','repair','fire-ceramic','checkpoint','blast','pickup','capture','collect-ejected','take-stored','repair-hull','patch-hull','resonate','bounce','plant-seed','new-world','cross-chunk'].includes(type)
       ? {hull, pos, velocity, drift, yaw, pitch, sensor, entered: world.portals().indexOf(entered), world: world.snapshot()}
       : null;
+    // The world halved (or doubled) around the body: built by rescaleWorld.
+    if (op?.type === 'rescale') { session = op.session; op = {type: 'rescale', stage: op.stage}; }
     if (op?.type === 'transit') {
       const destination = createWorld(false, undefined, op.radius, op.strength, undefined, undefined, newSeed((save.trips ?? 0) + 1), save.portalTarget, op.beyond, timeless(save.portalTarget) ? 'now' : save.portalEra ?? 'now', formScale(save), save.universe);
+      destination.setStage(stageOf(save));
       session = {hull,pos:[0.5,0.5,0.5],velocity:[0,0,0],drift,yaw:0,pitch:0,sensor:false,entered:-1,world:destination.snapshot()};
     }
     const before = save;
@@ -3507,9 +3536,9 @@ function tick(dt) {
     if (!trail.length || Math.hypot(...pos.map((v, i) => v - trail[0][i])) >= 0.25) {
       trail.unshift([...pos]);
       // Train lengths are in metres; a cell is half a metre.
-      trail.length = Math.min(trail.length, Math.ceil(trainLength(save) * cellsPerMetre / 0.25) + 8);
+      trail.length = Math.min(trail.length, Math.ceil(trainLength(save) * cellsPerMetre * bodyScale(save) / 0.25) + 8);
     }
-    const spots = pointsBack([pos, ...trail], wagonOffsets(save).map(d => d * cellsPerMetre));
+    const spots = pointsBack([pos, ...trail], wagonOffsets(save).map(d => d * cellsPerMetre * bodyScale(save)));
     const heat = save.wagons.map((_, i) => spots[i] && world.lavaTouch(spots[i], wagonRadius) ? (wagonHeat[i] ?? 0) + dt : 0);
     const started = heat.findIndex((h, i) => h > 0 && !(wagonHeat[i] > 0));
     if (started >= 0) message('화물칸 ' + (started + 1) + ' 용암 접촉 · ' + wagonMeltSeconds + '초 머물면 녹음');
@@ -3530,9 +3559,9 @@ function tick(dt) {
     // A lava chunk's molten core burns the hull on contact (docs/dig-portal-gravity-lava.md §3).
     [save.front && world.lavaTouch(pos, bodyRadius(save) + 0.2) ? 42 * (studied(save, heatShield) ? 0.5 : 1) * dt : 0, 'lava', pos],
     // The inner core presses on a body grown past its limit (docs/dig-world-expansion.md §3-2).
-    [save.front ? pressureDamage(save.layer, bodyScale(save)) * dt : 0, 'pressure', pos],
+    [save.front ? pressureDamage(save.layer, sizeScale(save)) * dt : 0, 'pressure', pos],
     // Tidal stretch in the black hole grows with the body and the depth (docs/dig-black-hole.md §4).
-    [save.front && world.depth ? tide(bodyScale(save), world.depth.now) * dt : 0, 'tide', pos]]) {
+    [save.front && world.depth ? tide(sizeScale(save), world.depth.now) * dt : 0, 'tide', pos]]) {
     if (loss <= 0) continue;
     hull = Math.max(0,hull-loss);
     // Collisions and blasts shake the camera in proportion to the damage; lava burns without a jolt.
@@ -3610,6 +3639,7 @@ function tick(dt) {
   // The drive holds half of a planet's weight (docs/dig-exoplanets.md §4).
   if (!entered) pull[1] += world.planetPull / 2;
   // The probe extends beyond one integration step so the entire body fits.
+  if (rescaleWorld()) return;
   world.setBody(bodyRadius(save));
   const probe = offset(pos, d, 0.7 * bodyRadius(save) / baseRadius);
   // A body snagged on a side wall (pulled sideways by portal or micro gravity)
@@ -3781,7 +3811,9 @@ function frame(time) {
         aims: aims.map(a => ({corner: a.corner, size: a.size, progress: Math.min(1, (age - a.start) / aimSeconds)})),
         resonance: save?.front && resonantNow(save) ? save.resonance.cell : null,
         lives: save?.front ? livesHere(save.seeds, world.seed, save.layer).map(p => ({id: p.id, pos: p.at.pos, growth: seedGrowth(p, save.marketTime ?? 0), harvested: p.harvested})) : [],
-        viewReach: save?.front ? viewReach(save) : 15,
+        // The lamps reach as far as the body is large, so halving the world at a
+        // new stage (rescaleWorld) leaves the view as it was.
+        viewReach: save?.front ? viewReach(save) * bodyScale(save) : 15,
         sideLamps: save?.front ? lampCount(save) : 0,
         glow: save?.front ? level(save, 'glow') : 0,
         pure: pureHere,
@@ -3798,7 +3830,7 @@ function frame(time) {
         micro: microField,
         portalPull: save?.front ? portalPull(pos, world.portals(), n => Math.floor((n + 15) / 32), !!entered, bodyRadius(save) / baseRadius) : 0,
         // The camera stays at the hull's centre: no distance behind it.
-        body: save?.front ? {radius: bodyRadius(save), scale: bodyScale(save), mounts: mountCount(bodyScale(save), mountBonus(save)), drills: drillCount(save), size: drillSize(save),
+        body: save?.front ? {radius: bodyRadius(save), scale: bodyScale(save), mounts: mountCount(sizeScale(save), mountBonus(save)), drills: drillCount(save), size: drillSize(save),
           distance: 0} : null,
         // The lens: half the angle the short side spans, or the nine monitors.
         lens: {alpha: viewAngle(lens.zoom), monitors: lens.monitors && !!save?.front},

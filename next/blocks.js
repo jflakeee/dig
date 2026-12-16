@@ -20,7 +20,11 @@ export const maxCut = 512;
 // its first size (2026-12-16): ×2 → 2, ×4 → 4, ×8 → 8. Capped at 8 (a
 // 512-cell block, one save's limit).
 export const grainLadder = [1, 2, 4, 8];
-export const grainFor = scale => grainLadder.filter(g => g <= scale + 1e-9).at(-1) ?? 1;
+// Between 1.5 and 2 new chunks are already of grain 2: at 2 the world is
+// halved (next/rescale.js) and they become ordinary chunks exactly. Where
+// the world cannot be halved (a planet, the void, the tutorial) the body
+// grows on and the grain follows it.
+export const grainFor = scale => scale >= 2 - 1e-9 ? grainLadder.filter(g => g <= scale + 1e-9).at(-1) : scale >= 1.5 ? 2 : 1;
 // Grains a saved scaled chunk may hold: the ladder, and the steps of
 // 2026-12-15 (3, 5, 6) that early saves still carry.
 export const savedGrains = [2, 3, 4, 5, 6, 8];
