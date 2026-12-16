@@ -14,6 +14,13 @@ export function layoutProbes(pos, d, right, body, dir) {
   if (dir === 'back') return [at(d, -body * 0.9)];
   return [];
 }
+// How far the reach upgrade lets the drills cut, from the body's centre: as
+// far as the forward probe reaches, and as far to the sides, so a block
+// beside the hull is cut before it snags the moving machine.
+export const reachDistance = (body, probe, extra) => probe + extra + 0.8 * body;
+// Blocks within reach that are not behind the body (ahead and beside it).
+export const notBehind = (cells, pos, d, body) =>
+  cells.filter(c => dot(c.map((v, i) => v + 0.5 - pos[i]), d) >= -0.3 * body);
 // The cut order: the stopping block, then by shape. Line goes deep along the
 // heading; ring takes the blocks beside the body first, widening the tunnel;
 // cross favours the four arms up, down, left and right.

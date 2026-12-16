@@ -43,3 +43,12 @@ test('a layout needs its study; front and line need none', async t => {
   assert.deepEqual(s.drillLayout, {dir: 'side', shape: 'line'});
   await assert.rejects(commit(s.revision, {type: 'set-layout', dir: 'side', shape: 'ring'}), /구조 연구/);
 });
+
+test('reach cuts as far beside the body as ahead, never behind', async () => {
+  const { notBehind, reachDistance } = await import('../next/layout.js');
+  const pos = [0.5, 0.5, 0.5], d = [0, 0, 1];
+  // Reach ends where the forward probe's sphere ends.
+  assert.equal(reachDistance(1, 0.7, 2), 0.7 + 2 + 0.8);
+  const ahead = [0, 0, 3], left = [-3, 0, 0], right = [3, 0, 0], behind = [0, 0, -3];
+  assert.deepEqual(notBehind([ahead, left, right, behind], pos, d, 1), [ahead, left, right]);
+});
