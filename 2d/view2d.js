@@ -93,49 +93,6 @@ export const stick = {radius: 56, dead: 10, rate: 3.6};
 // Cells across the short side of the screen for a lens half-angle: the
 // default lens shows 16, zooming in narrows to about 7, out up to 72.
 export const spanOf = alpha => Math.min(72, Math.max(6, 16 * (alpha ?? alpha0) / alpha0));
-// Sight (2026-12-14): what a solid cell is stays unknown, whatever chunk it
-// is in, until the lamps reach it in a clear line from the hull; only then is
-// its kind rolled at random and kept (world.reveal, 2026-12-14). `from` is the hull's point,
-// `radius` the lamps' reach in cells, `slice` the map's plane cell; `known`
-// collects cell keys. Returns how many cells were newly seen.
-export const sightRadius = viewReach => 3 + (viewReach ?? 15) * 0.35;
-export const cellKey = (x, y, z) => ((x + 1e5) * 2e5 + (y + 1e5)) * 2e5 + (z + 1e5);
-export function look(solid, from, axes, radius, known, seen = null) {
-  const [ai, as] = axes.a, [bi, bs] = axes.b, [di] = axes.d;
-  const slice = Math.floor(from[di]);
-  const ha = as * from[ai], hb = bs * from[bi];
-  const A = Math.floor(ha), B = Math.floor(hb), R = Math.ceil(radius);
-  const p = [0, 0, 0];
-  // Screen cell (a, b) → world cell, in p.
-  const at = (a, b) => {
-    p[ai] = as > 0 ? a : -a - 1;
-    p[bi] = bs > 0 ? b : -b - 1;
-    p[di] = slice;
-    return p;
-  };
-  let added = 0;
-  for (let b = B - R; b <= B + R; b++)
-    for (let a = A - R; a <= A + R; a++) {
-      const ca = a + 0.5 - ha, cb = b + 0.5 - hb;
-      const dist = Math.hypot(ca, cb);
-      if (dist > radius) continue;
-      at(a, b);
-      const key = cellKey(p[0], p[1], p[2]);
-      if (known.has(key, p)) continue;
-      // Every cell the line passes through before this one must be open.
-      let clear = true;
-      const steps = Math.ceil(dist / 0.3);
-      for (let k = 1; k < steps && clear; k++) {
-        const qa = Math.floor(ha + ca * k / steps), qb = Math.floor(hb + cb * k / steps);
-        if ((qa === a && qb === b) || (qa === A && qb === B)) continue;
-        at(qa, qb);
-        if (solid(p[0], p[1], p[2])) clear = false;
-      }
-      if (clear) { at(a, b); known.add(key, p); added++; seen?.(p[0], p[1], p[2]); }
-    }
-  return added;
-}
-
 // A world point in slice coordinates (cells right and up of `origin`, and
 // how far behind the slice plane).
 export function toSlice(p, origin, axes) {
@@ -152,22 +109,14 @@ export function createView2d(canvas) {
   // the cells in view or the world change.
   const tex = document.createElement('canvas'), texCtx = tex.getContext('2d');
   const glow = document.createElement('canvas'), glowCtx = glow.getContext('2d');
-  // Cells never seen, as their own hatched tiles drawn over the lamps' light,
-  // so they read apart from open space at any distance (2026-12-14).
+  // Cells not made yet (past the play view's reach), as their own hatched
+  // tiles drawn over the lamps' light, so they read apart from open space.
   const fog = document.createElement('canvas'), fogCtx = fog.getContext('2d');
   const lightMap = document.createElement('canvas'), lightCtx = lightMap.getContext('2d');
   let baked = '', bakedAt = null, hasGlow = false;
   // The side slice's screen-right axis, fixed while the machine turns round;
   // chosen again from the heading when the plane or the world changes.
   let side = null, facing = 1, sideWorld = null;
-  // Cells seen on this world's map so far (look() above), and how many.
-  // Each seen cell's chunk generation: a chunk made again (reset) is unseen
-  // again (2026-12-14).
-  let knownAt = new Map(), knownWorld = null, knownCount = 0, lookedAt = '';
-  const known = {
-    has: (key, p) => knownWorld && knownAt.get(key) === knownWorld.epochAt?.(p[0], p[1], p[2]),
-    add: (key, p) => knownAt.set(key, knownWorld.epochAt?.(p[0], p[1], p[2])),
-  };
   // The side plane's world coordinate across the slice (a cell centre): the
   // hull is held there, so the map stays one fixed 2D plane.
   let plane0 = null;
@@ -188,20 +137,6 @@ export function createView2d(canvas) {
   }
   resize();
   new ResizeObserver(resize).observe(canvas);
-  // Seen on this visit (look()), or before: a kind rolled for it or a cut made
-  // there, both kept in the saved world (world.seenAt).
-  const isKnown = (world, x, y, z) => known.has(cellKey(x, y, z), [x, y, z]) || !!world.seenAt?.(x, y, z);
-  // A portal shows once any cell of its mouth on the map has been seen.
-  function portalSeen(world, portal, across) {
-    const c = portal.point, r = Math.max(0.5, portal.radius);
-    const ax = [0, 1, 2].filter(i => i !== across);
-    for (let k = 0; k <= 8; k++) {
-      const q = c.slice();
-      if (k) { const t = k * Math.PI / 4; q[ax[0]] += Math.cos(t) * r * 0.8; q[ax[1]] += Math.sin(t) * r * 0.8; }
-      if (isKnown(world, Math.floor(q[0]), Math.floor(q[1]), Math.floor(q[2]))) return true;
-    }
-    return false;
-  }
   // One cell's colour, or null when open. `glows` gets [r, g, b] emissive.
   // `h` is the cell that sets its shade: a scaled chunk's base block shades
   // all its cells alike, from its anchor, so it reads as one block.
@@ -284,9 +219,6 @@ export function createView2d(canvas) {
         cell(c, r);
         if (Math.hypot(p[0] + 0.5 - origin[0], p[1] + 0.5 - origin[1], p[2] + 0.5 - origin[2]) > maxDrawn &&
             !world.hasChunk(chunkOf(p[0]), chunkOf(p[1]), chunkOf(p[2]))) depth = -2;
-        // Never seen by the machine (look()): nothing of it is shown, not even
-        // whether it is open, however wide the view (2026-12-14).
-        else if (!isKnown(world, p[0], p[1], p[2])) depth = -3;
         else {
           // A scaled chunk's base block (world.baseBlock): its anchor, and
           // where this cell sits in it on screen, so its grain runs on across
@@ -360,7 +292,7 @@ export function createView2d(canvas) {
                 continue;
               }
               if (depth <= -2) {
-                // Unseen (or not made yet, which is unseen too): slate tiles with a diagonal hatch, fixed to the map
+                // Not made yet: slate tiles with a diagonal hatch, fixed to the map
                 // and bordered per cell, the same whether rock or open.
                 const gx = c * T + i + a0 * T, gy = r * T + j - b0 * T;
                 const line = ((gx + gy) % 4 + 4) % 4 === 0, edge = i === 0 || j === 0;
@@ -435,15 +367,8 @@ export function createView2d(canvas) {
     const sky = s.sky ? skyColors[s.sky] ?? skyColors.other : null;
     const geometry = [axes.a, axes.d, cols, rows, T, !!minerals, world.seed, sky,
       Math.floor(as * pos[ai]), Math.floor(bs * pos[bi]), Math.floor(pos[di])].join('|');
-    // What the lamps reach now joins what has been seen.
-    if (knownWorld !== world) { knownAt = new Map(); knownWorld = world; knownCount = 0; }
-    const sight = sightRadius(s.viewReach);
-    const lookKey = [world.version, axes.a, axes.d, sight, Math.floor(as * pos[ai] * 2), Math.floor(bs * pos[bi] * 2)].join('|');
-    if (lookKey !== lookedAt) {
-      lookedAt = lookKey;
-      knownCount += look((x, y, z) => world.solid(x, y, z), pos, axes, sight, known, (x, y, z) => world.reveal?.(x, y, z));
-    }
-    const key = geometry + '|' + world.version + '|' + knownCount;
+    // Every cell shows its real kind, seen or not (2026-12-17: no more hiding).
+    const key = geometry + '|' + world.version;
     if (key !== baked || bakedAt?.world !== world) {
       bakedAt = {world, ...bake(world, pos, axes, cols, rows, T, minerals, sky, bakedAt?.world === world ? geometry : null)};
       baked = key;
@@ -562,10 +487,7 @@ export function createView2d(canvas) {
 
   function drawWorldThings(s, now, screen, cellPx, lit, across) {
     const {world} = s;
-    // Things in cells the machine has never seen are not drawn (2026-12-14).
-    const seenPoint = p => isKnown(world, Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2]));
     const dot = (p, size, color, alpha = 1) => {
-      if (!seenPoint(p)) return null;
       const [x, y] = screen(p);
       const a = alpha * lit(x, y);
       if (a < 0.04) return null;
@@ -578,7 +500,6 @@ export function createView2d(canvas) {
     for (const portal of world.portals()) {
       // A mouth facing across the map cannot be flown through on it.
       if (portal.axis === across) continue;
-      if (!portalSeen(world, portal, across)) continue;
       const [x, y] = screen(portal.point);
       const a = 1;
       if (a < 0.05) continue;
@@ -605,7 +526,7 @@ export function createView2d(canvas) {
     }
     ctx.globalAlpha = 1;
     const hazard = world.hazard;
-    if (hazard?.kind && !hazard.spent && seenPoint(hazard.point)) {
+    if (hazard?.kind && !hazard.spent) {
       const [x, y] = screen(hazard.point);
       ctx.globalAlpha = 1;
       ctx.fillStyle = hazard.kind === 'lava' ? '#da5927' : '#dfaa59';
