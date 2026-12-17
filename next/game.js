@@ -60,7 +60,7 @@ const times = n => n > 1 ? ' ×' + n : '';
 import { createView, portalMarker } from './view.js';
 import { createView3d, portalPull, exposedCells } from './view3d.js';
 import { devices, pickTarget, laserCells, blastCells } from './devices.js';
-import { layoutDirs, layoutShapes, layoutProbes, orderCells, reachDistance, notBehind } from './layout.js';
+import { layoutDirs, layoutShapes, layoutProbes, orderCells, reachDistance, notBehind, nearestCells, reachKeep, uniqueCells } from './layout.js';
 import { looseLumps } from './crumble.js';
 import { sizeOptions, bigBlock, expandCut } from './blocks.js';
 import { zoomMax, viewAngle, zoomTo, nextMode, modeOf, viewLabels } from './viewmode.js';
@@ -3677,7 +3677,11 @@ function tick(dt) {
   if (extra && (!(age >= reachScanAge && age < reachScanAge + 0.1) || Math.hypot(...pos.map((v, i) => v - reachScanAt[i])) > 0.5)) {
     reachScanAge = age;
     reachScanAt = pos.slice();
-    reachCells = notBehind(world.blockers(pos, reachDistance(bodyRadius(save), 0.7 * bodyRadius(save) / baseRadius, extra)), pos, d, bodyRadius(save));
+    // Only the nearest few strokes' worth are kept: a high reach level holds
+    // thousands of cells, and every tick filters, sorts and merges the list
+    // (2026-12-17: the page froze black on load with reach 20).
+    reachCells = nearestCells(notBehind(world.blockers(pos, reachDistance(bodyRadius(save), 0.7 * bodyRadius(save) / baseRadius, extra)), pos, d, bodyRadius(save)),
+      probe, reachKeep(cellsPerStroke(save)));
   }
   const farther = extra ? reachCells.filter(c => world.solid(...c)) : [];
   const byProbe = (a, b) => Math.hypot(...a.map((v, i) => v + 0.5 - probe[i])) - Math.hypot(...b.map((v, i) => v + 0.5 - probe[i]));
@@ -3692,7 +3696,7 @@ function tick(dt) {
   const rightAxis = [Math.cos(yaw), 0, -Math.sin(yaw)];
   const upAxis = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
   const beside = near.length ? layoutProbes(pos, d, rightAxis, bodyRadius(save), layout.dir).flatMap(p => world.blockers(p, bodyRadius(save) * 0.7)) : [];
-  const pool = near.length ? [...near, ...ahead, ...farther, ...beside].filter((c, i, all) => all.findIndex(o => o.join() === c.join()) === i) : [];
+  const pool = near.length ? uniqueCells([...near, ...ahead, ...farther, ...beside]) : [];
   const blocks = pool.length ? orderCells(pool, near.slice().sort(byProbe)[0], pos, d, rightAxis, upAxis, layout.shape) : [];
   if (blocks.length) {
     velocity = [0, 0, 0];

@@ -21,6 +21,17 @@ export const reachDistance = (body, probe, extra) => probe + extra + 0.8 * body;
 // Blocks within reach that are not behind the body (ahead and beside it).
 export const notBehind = (cells, pos, d, body) =>
   cells.filter(c => dot(c.map((v, i) => v + 0.5 - pos[i]), d) >= -0.3 * body);
+// How many reach cells are kept between scans: two strokes, at most a full cut.
+export const reachKeep = perStroke => Math.min(512, 2 * perStroke);
+// The n cells whose centres lie nearest the point, nearest first.
+export const nearestCells = (cells, point, n) => cells
+  .map(c => [c, c.reduce((sum, v, i) => sum + (v + 0.5 - point[i]) ** 2, 0)])
+  .sort((a, b) => a[1] - b[1]).slice(0, n).map(([c]) => c);
+// Cells without repeats, first one kept (a Set, not a pairwise search).
+export const uniqueCells = cells => {
+  const seen = new Set();
+  return cells.filter(c => { const k = c.join(); if (seen.has(k)) return false; seen.add(k); return true; });
+};
 // The cut order: the stopping block, then by shape. Line goes deep along the
 // heading; ring takes the blocks beside the body first, widening the tunnel;
 // cross favours the four arms up, down, left and right.

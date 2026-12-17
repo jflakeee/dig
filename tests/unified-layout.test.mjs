@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { orderCells, layoutProbes, validLayout } from '../next/layout.js';
+import { orderCells, layoutProbes, validLayout, nearestCells, reachKeep, uniqueCells } from '../next/layout.js';
 import { topics } from '../next/research.js';
 import { commit, readSave, saveKey } from '../next/save.js';
 
@@ -51,4 +51,18 @@ test('reach cuts as far beside the body as ahead, never behind', async () => {
   assert.equal(reachDistance(1, 0.7, 2), 0.7 + 2 + 0.8);
   const ahead = [0, 0, 3], left = [-3, 0, 0], right = [3, 0, 0], behind = [0, 0, -3];
   assert.deepEqual(notBehind([ahead, left, right, behind], pos, d, 1), [ahead, left, right]);
+});
+
+test('reach cells: only the nearest strokes are kept, repeats merged in linear time', () => {
+  const cells = [];
+  for (let x = -20; x <= 20; x++) for (let y = -20; y <= 20; y++) for (let z = -20; z <= 20; z++) cells.push([x, y, z]);
+  assert.equal(reachKeep(4), 8);
+  assert.equal(reachKeep(1000), 512);
+  const kept = nearestCells(cells, [0.5, 0.5, 0.5], reachKeep(4));
+  assert.equal(kept.length, 8);
+  assert.deepEqual(kept[0], [0, 0, 0]);
+  const t = Date.now();
+  const merged = uniqueCells([...cells, ...cells]);
+  assert.equal(merged.length, cells.length);
+  assert.ok(Date.now() - t < 1000, 'a large pool merges quickly');
 });
