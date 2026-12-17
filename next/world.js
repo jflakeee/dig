@@ -1011,7 +1011,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     const key = ((x + 1e5) * 2e5 + (y + 1e5)) * 2e5 + (z + 1e5);
     let entry = yields.get(key);
     if (!entry || entry.epoch !== (chunk.epoch ?? 0)) {
-      if (yields.size > 4096) yields.clear();
+      if (yields.size > 32768) yields.clear();
       const from = yieldKey(chunk, localIndex(x, y, z));
       const value = lavaCore(chunk, x, y, z) ? null : yieldAt(seed, from.at, from.epoch, from.index, trips, layer, era, law);
       entry = {epoch: chunk.epoch ?? 0, value: chunk.kind === 'lava' && value ? shellYield(value, 1) : value};
@@ -1019,8 +1019,9 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     }
     return entry.value;
   }
-  // The 2D map sees a block (2d/view2d.js look): its kind is rolled at
-  // random now, from the same table as the seed's, and kept. A pure vein
+  // Rolls a block's kind at random, from the same table as the seed's, and
+  // keeps it. The 2D map called this on sight from 2026-12-14 until it
+  // stopped hiding blocks (2026-12-17); kinds kept then still apply. A pure vein
   // stays the vein's mineral; ore and a lava core are left alone.
   function reveal(x, y, z) {
     if (flat) [x, y, z] = onPlane(x, y, z);
