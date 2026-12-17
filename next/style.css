@@ -1486,6 +1486,8 @@ aside {
 .action-card.warn { border-color: var(--warn); }
 .action-card.warn > p { color: var(--warn); }
 .action-card.warn > button { border-color: var(--warn); }
+/* 「기록 버리고 다시 시작」: a button that throws the record away looks like one. */
+#ask-reset { border-color: var(--warn); color: var(--warn); }
 body.sheet-open .action-card {
   top: calc(var(--top) + 8px);
   bottom: auto;
