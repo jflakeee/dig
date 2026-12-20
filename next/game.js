@@ -145,6 +145,19 @@ el('dust-setting').onclick = () => {
   showDustSetting();
 };
 showDustSetting();
+// Far chunks: reset when the machine leaves them (default) or kept as dug,
+// up to keptMax of them (world.js setKeep), kept on this device.
+const keepChunksKey = 'dig-keep-chunks';
+let keepChunks = false;
+try { keepChunks = localStorage.getItem(keepChunksKey) === '1'; } catch { /* storage may be blocked */ }
+const showKeepChunks = () => { el('chunk-setting').textContent = '지나온 청크 · ' + (keepChunks ? '보존' : '초기화'); };
+el('chunk-setting').onclick = () => {
+  keepChunks = !keepChunks;
+  try { localStorage.setItem(keepChunksKey, keepChunks ? '1' : '0'); } catch { /* storage may be blocked */ }
+  world?.setKeep(keepChunks);
+  showKeepChunks();
+};
+showKeepChunks();
 // Number notation: Korean units (만·억·조) or every digit, kept on this device.
 const notationKey = 'dig-number-notation';
 try { setNotation(localStorage.getItem(notationKey) ?? 'units'); } catch { /* storage may be blocked */ }
@@ -301,6 +314,7 @@ function loadWorld() {
   laserJob = null;
   hull = session?.hull ?? 100;
   world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer, save?.arrivalBeyond, save?.era ?? 'now', formScale(save), save?.universe);
+  world.setKeep(keepChunks);
   // Chunks made before the first frame take the body's size too.
   if (save) world.setBody(bodyRadius(save));
   // A new world is made in the save's stage (upgrades.js stageOf).
@@ -1412,7 +1426,7 @@ function showTrain() {
   const length = trainLength(save), next = length + 3;
   el('train-summary').textContent = '· ' + length + ' m · ' + load(save) + ' / ' + capacity(save);
   const pace = Math.round(speedFactor(save) * 100);
-  const risk = length > safeLength;
+  const risk = !keepChunks && length > safeLength;
   el('train-status').classList.toggle('risk', risk);
   el('train-status').textContent = '화물칸 ' + save.wagons.length + '량 · 열차 ' + length + ' m / 안전 ' + safeLength + ' m · 광물 ' +
     load(save) + ' / ' + capacity(save) + ' · 전진 속도 ' + pace + '%' + (save.leftBehind ? ' · 튕겨낸 광물 ' + save.leftBehind + '개' : '') +

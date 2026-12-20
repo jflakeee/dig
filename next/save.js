@@ -1,7 +1,7 @@
 import { maxCut } from './blocks.js';
 import { yieldAt, pureStore, storedPiece } from './pure.js';
 import { roll } from './roll.js';
-import { cellOwner, savedAir, seenYield } from './world.js';
+import { cellOwner, keptMax, savedAir, seenYield } from './world.js';
 import { mineralIds, variants, defaultVariant, rockVariantAt, mineralPiece } from './minerals.js';
 import { elementSymbols } from './elements.js';
 import { blockDiscovery, capsuleGuarantee, capsuleElement, specimenById, specimenUnits, specimenPiece, captureSeconds, capsuleForms } from './specimens.js';
@@ -861,8 +861,12 @@ export function validSession(s) {
     (w.seed === undefined || (Number.isSafeInteger(w.seed) && w.seed >= 0 && w.seed <= 0xffffffff)) &&
     (w.generations === undefined || (Array.isArray(w.generations) && w.generations.every(g =>
       Array.isArray(g) && g.length === 2 && /^-?\d+,-?\d+,-?\d+$/.test(g[0]) && Number.isSafeInteger(g[1]) && g[1] > 0))) &&
-    typeof w.hasMouth === 'boolean' && (w.deepest === undefined || validDeepest(w.deepest)) && Array.isArray(w.chunks) && w.chunks.every(c =>
-      c && vector([c.x,c.y,c.z], Number.isSafeInteger) &&
+    typeof w.hasMouth === 'boolean' && (w.deepest === undefined || validDeepest(w.deepest)) && Array.isArray(w.chunks) && w.chunks.every(validChunk) &&
+    // Chunks kept beyond the loaded window (world.js setKeep).
+    (w.kept === undefined || (Array.isArray(w.kept) && w.kept.length <= keptMax && w.kept.every(validChunk)));
+}
+function validChunk(c) {
+  return c && vector([c.x,c.y,c.z], Number.isSafeInteger) &&
       (c.epoch === undefined || (Number.isSafeInteger(c.epoch) && c.epoch >= 0)) &&
       (c.hazard == null || (vector(c.hazard.point) && [null,'lava','volatile'].includes(c.hazard.kind) &&
         Number.isFinite(c.hazard.seed) && typeof c.hazard.spent === 'boolean' &&
@@ -920,7 +924,7 @@ export function validSession(s) {
         [-1,1].includes(f.sign) && (f.span === undefined || (Number.isSafeInteger(f.span) && f.span > 1 && f.span <= 64)) && (f.normal === undefined || (vector(f.normal) && Math.abs(Math.hypot(...f.normal) - 1) < 1e-6)) && f.exit === false && Number.isFinite(f.ready) && Number.isFinite(f.cleared) &&
         (f.cause === undefined || ['initial','mined','debris','random'].includes(f.cause)) &&
         Number.isFinite(f.radius) && f.radius > 0 && Number.isFinite(f.strength) && f.strength >= 0 &&
-        beyondKinds.includes(f.beyond)));
+        beyondKinds.includes(f.beyond));
 }
 // Runs the migrations up to the current version; throws when one is missing.
 function migrate(s) {

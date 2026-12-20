@@ -75,7 +75,8 @@ export function downscale(w) {
   }
   const chunks = [];
   for (const [key, members] of groups) chunks.push(shrink(key.split(',').map(Number), members));
-  const out = {...w, stage: (w.stage ?? 0) + 1, generations: [], center: w.center.map(v => Math.floor(v / 2)), hasMouth: false, chunks};
+  const {kept: _k, ...rest} = w;
+  const out = {...rest, stage: (w.stage ?? 0) + 1, generations: [], center: w.center.map(v => Math.floor(v / 2)), hasMouth: false, chunks};
   return out;
 }
 function shrink(at, members) {
@@ -165,7 +166,8 @@ export function upscale(w) {
       chunks.push(m);
     }
   }
-  return {...w, stage: Math.max(0, (w.stage ?? 0) - 1), generations: [], center: w.center.map(v => v * 2), hasMouth: false, chunks};
+  const {kept: _k, ...rest} = w;
+  return {...rest, stage: Math.max(0, (w.stage ?? 0) - 1), generations: [], center: w.center.map(v => v * 2), hasMouth: false, chunks};
 }
 
 // Where a cell's mineral is read from: a chunk carried down a stage reads
