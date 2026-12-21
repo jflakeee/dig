@@ -824,8 +824,8 @@ export function createView3d(canvas) {
   }
   const brokenMaterial = new THREE.MeshStandardMaterial({color: 0x4a3b33, metalness: 0.5, roughness: 0.7, depthTest: false, side: THREE.DoubleSide, flatShading: true});
   const drills = [];
-  // Microgravity: a see-through arrow floating at the centre of the view,
-  // pointing the field's real direction; drawn over everything, faintly.
+  // Microgravity: a see-through arrow around the machine (off the centre of
+  // the view), pointing the field's real direction; drawn over everything, faintly.
   const microArrow = new THREE.Group();
   const arrowLook = new THREE.MeshBasicMaterial({color: 0x8fded7, transparent: true, opacity: 0.4, depthTest: false, depthWrite: false, toneMapped: false});
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 12).translate(0, 0.25, 0), arrowLook);
@@ -1130,8 +1130,10 @@ export function createView3d(canvas) {
     camera.position.set(...pos);
     camera.up.set(...up);
     camera.lookAt(pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]);
-    // The microgravity arrow, centred 2.2 m ahead of the camera, its middle on
-    // the line of sight; it slides gently the way the field pulls.
+    // The microgravity arrow around the machine, not in the middle of the
+    // view: 2.2 m ahead, moved out from the line of sight toward the side the
+    // field pulls (straight ahead or back: below), on a ring about 0.6 of the
+    // way to the short screen edge; it slides gently along the pull.
     const mf = s.micro;
     microArrow.visible = !!mf;
     if (mf) {
@@ -1139,7 +1141,12 @@ export function createView3d(canvas) {
       microArrow.quaternion.setFromUnitVectors(yAxis, fieldDir);
       const size = 0.8 + 0.6 * Math.min(1, mf.strength), slide = s.reduced ? 0 : 0.08 * Math.sin(now * 3);
       microArrow.scale.setScalar(size);
-      microArrow.position.set(...pos.map((v, i) => v + d[i] * 2.2 - fieldDir.getComponent(i) * (0.36 * size - slide)));
+      const along = d.reduce((t, v, i) => t + v * fieldDir.getComponent(i), 0);
+      let side = d.map((v, i) => fieldDir.getComponent(i) - v * along);
+      const n = Math.hypot(...side);
+      side = n > 0.2 ? side.map(v => v / n) : up.map(v => -v);
+      const ring = 2.2 * Math.tan(camera.fov / 2 * Math.PI / 180) * Math.min(1, camera.aspect) * 0.6;
+      microArrow.position.set(...pos.map((v, i) => v + d[i] * 2.2 + side[i] * ring - fieldDir.getComponent(i) * (0.36 * size - slide)));
       arrowLook.opacity = (mf.forming ? 0.5 : 0.38) * (s.reduced ? 1 : 0.85 + 0.15 * Math.sin(now * 3));
     }
     // Hits shake the view: rotation grows with trauma squared, up to about 1.5°.
