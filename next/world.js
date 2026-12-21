@@ -111,8 +111,17 @@ export function blockingCells(cells, from, step) {
 }
 // Metres within which a single-substance store's goods are drawn to the machine.
 export const storeDraw = 8;
-// Most chunks kept beyond the loaded window when far chunks are kept (setKeep).
-export const keptMax = 100;
+// Most chunks kept beyond the loaded window when far chunks are kept
+// (setKeep), whatever the device: the save's bound too.
+export const keptMax = 4096;
+// Cells past the screen's edge where chunks are already made (setView), so
+// a chunk appears before it scrolls into view.
+export const viewEdge = 8;
+// Chunks along each axis that a view `extent` (half the cells it spans on
+// each world axis, 0 for none) can show at once, wherever the machine is.
+export function chunksShown(extent) {
+  return extent.reduce((n, e) => n * (e > 0 ? Math.ceil(2 * (e + viewEdge) / side) + 1 : 1), 1);
+}
 export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed, layer = 'dump', beyond = null, era = 'now', formScale = 1, universe = null) {
   seed = (saved?.seed ?? seed ?? Math.random() * 4294967296) >>> 0;
   // The Earth layer the portal reached (next/layers.js); a saved world keeps its own.
@@ -124,7 +133,9 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   const chunks = new Map();
   // Chunks left outside the loaded window while far chunks are kept
   // (setKeep): held as they were, oldest first, and brought back unchanged
-  // when the machine returns. At most `keptMax`; past that the oldest resets.
+  // when the machine returns. At most as many as the screen can show at its
+  // widest times the setting's step, within the device's memory (game.js
+  // keptCapFor, setKeep); past that the oldest resets.
   const kept = new Map();
   let keep = false;
   let elapsed = 0;
@@ -674,21 +685,50 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     while (steam.length && (elapsed - steam[0].at > 2 || steam.length > 64)) steam.shift();
     return steam;
   }
-  // Moves the loaded 3x3x3 window to the chunk at `pos`; chunks left outside
-  // it are reset. Returns the reset chunks' keys ('x,y,z').
+  // What the screen shows around the machine (setView): half the cells it
+  // spans along each world axis (0 for none).
+  let view = [0, 0, 0], keptCap = keptMax, streamed = '', shownAt = '';
+  function setView(extent) {
+    view = Array.isArray(extent) && extent.length === 3 ? extent.map(e => Number.isFinite(e) ? Math.max(0, e) : 0) : [0, 0, 0];
+  }
+  // The chunks the screen can show around `pos`, plus viewEdge cells: per
+  // axis the lowest and highest chunk index. Without a view, the machine's chunk.
+  const shownBox = pos => pos.map((p, i) => {
+    const m = view[i] > 0 ? view[i] + viewEdge : 0;
+    return [chunkOf(Math.floor(p - m)), chunkOf(Math.floor(p + m))];
+  });
+  // Makes every chunk the screen can show, so none is made in view.
+  function show(pos) {
+    const box = shownBox(pos), key = box.join();
+    if (key === shownAt) return box;
+    shownAt = key;
+    for (let x = box[0][0]; x <= box[0][1]; x++)
+      for (let y = box[1][0]; y <= box[1][1]; y++)
+        for (let z = box[2][0]; z <= box[2][1]; z++) chunkAt(x * side, y * side, z * side, true);
+    return box;
+  }
+  // Moves the loaded window with the machine: the chunks the screen can show
+  // (show) and one chunk more each way, at least the 3x3x3 around the
+  // machine. Chunks left outside it are reset, so a reset happens past the
+  // screen's edge. Returns the reset chunks' keys ('x,y,z').
   function stream(pos) {
     const next = pos.map(chunkOf);
     const reset = [];
-    if (next.every((n, i) => n === center[i])) return reset;
-    center = next;
-    if (isVoid(layer)) deepest = Math.max(deepest, voidDepth(seed, center));
+    const box = shownBox(pos), key = box.join();
+    if (key === streamed && next.every((n, i) => n === center[i])) return reset;
+    streamed = key;
+    if (!next.every((n, i) => n === center[i])) {
+      center = next;
+      if (isVoid(layer)) deepest = Math.max(deepest, voidDepth(seed, center));
+    }
     enter(chunkAt(...pos.map(Math.floor), true));
+    show(pos);
     for (const [key, chunk] of chunks) {
-      // A chunk stays while the machine is in it or a neighbour of its size:
-      // a scaled chunk (`grain` a side) is kept and dropped whole, so it
-      // stays as far out as it is large.
+      // A chunk stays while it can be on screen or is a neighbour of one,
+      // by its size: a scaled chunk (`grain` a side) is kept and dropped
+      // whole, so it stays as far out as it is large.
       const g = chunk.grain ?? 1, low = chunk.macro ?? [chunk.x, chunk.y, chunk.z];
-      if (next.every((n, i) => n >= low[i] - g && n < low[i] + 2 * g)) continue;
+      if (box.every(([lo, hi], i) => hi >= low[i] - g && lo < low[i] + 2 * g)) continue;
       chunks.delete(key);
       if (chunk.grain > 1) scaled.delete(chunk.grain + ':' + chunk.macro.join(','));
       version++;
@@ -696,7 +736,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       if (keep) kept.set(key, chunk);
       else drop(key, chunk, reset);
     }
-    while (kept.size > keptMax) {
+    while (kept.size > keptCap) {
       const [key, chunk] = kept.entries().next().value;
       kept.delete(key);
       drop(key, chunk, reset);
@@ -710,14 +750,17 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     generations.set(key, (chunk.epoch ?? 0) + 1);
     if (chunk.x === 0 && chunk.y === 0 && chunk.z === 0) hasMouth = false;
   }
-  // Whether chunks left behind are kept (true) or reset (false, the default).
-  // Turning it off resets every kept chunk; returns their keys.
-  function setKeep(on) {
+  // Whether chunks left behind are kept (true) or reset (false, the
+  // default), and how many at most. Turning it off resets every kept chunk,
+  // a lower cap the oldest; returns their keys.
+  function setKeep(on, cap = keptMax) {
     keep = !!on;
+    keptCap = keep ? Math.max(0, Math.min(keptMax, Math.floor(cap) || 0)) : 0;
     const reset = [];
-    if (!keep) {
-      for (const [key, chunk] of kept) drop(key, chunk, reset);
-      kept.clear();
+    while (kept.size > keptCap) {
+      const [key, chunk] = kept.entries().next().value;
+      kept.delete(key);
+      drop(key, chunk, reset);
     }
     return reset;
   }
@@ -1122,6 +1165,7 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       flowTime += dt;
       while (flowTime >= flowStep) { flowTime -= flowStep; flowLava(); }
     },
+    setView, show, get keptCap() { return keptCap; },
     setKeep, get keep() { return keep; }, get keptCount() { return kept.size; },
     hullContacts, debrisStep, fragments, snapshot, portals: shownPortals, setFlat, plane, gravity, warehouseItems, takeNearby,
     ejected, syncEjected, takeEjected, setBody, portalRadius, microgravity, forming,

@@ -1072,6 +1072,11 @@ export function createView3d(canvas) {
   const motion = {world: null, back: 0, outside: false, orbit: 0, orbitSpeed: 0.25, spin: 0, spinSpeed: 0, gather: 0, thrust: 0};
   const damp = (from, to, lambda, dt) => THREE.MathUtils.damp(from, to, lambda, dt);
   render.setQuality = setQuality;
+  // How far terrain is drawn around the machine on every axis (the drawn
+  // sphere about the camera, plus how far the camera stands back), now and
+  // at most, for the world (game.js world.setView).
+  render.extent = () => Array(3).fill(drawnReach + motion.back);
+  render.widest = () => Array(3).fill(maxDrawn + (maxDrawn - 8));
   // Where the camera stands now (behind the machine from outside), for screen guides.
   render.eye = () => camera.position.toArray();
   // A world point in normalised screen coordinates, z past 1 when behind.
