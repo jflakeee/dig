@@ -211,6 +211,10 @@ let lastRockGain = -Infinity;
 let nextHullRepair = 0;
 let nextAutomation = 0;
 let snagged = null;
+// When the drill last touched its target. Debris knocking the hull off the
+// face for a moment keeps the target and its progress (contactGrace).
+let touchedAt = -Infinity;
+const contactGrace = 1.5;
 let chainShots = [];
 let safeStopUntil = 0, saveFailures = 0;
 // Story clues keep their own seen list apart from the save and their own clock,
@@ -316,6 +320,7 @@ function loadWorld() {
   chainShots = [];
   timer = 0;
   targetTag = '';
+  touchedAt = -Infinity;
 }
 // A notice stays up a few seconds, longer for longer text, then fades.
 let messageUntil = 0;
@@ -3698,8 +3703,14 @@ function tick(dt) {
   const beside = near.length ? layoutProbes(pos, d, rightAxis, bodyRadius(save), layout.dir).flatMap(p => world.blockers(p, bodyRadius(save) * 0.7)) : [];
   const pool = near.length ? uniqueCells([...near, ...ahead, ...farther, ...beside]) : [];
   const blocks = pool.length ? orderCells(pool, near.slice().sort(byProbe)[0], pos, d, rightAxis, upAxis, layout.shape) : [];
+  // The block already being cut stays first while it is still in the pool: a
+  // debris knock shifts the hull a little and reorders the nearest blocks,
+  // which used to restart the cut on another block every few frames.
+  const held = targetTag ? blocks.findIndex(c => c.join(',') === targetTag) : -1;
+  if (held > 0) blocks.unshift(...blocks.splice(held, 1));
   if (blocks.length) {
     velocity = [0, 0, 0];
+    touchedAt = age;
     if (save.drillCondition === 0) { releaseChains(); return; }
     holdChains();
     const target = blocks[0],
@@ -3729,15 +3740,22 @@ function tick(dt) {
     }
     return;
   }
-  releaseChains();
-  timer = 0;
-  targetTag = '';
-  mining = null;
+  // Knocked off the face by debris (or pushed back by a hit): the target and
+  // its progress wait while the drive brings the hull back, instead of
+  // blinking out and starting over (2026-12-20: after the first portal the
+  // exit's debris kept the ore from ever being cut).
+  const knocked = targetTag && age - touchedAt < contactGrace && world.solid(...targetTag.split(',').map(Number));
+  if (!knocked) {
+    releaseChains();
+    timer = 0;
+    targetTag = '';
+    mining = null;
+  }
   // Nothing in the way, but blocks within reach ahead: the drills cut them
   // while the machine keeps moving.
   reachTimer += dt;
   // The next block within reach is outlined while the moving cut builds up.
-  if (farther.length && save.drillCondition !== 0) {
+  if (!knocked && farther.length && save.drillCondition !== 0) {
     mining = {targets: strokeTargets(farther.slice().sort(byProbe).slice(0, cellsPerStroke(save))), progress: Math.min(1, reachTimer / drillInterval(save))};
   }
   if (farther.length && save.drillCondition !== 0 && !busy && reachTimer >= drillInterval(save)) {
