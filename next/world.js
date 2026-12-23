@@ -111,6 +111,17 @@ export function blockingCells(cells, from, step) {
 }
 // Metres within which a single-substance store's goods are drawn to the machine.
 export const storeDraw = 8;
+// Most chunks kept beyond the loaded window when far chunks are kept
+// (setKeep), whatever the device: the save's bound too.
+export const keptMax = 4096;
+// Cells past the screen's edge where chunks are already made (setView), so
+// a chunk appears before it scrolls into view.
+export const viewEdge = 8;
+// Chunks along each axis that a view `extent` (half the cells it spans on
+// each world axis, 0 for none) can show at once, wherever the machine is.
+export function chunksShown(extent) {
+  return extent.reduce((n, e) => n * (e > 0 ? Math.ceil(2 * (e + viewEdge) / side) + 1 : 1), 1);
+}
 export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStrength = 2.8, saved, terrainRandom, seed, layer = 'dump', beyond = null, era = 'now', formScale = 1, universe = null) {
   seed = (saved?.seed ?? seed ?? Math.random() * 4294967296) >>> 0;
   // The Earth layer the portal reached (next/layers.js); a saved world keeps its own.
@@ -120,6 +131,13 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   // Times each coordinate has been reset; a new generation rolls new terrain.
   const generations = new Map(saved?.generations ?? []);
   const chunks = new Map();
+  // Chunks left outside the loaded window while far chunks are kept
+  // (setKeep): held as they were, oldest first, and brought back unchanged
+  // when the machine returns. At most as many as the screen can show at its
+  // widest times the setting's step, within the device's memory (game.js
+  // keptCapFor, setKeep); past that the oldest resets.
+  const kept = new Map();
+  let keep = false;
   let elapsed = 0;
   const initial = {
     point: tutorial ? [0.5, 0.5, 7] : exitMouth, axis: 2, sign: tutorial ? 1 : -1,
@@ -152,7 +170,13 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       return cached;
     const key = [cx, cy, cz].join(',');
     cached = chunks.get(key);
-    if (!cached && create) {
+    if (!cached && create && kept.has(key)) {
+      cached = kept.get(key);
+      kept.delete(key);
+      chunks.set(key, cached);
+      if (cached.grain > 1) scaled.set(cached.grain + ':' + cached.macro.join(','), cached);
+      version++;
+    } else if (!cached && create) {
       const at = [cx, cy, cz], g = grainHere(at);
       cached = scaledOf(at) ?? (g > 1 ? makeGrain(at, g) : makeOne(cx, cy, cz));
       chunks.set(key, cached);
@@ -661,57 +685,117 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
     while (steam.length && (elapsed - steam[0].at > 2 || steam.length > 64)) steam.shift();
     return steam;
   }
-  // Moves the loaded 3x3x3 window to the chunk at `pos`; chunks left outside
-  // it are reset. Returns the reset chunks' keys ('x,y,z').
+  // What the screen shows around the machine (setView): half the cells it
+  // spans along each world axis (0 for none).
+  let view = [0, 0, 0], keptCap = keptMax, streamed = '', shownAt = '';
+  function setView(extent) {
+    view = Array.isArray(extent) && extent.length === 3 ? extent.map(e => Number.isFinite(e) ? Math.max(0, e) : 0) : [0, 0, 0];
+  }
+  // The chunks the screen can show around `pos`, plus viewEdge cells: per
+  // axis the lowest and highest chunk index. Without a view, the machine's chunk.
+  const shownBox = pos => pos.map((p, i) => {
+    const m = view[i] > 0 ? view[i] + viewEdge : 0;
+    return [chunkOf(Math.floor(p - m)), chunkOf(Math.floor(p + m))];
+  });
+  // Makes every chunk the screen can show, so none is made in view.
+  function show(pos) {
+    const box = shownBox(pos), key = box.join();
+    if (key === shownAt) return box;
+    shownAt = key;
+    for (let x = box[0][0]; x <= box[0][1]; x++)
+      for (let y = box[1][0]; y <= box[1][1]; y++)
+        for (let z = box[2][0]; z <= box[2][1]; z++) chunkAt(x * side, y * side, z * side, true);
+    return box;
+  }
+  // Moves the loaded window with the machine: the chunks the screen can show
+  // (show) and one chunk more each way, at least the 3x3x3 around the
+  // machine. Chunks left outside it are reset, so a reset happens past the
+  // screen's edge. Returns the reset chunks' keys ('x,y,z').
   function stream(pos) {
     const next = pos.map(chunkOf);
     const reset = [];
-    if (next.every((n, i) => n === center[i])) return reset;
-    center = next;
-    if (isVoid(layer)) deepest = Math.max(deepest, voidDepth(seed, center));
+    const box = shownBox(pos), key = box.join();
+    if (key === streamed && next.every((n, i) => n === center[i])) return reset;
+    streamed = key;
+    if (!next.every((n, i) => n === center[i])) {
+      center = next;
+      if (isVoid(layer)) deepest = Math.max(deepest, voidDepth(seed, center));
+    }
     enter(chunkAt(...pos.map(Math.floor), true));
+    show(pos);
     for (const [key, chunk] of chunks) {
-      // A chunk stays while the machine is in it or a neighbour of its size:
-      // a scaled chunk (`grain` a side) is kept and dropped whole, so it
-      // stays as far out as it is large.
+      // A chunk stays while it can be on screen or is a neighbour of one,
+      // by its size: a scaled chunk (`grain` a side) is kept and dropped
+      // whole, so it stays as far out as it is large.
       const g = chunk.grain ?? 1, low = chunk.macro ?? [chunk.x, chunk.y, chunk.z];
-      if (next.every((n, i) => n >= low[i] - g && n < low[i] + 2 * g)) continue;
+      if (box.every(([lo, hi], i) => hi >= low[i] - g && lo < low[i] + 2 * g)) continue;
       chunks.delete(key);
       if (chunk.grain > 1) scaled.delete(chunk.grain + ':' + chunk.macro.join(','));
-      reset.push(key);
       version++;
-      generations.set(key, (chunk.epoch ?? 0) + 1);
       if (chunk === cached) cached = undefined;
-      if (chunk.x === 0 && chunk.y === 0 && chunk.z === 0) hasMouth = false;
+      if (keep) kept.set(key, chunk);
+      else drop(key, chunk, reset);
+    }
+    while (kept.size > keptCap) {
+      const [key, chunk] = kept.entries().next().value;
+      kept.delete(key);
+      drop(key, chunk, reset);
     }
     return reset;
   }
+  // Resets a chunk no longer loaded: its coordinate rolls new terrain next time.
+  function drop(key, chunk, reset) {
+    reset.push(key);
+    version++;
+    generations.set(key, (chunk.epoch ?? 0) + 1);
+    if (chunk.x === 0 && chunk.y === 0 && chunk.z === 0) hasMouth = false;
+  }
+  // Whether chunks left behind are kept (true) or reset (false, the
+  // default), and how many at most. Turning it off resets every kept chunk,
+  // a lower cap the oldest; returns their keys.
+  function setKeep(on, cap = keptMax) {
+    keep = !!on;
+    keptCap = keep ? Math.max(0, Math.min(keptMax, Math.floor(cap) || 0)) : 0;
+    const reset = [];
+    while (kept.size > keptCap) {
+      const [key, chunk] = kept.entries().next().value;
+      kept.delete(key);
+      drop(key, chunk, reset);
+    }
+    return reset;
+  }
+  function pack(chunk) {
+    const {air, ...state} = chunk;
+    if (air.size < 1024) return {...state, air: Array.from(air)};
+    const bytes = new Uint8Array(side ** 3 / 8);
+    for (const index of air) bytes[index >> 3] |= 1 << (index & 7);
+    return {...state, air: btoa(String.fromCharCode(...bytes))};
+  }
+  function unpack(state) {
+    const air = new Set();
+    if (Array.isArray(state.air)) {
+      for (const index of state.air) air.add(index);
+    } else {
+      const bytes = atob(state.air);
+      if (bytes.length !== side ** 3 / 8) throw Error('굴착 기록을 읽을 수 없습니다.');
+      for (let i = 0; i < bytes.length; i++)
+        for (let bit = 0; bit < 8; bit++)
+          if (bytes.charCodeAt(i) & (1 << bit)) air.add(i * 8 + bit);
+    }
+    return {...state, air};
+  }
   function snapshot() {
-    return {seed, layer, era, ...(stage ? {stage} : {}), generations: Array.from(generations), elapsed, center, hasMouth, cargoTime, ...(isVoid(layer) ? {deepest} : {}), chunks: Array.from(chunks.values(), chunk => {
-      const {air, ...state} = chunk;
-      if (air.size < 1024) return {...state, air: Array.from(air)};
-      const bytes = new Uint8Array(side ** 3 / 8);
-      for (const index of air) bytes[index >> 3] |= 1 << (index & 7);
-      return {...state, air: btoa(String.fromCharCode(...bytes))};
-    })};
+    return {seed, layer, era, ...(stage ? {stage} : {}), generations: Array.from(generations), elapsed, center, hasMouth, cargoTime, ...(isVoid(layer) ? {deepest} : {}),
+      chunks: Array.from(chunks.values(), pack), ...(kept.size ? {kept: Array.from(kept.values(), pack)} : {})};
   }
   if (saved) {
     elapsed = saved.elapsed;
     center = saved.center;
     hasMouth = saved.hasMouth;
     deepest = saved.deepest ?? 0;
+    for (const state of saved.kept ?? []) kept.set([state.x, state.y, state.z].join(','), unpack(state));
     for (const state of saved.chunks) {
-      const air = new Set();
-      if (Array.isArray(state.air)) {
-        for (const index of state.air) air.add(index);
-      } else {
-        const bytes = atob(state.air);
-        if (bytes.length !== side ** 3 / 8) throw Error('굴착 기록을 읽을 수 없습니다.');
-        for (let i = 0; i < bytes.length; i++)
-          for (let bit = 0; bit < 8; bit++)
-            if (bytes.charCodeAt(i) & (1 << bit)) air.add(i * 8 + bit);
-      }
-      chunks.set([state.x, state.y, state.z].join(','), {...state, air});
+      chunks.set([state.x, state.y, state.z].join(','), unpack(state));
       if (state.grain > 1) scaled.set(state.grain + ':' + state.macro.join(','), chunks.get([state.x, state.y, state.z].join(',')));
     }
   } else {
@@ -1081,6 +1165,8 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
       flowTime += dt;
       while (flowTime >= flowStep) { flowTime -= flowStep; flowLava(); }
     },
+    setView, show, get keptCap() { return keptCap; },
+    setKeep, get keep() { return keep; }, get keptCount() { return kept.size; },
     hullContacts, debrisStep, fragments, snapshot, portals: shownPortals, setFlat, plane, gravity, warehouseItems, takeNearby,
     ejected, syncEjected, takeEjected, setBody, portalRadius, microgravity, forming,
     hasChunk(x, y, z) { return chunks.has([x, y, z].join(',')); },

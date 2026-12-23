@@ -7,6 +7,7 @@ import { intersectStone } from './rock-shapes.js';
 import { cargoLoss } from './hazards.js';
 import { legacyFound, legacyCode, editionHref } from './legacy.js';
 import { cargoNames } from './chunk-terrain.js';
+import { keepSteps, keptCapFor } from './keep.js';
 import { createWorld, forward, offset, portalRayDistance, blockingCells, crossesOpening, portalSide } from './world.js';
 import { stageOf, stageFor, sizeScale, stageYield } from './upgrades.js';
 import { downscale, upscale, downPoint, upPoint } from './rescale.js';
@@ -161,6 +162,22 @@ showNotation();
 let trauma = 0, lastCut = -Infinity;
 let canvas = el('scene');
 const render = makeRenderer(canvas);
+// Far chunks, past the screen's edge: reset (step 0, the default) or kept
+// as dug, up to the chunks the screen can show at its widest times the step,
+// within what the device's memory allows (world.js setKeep). Kept on this device.
+const keepChunksKey = 'dig-keep-chunks';
+let keepStep = 0;
+try { const v = Number(localStorage.getItem(keepChunksKey)); if (keepSteps.includes(v)) keepStep = v; } catch { /* storage may be blocked */ }
+const keptCap = () => keptCapFor(keepStep, render.widest?.(), navigator.deviceMemory);
+const keepLabel = () => '지나온 청크 · ' + (keepStep ? `보존 ×${keepStep} (최대 ${keptCap()}개)` : '초기화');
+const showKeepChunks = () => { const t = keepLabel(); if (el('chunk-setting').textContent !== t) el('chunk-setting').textContent = t; };
+el('chunk-setting').onclick = () => {
+  keepStep = keepSteps[(keepSteps.indexOf(keepStep) + 1) % keepSteps.length];
+  try { localStorage.setItem(keepChunksKey, String(keepStep)); } catch { /* storage may be blocked */ }
+  world?.setKeep(keepStep > 0, keptCap());
+  showKeepChunks();
+};
+showKeepChunks();
 canvas = el('scene');
 // Graphics quality: auto or a fixed tier, kept on this device. The 2D view
 // has no tiers, so the setting is hidden there.
@@ -305,6 +322,7 @@ function loadWorld() {
   laserJob = null;
   hull = session?.hull ?? 100;
   world = createWorld(!save?.transited, undefined, save?.arrivalRadius, save?.arrivalStrength, session?.world, undefined, newSeed(save?.trips ?? 0), save?.layer, save?.arrivalBeyond, save?.era ?? 'now', formScale(save), save?.universe);
+  world.setKeep(keepStep > 0, keptCap());
   // Chunks made before the first frame take the body's size too.
   if (save) world.setBody(bodyRadius(save));
   // A new world is made in the save's stage (upgrades.js stageOf).
@@ -1417,7 +1435,7 @@ function showTrain() {
   const length = trainLength(save), next = length + 3;
   el('train-summary').textContent = '· ' + length + ' m · ' + load(save) + ' / ' + capacity(save);
   const pace = Math.round(speedFactor(save) * 100);
-  const risk = length > safeLength;
+  const risk = !keepStep && length > safeLength;
   el('train-status').classList.toggle('risk', risk);
   el('train-status').textContent = '화물칸 ' + save.wagons.length + '량 · 열차 ' + length + ' m / 안전 ' + safeLength + ' m · 광물 ' +
     load(save) + ' / ' + capacity(save) + ' · 전진 속도 ' + pace + '%' + (save.leftBehind ? ' · 튕겨낸 광물 ' + save.leftBehind + '개' : '') +
@@ -3819,6 +3837,10 @@ function frame(time) {
     const drawDt = Math.min(0.1, (time - lastDraw) / 1000);
     // A flat renderer (2D) puts portals and loose items on its plane.
     if (render.flat) { const f = render.flat(); world.setFlat(f ? f.axis : null, f?.at); }
+    // What the screen shows, so chunks are made and reset past its edge.
+    if (render.extent) { world.setView(render.extent()); if (save?.front) world.show(pos); }
+    // The screen's size may change (a turned phone): the cap follows it.
+    if (keepStep) { world.setKeep(true, keptCap()); if (panel) showKeepChunks(); }
     if (save?.front) keepTurning(drawDt);
     trauma = Math.max(0, trauma - drawDt * 1.2);
     lastDraw = time;

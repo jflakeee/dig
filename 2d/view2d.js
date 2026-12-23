@@ -1069,6 +1069,18 @@ export function createView2d(canvas) {
   // The map's plane, for the world (game.js world.setFlat): portals and
   // loose items count as on it.
   render.flat = () => (side && plane0 !== null ? {axis: sliceAxes(0, side).d[0], at: plane0} : null);
+  // Half the cells the map shows along each world axis (none across its
+  // plane), now and at its widest (the full map, at twice the body's
+  // scale), for the world (game.js world.setView).
+  const spanned = span => {
+    if (!last) return null;
+    const out = [0, 0, 0], short = Math.min(last.w, last.h);
+    out[last.axes.a[0]] = span * last.w / short / 2 + 1;
+    out[last.axes.b[0]] = span * last.h / short / 2 + 1;
+    return out;
+  };
+  render.extent = () => last && spanned(Math.min(last.w, last.h) / last.cellPx);
+  render.widest = () => spanned(96 * 2);
   // A world point as the HUD wants it (game.js showResonance): x and y in
   // −1…1 across the canvas, z ≤ 1 (a slice has nothing behind the camera).
   render.project = p => {
