@@ -17,6 +17,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { identify } from './chunk-terrain.js';
 import { stoneCount, stoneVariant, stonePlanes } from './rock-shapes.js';
 import { mineralTint } from './minerals.js';
+import { drawFx } from './fx.js';
 import { isSeam, seamReach } from './pure.js';
 import { forward, portalFrame } from './world.js';
 import { blockFrame, cube } from './blocks.js';
@@ -1804,5 +1805,13 @@ export function createView3d(canvas) {
       ctx.arc(...tip, c.reach >= 1 ? 2.2 : 1.4, 0, Math.PI * 2);
       ctx.fill();
     }
+    // Event effects (next/fx.js). From inside, the hull is the point just
+    // below and ahead of the camera, where picked-up pieces fly to.
+    const c = portalGlow[0].color;
+    drawFx(ctx, s.fx ?? [], s.age, project, Math.max(2, Math.round(2 * scale)), {
+      w, h, cx: w / 2, cy: h / 2, reduced: s.reduced,
+      hull: outside ? pos : pos.map((v, i) => v + d[i] * 0.9 - up[i] * 0.3),
+      portal: [c.r, c.g, c.b].map(v => Math.min(1, v) * 255),
+    });
   }
 }

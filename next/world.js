@@ -735,12 +735,14 @@ export function createWorld(tutorial, random, arrivalRadius = 1.64, arrivalStren
   }
   // Floating goods within `reach` of the centre are taken. The reach must lie
   // outside the hull, or the hull pushes goods away before they get close.
-  function takeNearby(pos, velocity = [0,0,0], reach = 1.3) {
+  // `onTake` hears where the taken piece was, for the pickup effect.
+  function takeNearby(pos, velocity = [0,0,0], reach = 1.3, onTake = null) {
     for (const {chunk,item} of warehouseItems()) {
       // A store's goods are light and drawn in: no impact cooldown, any speed.
       if (gap(item.point, pos) > reach || (item.cooldown > 0 && !item.stored)) continue;
       if (!item.stored && Math.hypot(...velocity.map((v,i) => v-(item.speed?.[i] ?? 0))) > 2.5) continue;
       chunk.items.splice(chunk.items.indexOf(item),1);
+      onTake?.(item.point.slice());
       // A store's item is saved as its own piece, not as legacy cargo.
       if (item.stored) return {stored: true, chunk: [chunk.x, chunk.y, chunk.z], epoch: chunk.epoch ?? 0, id: item.id};
       return identify(item,chunk);
