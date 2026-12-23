@@ -62,9 +62,9 @@ import { createView3d, portalPull, exposedCells } from './view3d.js';
 import { devices, pickTarget, laserCells, blastCells } from './devices.js';
 import { layoutDirs, layoutShapes, layoutProbes, orderCells, reachDistance, notBehind, nearestCells, reachKeep, uniqueCells } from './layout.js';
 import { looseLumps } from './crumble.js';
+import { createSfx, nextVolume, readVolume, volumeLabel } from './sfx.js';
 import { sizeOptions, bigBlock, expandCut } from './blocks.js';
 import { zoomMax, viewAngle, zoomTo, nextMode, modeOf, viewLabels } from './viewmode.js';
-import { createSfx, nextVolume, readVolume, volumeLabel } from './sfx.js';
 // iOS Safari zooms the page on pinch even with user-scalable=no; its own
 // gesture events are cancelled so only the camera zooms (pointer events).
 for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, e => e.preventDefault(), {passive: false});
@@ -3615,9 +3615,9 @@ function tick(dt) {
     // Tidal stretch in the black hole grows with the body and the depth (docs/dig-black-hole.md §4).
     [save.front && world.depth ? tide(sizeScale(save), world.depth.now) * dt : 0, 'tide', pos]]) {
     if (loss <= 0) continue;
-    hull = Math.max(0,hull-loss);
     // A thud that grows with the hull lost; lava and pressure pulse while they last.
     cue('hit', loss / 15);
+    hull = Math.max(0,hull-loss);
     // Collisions and blasts shake the camera in proportion to the damage; lava burns without a jolt.
     if (cause !== 'lava' && cause !== 'tide' && cause !== 'pressure') trauma = Math.min(1, trauma + loss / 15);
     if (!hull) {
