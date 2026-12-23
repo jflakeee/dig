@@ -1,0 +1,48 @@
+name: Unified tests
+# The unified edition (next/, 2d/) at the site root: unit tests and the four
+# browser smokes on every pull request to main and every push to main.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: unified-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: node --experimental-strip-types --test tests/*.test.mjs
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm install --no-save playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build -- --base=/dig/
+      - name: Browser smokes
+        run: |
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort --base=/dig/ > /tmp/dig-preview.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:4173/dig/ && break; sleep 1; done
+          for t in unified-first-play unified-loop-smoke unified-deep-smoke unified-2d-smoke; do
+            echo "::group::$t"
+            node tests/$t.mjs
+            echo "::endgroup::"
+          done
+      - if: failure()
+        run: cat /tmp/dig-preview.log
