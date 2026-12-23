@@ -64,6 +64,7 @@ import { layoutDirs, layoutShapes, layoutProbes, orderCells, reachDistance, notB
 import { looseLumps } from './crumble.js';
 import { sizeOptions, bigBlock, expandCut } from './blocks.js';
 import { zoomMax, viewAngle, zoomTo, nextMode, modeOf, viewLabels } from './viewmode.js';
+import { createSfx, nextVolume, readVolume, volumeLabel } from './sfx.js';
 // iOS Safari zooms the page on pinch even with user-scalable=no; its own
 // gesture events are cancelled so only the camera zooms (pointer events).
 for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, e => e.preventDefault(), {passive: false});
@@ -145,6 +146,19 @@ el('dust-setting').onclick = () => {
   showDustSetting();
 };
 showDustSetting();
+// Sound: the effects and the drilling hum share one volume (next/sfx.js), kept on this device.
+const sfx = createSfx(), soundKey = 'dig-sound-volume';
+try { sfx.setVolume(readVolume(localStorage.getItem(soundKey))); } catch { /* storage may be blocked */ }
+// Cues are spaced by real time, so a paused menu or a fast-forward never bunches them.
+const cue = (kind, power) => sfx.play(kind, performance.now() / 1000, power);
+const showSoundSetting = () => { el('sound-setting').textContent = volumeLabel(sfx.volume); };
+el('sound-setting').onclick = () => {
+  sfx.setVolume(nextVolume(sfx.volume));
+  try { localStorage.setItem(soundKey, String(sfx.volume)); } catch { /* storage may be blocked */ }
+  showSoundSetting();
+  cue('pickup');
+};
+showSoundSetting();
 // Number notation: Korean units (만·억·조) or every digit, kept on this device.
 const notationKey = 'dig-number-notation';
 try { setNotation(localStorage.getItem(notationKey) ?? 'units'); } catch { /* storage may be blocked */ }
@@ -208,6 +222,8 @@ let contact = null, fracture = null, installedUntil = 0, installedPending = fals
 // The block being drilled: its lowest corner, size and how far along the cut is.
 let mining = null;
 let lastRockGain = -Infinity;
+// A hazard alert that wants an answer within seconds (set by the HUD, beeps in frame).
+let urgentAlert = false;
 let nextHullRepair = 0;
 let nextAutomation = 0;
 let snagged = null;
@@ -2256,6 +2272,8 @@ function hud(now = false) {
   }
   const pressing = save?.front ? pressureDamage(save.layer, sizeScale(save)) : 0;
   el('hazard-alert').hidden = !alerted && !molten && !raining && !depth && !pressing;
+  // Only what needs an answer in seconds beeps; standing states (depth, pressure) stay quiet.
+  urgentAlert = !!alerted || (pouring && world.elapsed < 20);
   el('hazard-alert').textContent = alerted ? (hazard.kind === 'lava' ? '고열 감지 · 방향 전환' :
     hazard.fuse === null ? '불안정 광물 감지' : '충격 경고 · ' + Math.ceil(hazard.fuse) + '초') : molten ? moltenText :
     raining ? '물품 비 · 출구에서 물건이 쏟아짐 · 남은 ' + world.rainLeft() :
@@ -2487,6 +2505,10 @@ async function write(op, after) {
     // Pieces the save flung out of a full train join this world.
     if (save.session?.world) world.syncEjected(save.session.world.chunks);
     if (save.rocks > before.rocks && ['collect','laser','drill'].includes(type)) lastRockGain = age;
+    // What the save did, heard: cut stone, goods drawn in, a portal crossed.
+    if (['collect','laser','drill','crumble','strike','blast'].includes(type)) cue('cut');
+    if (['pickup','take-stored','collect-ejected','capture'].includes(type)) cue('pickup');
+    if (type === 'transit') cue('portal');
     const gained = mineralIds.filter(id => (save.minerals?.[id] ?? 0) > (before.minerals?.[id] ?? 0));
     if (gained.length && ['laser','drill'].includes(type)) {
       // The count rises on the recent pickups at the lower left (showRecent);
@@ -2623,14 +2645,15 @@ window.addEventListener('storage', (e) => {
 function sound() {
   try {
     if (!audio) {
-      audio = new AudioContext();
+      audio = sfx.context();
+      if (!audio) return;
       osc = audio.createOscillator();
       gain = audio.createGain();
       osc.type = 'triangle';
       osc.frequency.value = 99;
       gain.gain.value = 0;
       osc.connect(gain);
-      gain.connect(audio.destination);
+      gain.connect(sfx.bus());
       osc.start();
     }
     if (audio.state === 'suspended') audio.resume().catch(() => {});
@@ -3593,6 +3616,8 @@ function tick(dt) {
     [save.front && world.depth ? tide(sizeScale(save), world.depth.now) * dt : 0, 'tide', pos]]) {
     if (loss <= 0) continue;
     hull = Math.max(0,hull-loss);
+    // A thud that grows with the hull lost; lava and pressure pulse while they last.
+    cue('hit', loss / 15);
     // Collisions and blasts shake the camera in proportion to the damage; lava burns without a jolt.
     if (cause !== 'lava' && cause !== 'tide' && cause !== 'pressure') trauma = Math.min(1, trauma + loss / 15);
     if (!hull) {
@@ -3910,6 +3935,8 @@ function frame(time) {
       installedUntil = Math.max(installedUntil, now + 3000);
       try { sessionStorage.setItem(mountedKey + '-shown', String(now)); } catch { /* shown here anyway */ }
     }
+    // A warning that needs an answer in seconds beeps for as long as it shows.
+    if (urgentAlert || !el('capture-alert').hidden) cue('warn');
     if (osc && audio) osc.frequency.setTargetAtTime(contact ? 110+contact.heat*145 : 99,audio.currentTime,0.07);
     if (gain)
       gain.gain.setTargetAtTime(
