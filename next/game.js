@@ -3687,6 +3687,7 @@ function tick(dt) {
     message(label + ' · 기체 ' + Math.ceil(hull) + '%');
   }
   if (hazard.blast) {
+    if (world.hazard?.point) fx.add('blast', age, {point: world.hazard.point.slice(), seed: Math.floor(age * 10)});
     write({type:'blast', wear:Math.ceil(hazard.damage/8)});
     return;
   }

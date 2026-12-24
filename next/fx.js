@@ -1,11 +1,11 @@
 // Short pixel effects for game events: a block mined, a hit on the hull, a
-// portal entered and left, a piece dropped, a piece picked up. game.js queues
-// them; the 3D overlay (view3d.js) and the 2D map (view2d.js) both draw them
+// portal entered and left, a piece dropped, a piece picked up, a mineral
+// blast. game.js queues them; the 3D overlay (view3d.js) and the 2D map (view2d.js) both draw them
 // with drawFx through their own projection. Effects only look; nothing here
 // touches the game state. Reduced motion keeps a still flash or label only.
 
 // Seconds each kind lasts.
-export const fxLife = {mine: 0.45, hit: 0.4, portalIn: 0.5, portalOut: 0.7, drop: 0.35, pickup: 0.5};
+export const fxLife = {mine: 0.45, hit: 0.4, portalIn: 0.5, portalOut: 0.7, drop: 0.35, pickup: 0.5, blast: 0.8};
 // At most this many effects at once; the oldest give way.
 export const fxMax = 48;
 
@@ -59,24 +59,63 @@ export function flyPoint(e, now, hull) {
   return e.point.map((p, k) => p + (hull[k] - p) * ease + (k === 1 ? Math.sin(Math.PI * t) * 0.5 : 0));
 }
 
+// The four quarters of a mined cell on the 2D map: offsets in cells from its
+// centre at `now`, thrown apart and falling down the screen.
+export function shards(e, now) {
+  const t = now - e.at, seed = e.seed ?? 0, out = [];
+  for (let i = 0; i < 4; i++) {
+    const qx = i % 2 ? 0.25 : -0.25, qy = i < 2 ? 0.25 : -0.25;
+    const v = 1.4 + 1.2 * hash(seed, i, 7);
+    out.push([qx + qx * v * 4 * t, qy + qy * v * 4 * t - 6 * t * t]);
+  }
+  return out;
+}
+
 const rgb = (c, a) => 'rgba(' + c.map(v => Math.round(Math.max(0, Math.min(255, v)))).join(',') + ',' + a.toFixed(3) + ')';
 const square = (ctx, x, y, s) => ctx.fillRect(Math.round(x - s / 2), Math.round(y - s / 2), Math.round(s), Math.round(s));
 
 // Draws every live effect. `project` turns a world point into screen pixels
-// (or null); `px` is the size of one effect pixel; view = {w, h, cx, cy,
-// hull, reduced, portal: [r,g,b]}.
+// (or null; a third value is how far it lies off the 2D map's plane); `px` is
+// the size of one effect pixel; view = {w, h, cx, cy, hull, reduced,
+// portal: [r,g,b], cell}. `cell` (pixels per block, the 2D map only) sizes
+// the effects by the blocks they come from: a mined cell breaks into its
+// quarters, and the portal and blast rings are measured in blocks round the
+// machine instead of across the screen.
 export function drawFx(ctx, list, now, project, px, view) {
   if (!list.length) return;
-  const {w, h, cx, cy, hull, reduced} = view;
+  const {w, h, cx, cy, hull, reduced, cell} = view;
   const portal = view.portal ?? [190, 150, 255];
+  // On the map, a block mined or a piece more than this far off the plane is out of sight.
+  const onMap = at => at && !(cell && Math.abs(at[2] ?? 0) > 1.5);
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
   for (const e of list) {
     const life = lifeOf(e, now), fade = 1 - life, tint = e.tint ?? [200, 180, 150];
     if (e.kind === 'mine') {
       const at = project(e.point);
+      if (!onMap(at)) continue;
+      if (cell) {
+        // The cell's four quarters fly apart and fall under a white flash.
+        if (!reduced) {
+          ctx.fillStyle = rgb(tint, Math.min(1, fade * 1.5));
+          for (const [a, b] of shards(e, now)) square(ctx, at[0] + a * cell, at[1] - b * cell, cell * 0.42 * (0.4 + 0.6 * fade));
+        }
+        if (life < 0.3) {
+          ctx.fillStyle = rgb([255, 246, 225], 0.8 * (1 - life / 0.3));
+          square(ctx, at[0], at[1], cell);
+        }
+        if (reduced) continue;
+        for (const c of chips(e, now)) {
+          const p = project(c.point);
+          if (!p) continue;
+          ctx.fillStyle = c.spark ? rgb([255, 225, 150], fade) : rgb(tint, Math.min(1, fade * 1.4));
+          square(ctx, p[0], p[1], Math.max(px, cell * (c.spark ? 0.08 : 0.13)));
+        }
+        continue;
+      }
       // A white flash where the block was, the first quarter of the effect.
-      if (at && life < 0.25) {
+      if (life < 0.25) {
         ctx.fillStyle = rgb([255, 246, 225], 0.85 * (1 - life / 0.25));
         square(ctx, at[0], at[1], px * 5);
       }
@@ -87,8 +126,9 @@ export function drawFx(ctx, list, now, project, px, view) {
         ctx.fillStyle = c.spark ? rgb([255, 225, 150], fade) : rgb(tint, Math.min(1, fade * 1.4));
         square(ctx, p[0], p[1], px * (c.spark ? 1 : 2));
       }
-    } else if (e.kind === 'hit') {
-      const power = Math.max(0.2, Math.min(1, e.power ?? 0.5));
+    } else if (e.kind === 'hit' || e.kind === 'blast') {
+      const blast = e.kind === 'blast';
+      const power = blast ? 1 : Math.max(0.2, Math.min(1, e.power ?? 0.5));
       // The edges flash red in proportion to the loss.
       const edge = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.3, cx, cy, Math.hypot(w, h) * 0.55);
       edge.addColorStop(0, 'rgba(255,40,30,0)');
@@ -96,14 +136,42 @@ export function drawFx(ctx, list, now, project, px, view) {
       ctx.fillStyle = edge;
       ctx.fillRect(0, 0, w, h);
       const at = e.point && project(e.point);
-      if (!at || reduced) continue;
-      for (let i = 0; i < 8; i++) {
-        const a = i / 8 * Math.PI * 2 + hash(e.seed ?? 0, i, 4), r = px * (2 + 10 * life) * (0.6 + power);
+      if (!at) continue;
+      const unit = cell ?? px * 6;
+      if (blast && life < 0.2) {
+        // A blast lights its middle for a moment, even with reduced motion.
+        ctx.fillStyle = rgb([255, 236, 190], 0.9 * (1 - life / 0.2));
+        square(ctx, at[0], at[1], unit * 2);
+      }
+      if (reduced) continue;
+      if (cell || blast) {
+        // A ring of pixels spreading from where it struck.
+        const r = unit * (blast ? 3.5 : 1.4) * Math.sqrt(life), n = blast ? 28 : 16;
+        ctx.fillStyle = rgb(blast ? [255, 170, 80] : [255, 220, 170], 0.8 * fade);
+        for (let i = 0; i < n; i++) {
+          const a = i / n * Math.PI * 2;
+          square(ctx, at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r, Math.max(px, unit * 0.1));
+        }
+      }
+      const sparks = blast ? 14 : 8, size = cell ? Math.max(px, cell * 0.1) * 0.8 : px;
+      for (let i = 0; i < sparks; i++) {
+        const a = i / sparks * Math.PI * 2 + hash(e.seed ?? 0, i, 4);
+        const r = (cell ? cell * 0.3 : px * 2) * (1 + 5 * life * (blast ? 1.6 : 1)) * (0.6 + power);
         ctx.fillStyle = i % 2 ? rgb([255, 242, 192], fade) : rgb([255, 150, 70], fade);
-        square(ctx, at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r, px * (i % 2 ? 1.5 : 2));
+        square(ctx, at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r, size * (i % 2 ? 1.5 : 2));
       }
     } else if (e.kind === 'portalIn') {
       if (reduced) continue;
+      if (cell) {
+        // On the map: pixels spiral into the machine from a few blocks out.
+        ctx.fillStyle = rgb(portal, 0.5 + 0.5 * life);
+        for (let i = 0; i < 24; i++) {
+          const r = cell * 3.2 * (1 - life) * (0.55 + 0.45 * hash(e.seed ?? 0, i, 6));
+          const a = i / 24 * Math.PI * 2 + life * 5;
+          square(ctx, cx + Math.cos(a) * r, cy + Math.sin(a) * r, Math.max(px, cell * 0.12));
+        }
+        continue;
+      }
       // Streaks drawn in toward the middle of the view.
       const R = Math.hypot(w, h) * 0.55;
       for (let i = 0; i < 20; i++) {
@@ -123,33 +191,35 @@ export function drawFx(ctx, list, now, project, px, view) {
         ctx.fillRect(0, 0, w, h);
       }
       if (reduced) continue;
-      const r = Math.min(w, h) * 0.65 * Math.sqrt(life);
+      const r = (cell ? cell * 5 : Math.min(w, h) * 0.65) * Math.sqrt(life);
       ctx.fillStyle = rgb(portal, 0.9 * fade);
       for (let i = 0; i < 32; i++) {
         const a = i / 32 * Math.PI * 2;
-        square(ctx, cx + Math.cos(a) * r, cy + Math.sin(a) * r, px * 2);
+        square(ctx, cx + Math.cos(a) * r, cy + Math.sin(a) * r, cell ? Math.max(px, cell * 0.14) : px * 2);
       }
     } else if (e.kind === 'drop') {
       // A flung piece is followed while it pops in.
       const at = project(e.item?.point ?? e.point);
-      if (!at) continue;
+      if (!onMap(at)) continue;
       // The piece pops in brighter and larger, settling to its own size.
       ctx.fillStyle = rgb(tint.map(v => v + 60 * fade), fade);
-      square(ctx, at[0], at[1], px * (2 + 3 * fade));
+      square(ctx, at[0], at[1], cell ? cell * (0.3 + 0.4 * fade) : px * (2 + 3 * fade));
       if (reduced) continue;
-      const r = px * (1 + 6 * life);
+      const r = cell ? cell * (0.3 + 0.9 * life) : px * (1 + 6 * life);
       ctx.fillStyle = rgb([222, 207, 174], 0.7 * fade);
       for (let i = 0; i < 8; i++) {
         const a = i / 8 * Math.PI * 2;
-        square(ctx, at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r, px);
+        square(ctx, at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r, cell ? Math.max(px, cell * 0.1) : px);
       }
     } else if (e.kind === 'pickup') {
+      // Sizes in blocks on the map, in effect pixels from inside.
+      const unit = cell ? cell / 5 : px;
       const t = life / flight;
       if (!reduced && t < 1) {
         const p = project(flyPoint(e, now, hull));
         if (p) {
           ctx.fillStyle = rgb(tint, 1);
-          square(ctx, p[0], p[1], px * (3 - 1.5 * t));
+          square(ctx, p[0], p[1], unit * (3 - 1.5 * t));
         }
         continue;
       }
@@ -158,15 +228,15 @@ export function drawFx(ctx, list, now, project, px, view) {
       const at = project(hull) ?? [cx, cy];
       if (!reduced) {
         for (let i = 0; i < 6; i++) {
-          const a = i / 6 * Math.PI * 2 + after * 2, r = px * (3 + 5 * after);
+          const a = i / 6 * Math.PI * 2 + after * 2, r = unit * (3 + 5 * after);
           ctx.fillStyle = rgb([255, 250, 220], 1 - after);
-          square(ctx, at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r, px);
+          square(ctx, at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r, unit);
         }
       }
-      ctx.font = 'bold ' + Math.round(px * 5) + 'px system-ui, sans-serif';
+      ctx.font = 'bold ' + Math.round(Math.max(px * 5, unit * 3)) + 'px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = rgb(tint.map(v => v + 50), 1 - after);
-      ctx.fillText('+' + (e.count ?? 1), at[0], at[1] - px * (6 + (reduced ? 0 : 6 * after)));
+      ctx.fillText('+' + (e.count ?? 1), at[0], at[1] - unit * (6 + (reduced ? 0 : 6 * after)));
     }
   }
   ctx.restore();
