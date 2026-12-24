@@ -5,6 +5,7 @@
 // Called with the same state object as view3d.js; the game logic, the save
 // and the HUD are the trial build's own (next/).
 import { mineralTint } from '../next/minerals.js';
+import { drawFx } from '../next/fx.js';
 import { identify } from '../next/chunk-terrain.js';
 import { forward, portalFrame } from '../next/world.js';
 import { createDust } from '../next/dust.js';
@@ -468,6 +469,7 @@ export function createView2d(canvas) {
     drawMounts(s, cx, cy, cellPx, axes, f3);
     drawEffects(s, now, screen, cellPx, cx, cy);
     drawFieldAndCracks(s, now, screen, cellPx, cx, cy, axes);
+    drawFx(ctx, s.fx ?? [], s.age, screen, Math.max(2, cellPx * 0.1), {w, h, cx, cy, hull: s.pos, reduced: s.reduced});
     if (s.dust !== false && !s.reduced) {
       const motes = updateDust(world, pos, s.dt ?? 0.016);
       ctx.fillStyle = '#decfae';

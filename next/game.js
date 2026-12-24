@@ -50,7 +50,7 @@ const autoPowered = type => spare(save?.energy, energyCost[type] ?? 0, energyRes
 let deviceWaiting = false;
 const lowPower = type => '에너지 부족 · 필요 ' + energyCost[type];
 import { trainLength, capacity, load, wagonCost, safeLength, wagonsInReset, speedFactor, carFill, wagonOffsets, pointsBack, wagonMeltSeconds, wagonRadius, wagonLookRadius } from './train.js';
-import { mineralIds, mineralName, variantName, mineralPiece } from './minerals.js';
+import { mineralIds, mineralName, variantName, mineralPiece, mineralTint } from './minerals.js';
 import { craftRecipes, craftCost, affords, owned, hullRepairBelow, hullRepairFor, held } from './craft.js';
 import { elementSymbols } from './elements.js';
 import { specimenById, specimenLabel } from './specimens.js';
@@ -65,6 +65,7 @@ import { looseLumps } from './crumble.js';
 import { createSfx, nextVolume, readVolume, volumeLabel } from './sfx.js';
 import { sizeOptions, bigBlock, expandCut } from './blocks.js';
 import { zoomMax, viewAngle, zoomTo, nextMode, modeOf, viewLabels } from './viewmode.js';
+import { createFx } from './fx.js';
 // iOS Safari zooms the page on pinch even with user-scalable=no; its own
 // gesture events are cancelled so only the camera zooms (pointer events).
 for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, e => e.preventDefault(), {passive: false});
@@ -173,6 +174,12 @@ el('number-setting').onclick = () => {
 showNotation();
 // Camera trauma from hits (decays over time) and the moment of the last cut.
 let trauma = 0, lastCut = -Infinity;
+// Pixel effects for mining, hits, portals, drops and pickups (next/fx.js).
+const fx = createFx();
+// Hull loss gathered since the last hit effect, so a steady press shows as pulses.
+let hitPending = 0, lastHitFx = -Infinity;
+// The flung pieces seen last frame, to pop in the new ones (noticeDrops).
+let dropSeen = new Set(), dropWorld = null;
 let canvas = el('scene');
 const render = makeRenderer(canvas);
 canvas = el('scene');
@@ -311,6 +318,7 @@ function loadWorld() {
   wagonHeat = [];
   const session = save?.session;
   contact = fracture = null;
+  fx.clear();
   lastRockGain = -Infinity;
   // A drill mounted just now keeps its notice through a reload of the world
   // (a save retried after an error reloads it too).
@@ -3238,7 +3246,10 @@ function move(dt, speed = velocity) {
     // Past the event horizon no portal lets the machine through (docs/dig-black-hole.md §4).
     if (portal.exit || world.sealed) continue;
     // The portal's working radius grows with the machine; it may face any way.
-    if (crossesOpening(portal, pos, next, bodyRadius(save), world.portalRadius(portal))) entered = portal;
+    if (crossesOpening(portal, pos, next, bodyRadius(save), world.portalRadius(portal))) {
+      if (entered !== portal) fx.add('portalIn', age, {seed: Math.floor(age * 10)});
+      entered = portal;
+    }
   }
   pos = next;
   // Crossing into another chunk resets the far ones; only the wagons that
@@ -3268,6 +3279,7 @@ function move(dt, speed = velocity) {
     // The arrival keeps the portal's own radius; wagons pass by its working (grown) opening.
     write({type: 'transit', radius: entered.radius, opening: world.portalRadius(entered), strength: entered.strength, beyond: entered.beyond ?? inferBeyond(entered.strength)}, () => {
       loadWorld();
+      fx.add('portalOut', age);
       setTimeout(() => el('transit-fade').classList.remove('on'), reducedMotion ? 0 : 200);
       const depth = layerDepth(save.layer, world.seed);
       message('포탈 통과 완료' + (save.era !== 'now' ? ' · ' + eras[save.era].label : '') + (depth ? ' · ' + layers[save.layer].label + ' · 깊이 ' + num(depth) + ' km' : timeless(save.layer) ? ' · ' + layers[save.layer].label : '') + ' · ' + beyondNames[save.arrivalBeyond ?? 'rock']);
@@ -3278,6 +3290,34 @@ function move(dt, speed = velocity) {
   }
   return true;
 }
+// Stone and minerals as effect colours (0-255).
+const stoneColor = [150, 132, 108];
+const tintOf = mineral => mineralTint(mineral).map((v, i) => stoneColor[i] * v);
+// Cuts like world.cut and throws chips from the first few blocks taken,
+// in the colour of their mineral once a drill shows minerals.
+function mineCut(cells) {
+  const shown = 6, tints = new Map();
+  for (const c of cells.slice(0, shown * 2)) {
+    const found = save?.front ? world.mineralAt(...c) : null;
+    tints.set(c.join(), found ? tintOf(found.base) : stoneColor);
+  }
+  const cut = world.cut(cells);
+  for (const c of cut.slice(0, shown))
+    fx.add('mine', age, {point: c.map(v => v + 0.5), tint: tints.get(c.join()) ?? stoneColor, seed: c[0] * 73 + c[1] * 151 + c[2] * 283});
+  return cut;
+}
+const pieceTint = item => item.mineral ? tintOf(item.mineral) : [180, 165, 210];
+// A piece new among the flung ones pops in; a fresh world counts as seen.
+function noticeDrops() {
+  const fresh = dropWorld === world, seen = new Set();
+  for (const {item} of world.ejected()) {
+    const id = item.id ?? item;
+    seen.add(id);
+    if (fresh && !dropSeen.has(id)) fx.add('drop', age, {point: item.point.slice(), item, tint: pieceTint(item)});
+  }
+  dropSeen = seen;
+  dropWorld = world;
+}
 function laserHit(direction = forward(yaw, pitch)) {
   const hit = world.trace(pos, ...direction, 32, intersectStone);
   if (hit && world.portals().some(portal => Number.isFinite(portalRayDistance(portal, pos, direction, hit.t)))) return null;
@@ -3287,7 +3327,7 @@ function heatStone(hit, direction, elapsed, operation) {
   const point = offset(pos, direction, hit.t);
   contact = {point, x:hit.x, y:hit.y, z:hit.z, heat:Math.min(1, elapsed / 1.35)};
   if (elapsed < 1.35) return false;
-  const [cell] = world.cut([[hit.x, hit.y, hit.z]]);
+  const [cell] = mineCut([[hit.x, hit.y, hit.z]]);
   if (!cell) return false;
   contact = null;
   write({type: operation, cell}, () => {
@@ -3481,7 +3521,7 @@ function crumbleAround(cut) {
 }
 function flushCrumble() {
   if (!crumbling.length || busy) return;
-  const cells = world.cut(crumbling.splice(0, 64));
+  const cells = mineCut(crumbling.splice(0, 64));
   if (!cells.length) return;
   if (!reducedMotion) trauma = Math.min(1, trauma + 0.15);
   write({type: 'crumble', cells}, () => message('덩어리 붕괴 · ' + cells.length + '칸'));
@@ -3501,7 +3541,7 @@ function weaponPoses() {
 }
 function strike(kind, cells, from, to, mount) {
   // One strike saves at most 64 cells; a larger block waits for the drills.
-  const cut = world.cut(expandCut(world.solid, world.seed, cells, blockOptions(), 64));
+  const cut = mineCut(expandCut(world.solid, world.seed, cells, blockOptions(), 64));
   if (!cut.length) return;
   crumbleAround(cut);
   strikes.push({kind, from, to, start: age, until: age + (kind === 'mining_laser' ? 0.25 : 0.45)});
@@ -3619,7 +3659,16 @@ function tick(dt) {
     cue('hit', loss / 15);
     hull = Math.max(0,hull-loss);
     // Collisions and blasts shake the camera in proportion to the damage; lava burns without a jolt.
-    if (cause !== 'lava' && cause !== 'tide' && cause !== 'pressure') trauma = Math.min(1, trauma + loss / 15);
+    if (cause !== 'lava' && cause !== 'tide' && cause !== 'pressure') {
+      trauma = Math.min(1, trauma + loss / 15);
+      // Sparks where it hit and a red edge, at most four times a second.
+      hitPending += loss;
+      if (hitPending >= 0.5 && age - lastHitFx > 0.25) {
+        fx.add('hit', age, {point: origin?.slice(), power: hitPending / 15, seed: Math.floor(age * 10)});
+        hitPending = 0;
+        lastHitFx = age;
+      }
+    }
     if (!hull) {
       const eternal = save.endingsSeen.includes('eternal');
       write({type:'reboot',loss:cargoLoss(cause,origin,pos,yaw,pitch)}, () => {
@@ -3754,7 +3803,7 @@ function tick(dt) {
       timer = 0;
       // Every drill, and every bore level, cuts one more of the nearest blocks;
       // a cell of a large block takes the whole block.
-      const cut = world.cut(expandCut(world.solid, world.seed, blocks.slice(0, cellsPerStroke(save)), blockOptions()));
+      const cut = mineCut(expandCut(world.solid, world.seed, blocks.slice(0, cellsPerStroke(save)), blockOptions()));
       if (!cut.length) return;
       crumbleAround(cut);
       lastCut = age;
@@ -3785,7 +3834,7 @@ function tick(dt) {
   }
   if (farther.length && save.drillCondition !== 0 && !busy && reachTimer >= drillInterval(save)) {
     reachTimer = 0;
-    const cut = world.cut(expandCut(world.solid, world.seed, farther.sort(byProbe).slice(0, cellsPerStroke(save)), blockOptions()));
+    const cut = mineCut(expandCut(world.solid, world.seed, farther.sort(byProbe).slice(0, cellsPerStroke(save)), blockOptions()));
     if (cut.length) {
       crumbleAround(cut);
       lastCut = age;
@@ -3809,7 +3858,9 @@ function tick(dt) {
   snagged = moved ? null : tried;
   if (moved && !busy) {
     // Goods are drawn in from the collector's range, never less than just outside the hull.
-    const type = world.takeNearby(pos, velocity.map((v,i) => v+drift[i]), Math.max(bodyRadius(save) + 0.6, collectorRange(save)));
+    let takenAt = null;
+    const type = world.takeNearby(pos, velocity.map((v,i) => v+drift[i]), Math.max(bodyRadius(save) + 0.6, collectorRange(save)), p => { takenAt = p; });
+    if (type !== null && takenAt) fx.add('pickup', age, {point: takenAt, tint: type?.stored ? [216, 210, 196] : [170, 190, 205]});
     if (type?.stored) {
       const store = world.storeAt(pos);
       write({type: 'take-stored', chunk: type.chunk, id: type.id}, () => message('회수 · ' + (store ? storeName(store) : '보관 물품')));
@@ -3819,6 +3870,7 @@ function tick(dt) {
     else if (save.front && load(save) < capacity(save)) {
       // The collector draws in any drop within its range.
       const piece = world.takeEjected(pos, velocity.map((v,i) => v+drift[i]), collectorRange(save));
+      if (piece) fx.add('pickup', age, {point: piece.point.slice(), tint: pieceTint(piece)});
       if (piece) write({type: 'collect-ejected', id: piece.id}, () =>
         message('흡입 · ' + (piece.piece ? pieceName(piece.piece) : variantName(piece.mineral, piece.variant))));
     }
@@ -3846,6 +3898,7 @@ function frame(time) {
     if (render.flat) { const f = render.flat(); world.setFlat(f ? f.axis : null, f?.at); }
     if (save?.front) keepTurning(drawDt);
     trauma = Math.max(0, trauma - drawDt * 1.2);
+    if (save?.front) noticeDrops();
     lastDraw = time;
     showMicro();
     showMounting();
@@ -3876,7 +3929,7 @@ function frame(time) {
         chains: chainReach(),
         drones: dronePoints(),
         wagons: wagonPoses(),
-        contact, fracture, age,
+        contact, fracture, age, fx: fx.live(age),
         trauma, sinceCut: age - lastCut, reduced: reducedMotion, dust: showDust,
         mounted: !!save?.front && save.drillCondition !== 0,
         minerals: !!save?.front,
