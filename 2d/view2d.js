@@ -469,7 +469,7 @@ export function createView2d(canvas) {
     drawMounts(s, cx, cy, cellPx, axes, f3);
     drawEffects(s, now, screen, cellPx, cx, cy);
     drawFieldAndCracks(s, now, screen, cellPx, cx, cy, axes);
-    drawFx(ctx, s.fx ?? [], s.age, screen, Math.max(2, cellPx * 0.1), {w, h, cx, cy, hull: s.pos, reduced: s.reduced});
+    drawFx(ctx, s.fx ?? [], s.age, screen, Math.max(2, cellPx * 0.1), {w, h, cx, cy, hull: s.pos, reduced: s.reduced, cell: cellPx});
     if (s.dust !== false && !s.reduced) {
       const motes = updateDust(world, pos, s.dt ?? 0.016);
       ctx.fillStyle = '#decfae';
