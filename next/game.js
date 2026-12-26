@@ -1020,8 +1020,8 @@ function showMicro() {
   const f = save?.front ? world.forming(pos) ?? world.microgravity(pos) ??
     (world.planetPull ? {dir: [0, -1, 0], strength: world.planetPull / 2, planet: true} : null) : null;
   let text = '';
-  // The direction is shown by a see-through 3D arrow at the centre of the
-  // view, pointing the field's real way (view3d.js); the text stays here.
+  // The direction is shown by a see-through 3D arrow around the machine,
+  // pointing the field's real way (view3d.js); the text stays here.
   microField = f ? {dir: f.dir, strength: f.strength, forming: !!f.forming} : null;
   if (f?.planet) text = '행성 중력 · 세기 ' + f.strength.toFixed(2);
   else if (f) text = '미세중력 감지 · 세기 ' + f.strength.toFixed(2) + (f.forming ? ' · 점점 강해짐' : f.varied ? ' · 위치마다 변함' : '');
@@ -2320,9 +2320,12 @@ function hud(now = false) {
       lensView?.focal,
     );
     marker.classList.toggle('offscreen', mark.offscreen);
+    // Off screen, the arrow circles the hull toward the portal instead of
+    // sitting on the screen's edge.
+    if (mark.offscreen) mark = {...mark, ...aroundHull(mark.angle)};
     marker.style.left = mark.x + 'px';
     // Kept clear of the header and quick bar above and the buttons below.
-    marker.style.top = Math.min(Math.max(mark.y, 150), canvas.clientHeight - 110) + 'px';
+    marker.style.top = (mark.offscreen ? mark.y : Math.min(Math.max(mark.y, 150), canvas.clientHeight - 110)) + 'px';
     marker.style.transform =
       'translate(-50%, -50%) rotate(' + mark.angle + 'rad)';
     marker.classList.toggle('exposed', true);
@@ -3486,6 +3489,27 @@ function resonate() {
     });
     return;
   }
+}
+// A point on a ring around the hull as seen on screen, at `angle` (screen
+// radians, y down): just past the hull's projected rim when the camera is
+// behind it, else on a fixed ring around the screen's centre.
+function aroundHull(angle) {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  let x = w / 2, y = h / 2, hull = 0;
+  const r = save?.front ? bodyRadius(save) : 0.92;
+  const eye = render.eye?.() ?? pos;
+  const outside = Math.hypot(...eye.map((v, i) => v - pos[i])) > r;
+  const [px, py, pz] = outside ? render.project(pos) : [0, 0, 2];
+  if (pz <= 1 && Math.abs(px) <= 1 && Math.abs(py) <= 1) {
+    x = (px + 1) / 2 * w; y = (1 - py) / 2 * h;
+    const side = pos.map((v, i) => v + [Math.cos(yaw), 0, -Math.sin(yaw)][i] * r);
+    const [sx, sy, sz] = render.project(side);
+    if (sz <= 1 && Number.isFinite(sx + sy)) hull = Math.hypot((sx - px) / 2 * w, (sy - py) / 2 * h);
+  }
+  // From inside the hull (cockpit) it surrounds the view: a fixed ring.
+  const ring = hull ? Math.max(56, Math.min(hull + 22, Math.min(w, h) / 2 - 24)) : Math.min(w, h) * 0.3;
+  const m = 24;
+  return {x: Math.min(w - m, Math.max(m, x + Math.cos(angle) * ring)), y: Math.min(h - m, Math.max(m, y + Math.sin(angle) * ring))};
 }
 // The open window: time left, and an arrow at the screen edge when the block is off screen.
 const arrows = ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'];

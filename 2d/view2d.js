@@ -948,7 +948,7 @@ export function createView2d(canvas) {
   }
 
   // The portal sensor (game.js #sensor) aims through a 3D camera; here it is
-  // replaced by an arrow at the screen edge toward the nearest portal, shown
+  // replaced by an arrow circling the hull toward the nearest portal, shown
   // whenever the game shows its sensor.
   function drawPortalArrow(s, cx, cy, screen, w, h) {
     const sensor = document.getElementById('sensor');
@@ -964,8 +964,10 @@ export function createView2d(canvas) {
     const m = 40 * dpr, r = best.p.radius * (last?.cellPx ?? 0);
     // Any of its ring on screen: no arrow (it would sit on the portal).
     if (x + r > m && x - r < w - m && y + r > m && y - r < h - m) return;
+    // On a ring just outside the hull, pointing the portal's way.
     const a = Math.atan2(y - cy, x - cx);
-    const k = Math.min((w / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (h / 2 - m) / Math.abs(Math.sin(a) || 1e-6));
+    const hull = (s.body?.radius ?? 0.92) * (last?.cellPx ?? 0);
+    const k = Math.max(56 * dpr, hull * 1.25 + 22 * dpr);
     const ex = cx + Math.cos(a) * k, ey = cy + Math.sin(a) * k;
     ctx.save();
     ctx.translate(ex, ey);
