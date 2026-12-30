@@ -15,7 +15,7 @@ function dig2d(): Plugin {
         return readFileSync(resolve(__dirname, 'index.html'), 'utf8')
           .replace('href="./next/style.css"', 'href="../next/style.css"')
           .replace('<title>DIG · 심층 채굴</title>', '<title>DIG 2D · 심층 채굴</title>')
-          .replace('src="./next/game.js"', 'src="./main.js"');
+          .replace('src="./next/main.js"', 'src="./main.js"');
       },
     },
   };

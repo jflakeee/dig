@@ -1,3 +1,4 @@
+import { storageBlocked } from './storage.js';
 import { bank, clock } from './offline.js';
 import { challenges, challengeIds, banned, researchCost } from './challenges.js';
 import { bankCapOf, longRestCap, studyTime, picked as treePicked, tiers as treeTiers, branches as treeBranches, treeOpen, trimTree } from './echo-tree.js';
@@ -58,7 +59,7 @@ import { findById, findLabel, findPiece, clockText, alienNotes } from './finds.j
 import { baseOf, pieceWord } from './tiers.js';
 const times = n => n > 1 ? ' ×' + n : '';
 import { createView, portalMarker } from './view.js';
-import { createView3d, portalPull, exposedCells } from './view3d.js';
+import { portalPull, exposedCells } from './cells.js';
 import { devices, pickTarget, laserCells, blastCells } from './devices.js';
 import { layoutDirs, layoutShapes, layoutProbes, orderCells, reachDistance, notBehind, nearestCells, reachKeep, uniqueCells } from './layout.js';
 import { looseLumps } from './crumble.js';
@@ -82,9 +83,10 @@ const el = (id) => document.getElementById(id);
 function makeRenderer(canvas) {
   // The 2D build (/2d/, docs/dig-2d-view.md) installs its own renderer first.
   if (globalThis.digRenderer) return globalThis.digRenderer(canvas);
-  if (new URLSearchParams(location.search).get('renderer') !== '2d') {
+  // next/main.js installs the three.js renderer when it is wanted and loaded.
+  if (globalThis.digView3d) {
     try {
-      return createView3d(canvas);
+      return globalThis.digView3d(canvas);
     } catch (e) {
       console.warn('WebGL renderer unavailable, using the 2D view', e);
       const fresh = canvas.cloneNode(false);
@@ -4002,4 +4004,6 @@ function frame(time) {
   }
   requestAnimationFrame(frame);
 }
+// Storage refused (storage.js): play goes on, but nothing outlives the tab.
+if (storageBlocked) setTimeout(() => message('이 브라우저가 저장을 막아 진행은 이 창을 닫으면 사라집니다', {hold: true}), 2500);
 requestAnimationFrame(frame);
